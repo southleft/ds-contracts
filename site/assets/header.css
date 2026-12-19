@@ -47,9 +47,9 @@ main:focus { outline: none; }
 @media (max-width: 48rem) {
   .top { flex-wrap: wrap; column-gap: 0.5rem; }
   .brand { min-height: 3.5rem; }
-  .top nav { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
-  /* The five links fit from 360px on. Under that the row scrolls. */
-  .top nav ul { gap: 0 clamp(0.7rem, 25vw - 4.9rem, 1.15rem); }
+  .top nav { order: 3; width: calc(100% + 1.25rem); margin-right: -1.25rem; overflow-x: auto; scrollbar-width: none; }
+  /* Six links do not fit a phone. The row runs to the screen's edge and scrolls: the last link is cut there, which says so. */
+  .top nav ul { gap: 0 clamp(0.5rem, 20vw - 4rem, 1.15rem); padding-right: 1.25rem; }
 }
 
 #search { width: min(44rem, calc(100vw - 2rem)); max-height: min(40rem, calc(100vh - 4rem)); margin: 2rem auto auto; padding: 0; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--bg); color: var(--text); overflow: auto; overscroll-behavior: contain; }
@@ -67,3 +67,10 @@ input[type="search"] { font: var(--t-m)/1.5 var(--sans); color: var(--text); bac
 #results span { color: var(--dim); font-size: 0.8125rem; }
 #results p { margin: 0.15rem 0 0; font-size: var(--t-s); color: var(--dim); line-height: 1.5; }
 mark { background: color-mix(in srgb, var(--act) 28%, transparent); color: var(--text); border-radius: 2px; }
+
+/* A finger gets the full size: the box keeps its place, the area that takes the tap grows. */
+@media (pointer: coarse) {
+  .tool { position: relative; }
+  .tool::after { content: ""; position: absolute; inset: -0.25rem; }
+  .top nav a { min-height: 2.75rem; }
+}

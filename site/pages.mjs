@@ -4,6 +4,25 @@
 export { GITHUB, NAV } from "./header.mjs";
 /** What the trailer's first picture shows, for a page shared somewhere. Its address, its poster and its caption are the README's. */
 export const POSTER_ALT = "The trailer's poster: DS Contracts. Change the code, the contract or the Figma set. The other two follow.";
+/**
+ * Where each part of the trailer begins, by the second, in the words its narration opens with.
+ * They hold for the file named here, which the README links: another cut gets no list until it has its own.
+ */
+export const PARTS = {
+  file: "trailer-v2.mp4",
+  at: [
+    [0, "Every component lives twice"],
+    [13, "One small file between them"],
+    [28, "Change one, and the other two follow"],
+    [37.5, "Beside tools that go one way"],
+    [49, "A designer changes it in Figma"],
+    [63, "A developer changes it in code"],
+    [74, "The same thing changed on both sides"],
+    [85, "A real system, read cold"],
+    [107, "No AI model in any step"],
+    [118.5, "Design systems it had never read"],
+  ],
+};
 
 /** Files that get one page each. A `walk` has its steps beside it. */
 export const PAGES = [

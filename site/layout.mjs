@@ -39,6 +39,7 @@ ${site.early}
 <link rel="preload" href="${link("assets/fonts/geist.woff2")}" as="font" type="font/woff2" crossorigin>
 ${["tokens.css", "header.css", "style.css"].map((name) => `<link rel="stylesheet" href="${asset(name)}">`).join("\n")}
 ${["header.js", "site.js"].map((name) => `<script src="${asset(name)}" defer></script>`).join("\n")}
+<link rel="expect" href="#main" blocking="render">
 </head>
 <body>
 ${header({ link, nav: site.nav, current: url === "" && !absolute ? "home" : section, exact: site.nav.some((item) => item.url === url) })}
@@ -55,7 +56,11 @@ ${body}
 }
 
 const item = (from, p, name = p.title) => `<li><a href="${relative(from, p.url)}"${p.url === from ? ' aria-current="page"' : ""}>${escape(name)}</a></li>`;
-const fold = (kind, name, inside) => `<div class="${kind}"><details data-fold><summary>${name}</summary><nav aria-label="${name}">${inside}</nav></details></div>`;
+/** A list beside the page. Folded above it on a small screen, where `now` says which of its entries the page is at (a script keeps it for a list of headings). */
+const fold = (kind, name, inside, now = "") =>
+  `<div class="${kind}"><details data-fold><summary>${name}<span class="now">${escape(now)}</span></summary><nav aria-label="${name}">${inside}</nav></details></div>`;
+/** The site's name is on every page already, so a page's own heading leaves it out. */
+const named = (html) => html.replace(/(<h1[^>]*>\s*)DS Contracts: (.)/, (_, open, first) => open + first.toUpperCase());
 
 /** The headings of a page, beside it. Nothing where a page is too short to need them. */
 const contents = (headings) =>
@@ -64,26 +69,35 @@ const contents = (headings) =>
 /** A page of prose. `groups` are the other pages of its section, each with a name and its pages. */
 export function article({ url, html, headings, groups = [], before, after }) {
   const toc = contents(headings.filter((h) => h.level === 2 || h.level === 3));
+  const here = groups.flatMap((group) => group.pages).find((p) => p.url === url);
   const side = groups.length
-    ? fold("side", "In this section", groups.map(({ name, pages }) => `${name ? `<p>${escape(name)}</p>` : ""}<ul>${pages.map((p) => item(url, p, p.nav)).join("")}</ul>`).join(""))
+    ? fold("side", "In this section", groups.map(({ name, pages }) => `${name ? `<p>${escape(name)}</p>` : ""}<ul>${pages.map((p) => item(url, p, p.nav)).join("")}</ul>`).join(""), here ? (here.nav ?? here.title) : "")
     : "";
   const way = (p, label) => (p ? `<a href="${relative(url, p.url)}"><span>${label}</span> ${escape(p.title)}</a>` : "<span></span>");
   const pager = before || after ? `<nav class="pager" aria-label="Pages before and after">${way(before, "Before:")}${way(after, "Next:")}</nav>` : "";
   return `<div class="layout${side ? " with-side" : ""}${toc ? " with-toc" : ""}">
 ${side}${toc}
 <article class="prose">
-${html}${pager}</article>
+${named(html)}${pager}</article>
 </div>`;
 }
 
-/** A page to follow step by step: its steps beside it, each with the mark's square. */
+/** A page to follow step by step: its steps beside it, each with the mark's square, and each step's heading saying which of them it is. */
 export function walk({ url, html, headings, have, others, next }) {
-  const steps = headings.filter((h) => h.level === 2).map((h) => `<li${/^\d+\./.test(h.text) ? ' class="step"' : ""}><a href="#${escape(h.id)}">${escape(h.text)}</a></li>`);
+  const numbered = (h) => /^\d+\./.test(h.text);
+  const total = headings.filter((h) => h.level === 2 && numbered(h)).length;
+  // The minutes a step takes stand under its name, so the name stays on one line.
+  const label = (text) => {
+    const [, name, time] = /^(.*?)\s*\((\d+ minutes?)\)$/.exec(text) ?? [null, text];
+    return `${escape(name)}${time ? `<span class="time">${escape(time)}</span>` : ""}`;
+  };
+  const steps = headings.filter((h) => h.level === 2).map((h) => `<li${numbered(h) ? ' class="step"' : ""}><a href="#${escape(h.id)}">${label(h.text)}</a></li>`);
   const rest = others.length ? `<p>If you have something else</p><ul>${others.map((p) => item(url, p)).join("")}</ul>` : "";
+  const stepped = named(html).replace(/<h2 id="((\d+)-[^"]*)">\s*\2\.\s*/g, (_, id, n) => `<h2 class="step" id="${id}"><span class="step-of">Step ${n} of ${total}</span>`);
   return `<div class="layout with-side walk">
 ${fold("side", "The steps", `<ul class="steps" data-spy>${steps.join("")}</ul>${rest}`)}
 <article class="prose">
-${have ? `<p class="have">${mark(...have)} You have ${have.map((side) => ({ code: "code", figma: "a Figma library" })[side]).join(" and ") || "neither yet"}</p>\n` : ""}${html}
+${have ? `<p class="have">${mark(...have)} You have ${have.map((side) => ({ code: "code", figma: "a Figma library" })[side]).join(" and ") || "neither yet"}</p>\n` : ""}${stepped}
 <section class="next">
 <h2 id="what-next">What next</h2>
 <dl>${next.map(([to, name, why]) => `<div><dt><a href="${relative(url, to)}">${escape(name)}</a></dt><dd>${escape(why)}</dd></div>`).join("")}</dl>
@@ -92,11 +106,16 @@ ${have ? `<p class="have">${mark(...have)} You have ${have.map((side) => ({ code
 </div>`;
 }
 
-/** The trailer as the README links it: `src`, `poster` and its `caption`. */
-export const trailer = ({ src, poster, caption }) => `<figure class="trailer" id="trailer">
+/**
+ * The trailer as the README links it: `src` and `poster`. `parts` are where each part of it
+ * begins, as [second, name]: a list of buttons a script shows, since each plays from there.
+ */
+export const trailer = ({ src, poster }, parts = []) => {
+  const clock = (second) => `${Math.floor(second / 60)}:${String(Math.floor(second % 60)).padStart(2, "0")}`;
+  return `<figure class="trailer">
 <video controls preload="none" playsinline poster="${escape(poster)}" width="1920" height="1080" aria-label="The DS Contracts trailer">
 <source src="${escape(src)}" type="video/mp4">
 <a href="${escape(src)}">Watch the trailer</a>
 </video>
-<figcaption>${escape(caption)}</figcaption>
-</figure>`;
+</figure>${parts.length ? `\n<ol class="parts" hidden aria-label="The parts of the trailer">${parts.map(([at, name]) => `<li><button type="button" data-at="${at}"><time datetime="PT${at}S">${clock(at)}</time><span>${escape(name)}</span></button></li>`).join("")}</ol>` : ""}`;
+};

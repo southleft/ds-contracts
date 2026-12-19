@@ -1,0 +1,426 @@
+/* The three ways to start: one layout for all of them, the home page scene's
+   own at a smaller size. Figma is the hero window, off the right and the
+   bottom; the editor stands in front of its layers column, its right edge on
+   that column's line. The stage has both classes, hx and hw: what hero.css
+   says of a part holds here too, and this file has only what is new or
+   sized differently. It comes after hero.css (parts.tsx imports the hero
+   first), so a rule here wins over the hero's rule for the same part. */
+
+.hw {
+  & .ss-stage {
+    --gutter: 32px;
+  }
+
+  /* ---- Figma ---- */
+
+  .hx-figma {
+    left: 240px;
+    width: 520px;
+    height: 428px;
+  }
+
+  /* Nothing of the layers column shows but its edge, which the editor's
+     right side stands on */
+  .hx-layers {
+    width: 176px;
+  }
+
+  /* The set, in the middle of the canvas that shows beside the editor.
+     --z (set by the part) is how large the canvas shows it. */
+  .hw-set-wrap {
+    position: absolute;
+    left: 152px;
+    top: 52px;
+    translate: -50% 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  /* An empty page until the set is there: its label and its frame only fade,
+     the frame at its full size on a layer of its own */
+  .hx-set-label,
+  .hw-frame {
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+
+  [data-there] > .hx-set-label,
+  [data-there] .hw-frame {
+    opacity: 1;
+  }
+
+  .hw-set {
+    /* The room inside the frame: the tool's 24px, and the frame's own line */
+    --inset: calc(24px * var(--z) + 1px);
+    position: relative;
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: calc(24px * var(--z));
+    row-gap: calc(8px * var(--z));
+    align-items: center;
+    justify-items: start;
+    padding: var(--inset);
+  }
+
+  .hw-frame {
+    position: absolute;
+    inset: 0;
+    border: 1px dashed #9747ff;
+    border-radius: 5px;
+    pointer-events: none;
+  }
+
+  /* A variant: the fixture's Badge at the canvas's size. It is laid out from
+     the start, so the set never moves, and shows once it is drawn. */
+  .hw-cell {
+    display: inline-flex;
+  }
+
+  .hw-cell .hx-badge {
+    opacity: 0;
+    letter-spacing: calc(0.5px * var(--z));
+    transition: padding 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  }
+
+  [data-there] .hw-cell[data-drawn] .hx-badge {
+    opacity: 1;
+  }
+
+  .hw-cell .hx-badge::before {
+    width: calc(6px * var(--z));
+    margin-right: calc(4px * var(--z));
+  }
+
+  .hw-cell .hx-badge[data-size="sm"] {
+    padding: 0 calc(8px * var(--z));
+    font-size: calc(12px * var(--z));
+    line-height: calc(16px * var(--z));
+  }
+
+  .hw-cell .hx-badge[data-size="md"] {
+    padding-block: calc(4px * var(--z));
+    padding-inline: calc(12px * var(--z));
+    font-size: calc(14px * var(--z));
+    line-height: calc(20px * var(--z));
+  }
+
+  /* The gray placeholders the tool makes first: one for each variant, all
+     one size, over the places the variants will take */
+  .hw-blanks {
+    position: absolute;
+    inset: var(--inset);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: repeat(5, 1fr);
+    column-gap: calc(24px * var(--z));
+    row-gap: calc(8px * var(--z));
+    align-items: center;
+    pointer-events: none;
+  }
+
+  .hw-blank {
+    height: calc(26px * var(--z));
+    border-radius: calc(6px * var(--z));
+    background: #e2e5ea;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  & .ss-stage[data-theme="dark"] .hw-blank {
+    background: #34363b;
+  }
+
+  /* They come in after their frame, along the rows, and each leaves as its
+     variant is drawn */
+  [data-there] .hw-blank:not([data-drawn]) {
+    opacity: 1;
+    transition-delay: calc(140ms + var(--i) * 35ms);
+  }
+
+  /* The md variants as one box, for the selection around them */
+  .hw-md {
+    position: relative;
+    grid-area: 1 / 2 / 6 / 3;
+    place-self: stretch;
+    pointer-events: none;
+  }
+
+  /* Figma's own size label, under the selection */
+  .hw-size {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 12px);
+    translate: -50% 0;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 3px;
+    background: var(--ss-accent);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+
+  .hw-size[data-show] {
+    opacity: 1;
+  }
+
+  /* ---- The editor and its terminal ---- */
+
+  .hx-code {
+    top: 80px;
+    width: 384px;
+    height: 400px;
+  }
+
+  /* The tabs, the code and the terminal run from edge to edge of the window */
+  .hx-code .ss-window__body {
+    padding: 0;
+    gap: 0;
+  }
+
+  .hx-tabs {
+    padding: 0;
+  }
+
+  /* The strip holds its tabs to its end: where they do not all fit, the
+     first ones leave under its start and the newest stays in view, as an
+     editor scrolls its tabs */
+  .hw-strip {
+    display: flex;
+    flex-direction: row-reverse;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .hw-track {
+    display: flex;
+    flex: none;
+    min-width: 100%;
+  }
+
+  /* A place that opens to the width of what it holds: a tab coming in, a
+     mark on a tab. Closed, it takes no room at all. What it holds comes in
+     once the place has opened and goes before it closes, so the moving edge
+     never cuts a name. */
+  .hw-slot {
+    display: grid;
+    grid-template-columns: 0fr;
+    flex: none;
+    transition: grid-template-columns 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.12s, margin-left 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.12s;
+  }
+
+  .hw-slot[data-open] {
+    grid-template-columns: 1fr;
+    transition-delay: 0s;
+  }
+
+  .hw-slot > span {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+
+  .hw-slot[data-open] > span {
+    opacity: 1;
+    transition: opacity 0.15s ease 0.18s;
+  }
+
+  .hw-slot > span > * {
+    flex: none;
+  }
+
+  /* Sized so that three tabs with a mark each fit the strip: a way that
+     writes three new files shows all three names whole */
+  .hx-tab {
+    gap: 0;
+    height: 30px;
+    padding: 0 11px;
+    font-size: 10.5px;
+    white-space: nowrap;
+    transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  /* A mark stands a little after the name */
+  .hx-tab .hw-slot[data-open] {
+    margin-left: 6px;
+  }
+
+  .hx-tab[data-mark="new"] {
+    color: #62d196;
+  }
+
+  /* U, for a file git has not seen: a mark like the dot, so the stylesheet draws it */
+  .hw-u::after {
+    content: "U";
+    font-size: 10.5px;
+    font-weight: 500;
+    font-style: normal;
+  }
+
+  /* The rest of the strip, after the last tab */
+  .hw-rest {
+    flex: 1;
+  }
+
+  .hx-more {
+    margin: 0 10px 0 6px;
+  }
+
+  .hw-lines {
+    height: calc(var(--rows) * 18px + 16px);
+    padding: 8px 0;
+    line-height: 18px;
+  }
+
+  /* A long line runs to the window's edge and is cut there, as an editor
+     cuts it: the line keeps no room of its own at that end */
+  .hw-line {
+    gap: 12px;
+    padding-right: 0;
+    opacity: 0;
+    translate: 0 3px;
+    will-change: transform;
+    transition: opacity 0.2s ease, translate 0.2s ease, background 0.4s ease;
+  }
+
+  .hw-line[data-show] {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  .hx-n {
+    width: 24px;
+  }
+
+  /* The place on a line that typing goes in at: no width, the line's height */
+  .hw-at {
+    display: inline-block;
+    width: 0;
+    height: 1em;
+    vertical-align: -0.15em;
+  }
+
+  .hw-dim {
+    color: #6f6f78;
+  }
+
+  .hw-term {
+    padding: 10px 14px 12px;
+    line-height: 16px;
+  }
+
+  .hx-prompt {
+    position: relative;
+  }
+
+  /* The block caret takes no room in its row, so a command that fills the
+     row does not send it to the next one */
+  .hx-caret-term {
+    margin-right: -8px;
+  }
+
+  /* A report line breaks between its words only */
+  .hx-out {
+    overflow-wrap: normal;
+  }
+
+  .hw-word {
+    white-space: nowrap;
+  }
+
+  /* Where a click into the terminal lands: the far end of the row under the
+     prompt. A command never reaches it, and that row holds a report's
+     heading, which is short. */
+  .hw-focus {
+    position: absolute;
+    right: 6px;
+    top: calc(100% + 14px);
+    width: 0;
+    height: 0;
+  }
+}
+
+/* Compact: Figma above, off the right; the editor in front of its lower
+   half, off the bottom. The canvas has room for three of the set's rows. */
+.hw .ss-stage[data-layout="compact"] {
+  --gutter: 20px;
+
+  .hx-figma {
+    left: var(--gutter);
+    top: var(--gutter);
+    width: 370px;
+    height: 320px;
+  }
+
+  .hw-set-wrap {
+    left: 165px;
+    top: 10px;
+  }
+
+  .hw-set-wrap[data-end="bottom"] {
+    top: 115px;
+    translate: -50% -100%;
+  }
+
+  /* The rows the editor or Figma's bar covers are not painted, so nothing
+     of them shows at its edge */
+  .hw-set-wrap[data-end="top"] :is([data-row="3"], [data-row="4"]),
+  .hw-set-wrap[data-end="bottom"] :is([data-row="0"], [data-row="1"]) {
+    visibility: hidden;
+  }
+
+  /* Keycaps: in the empty end of Figma's bar, where they cover nothing */
+  .ss-keys {
+    top: 25px;
+    bottom: auto;
+  }
+
+  .hw-set {
+    --inset: 13px;
+  }
+
+  .hw-size {
+    font-size: 10px;
+  }
+
+  .hx-code {
+    left: var(--gutter);
+    top: 200px;
+    width: 310px;
+    height: 320px;
+  }
+
+  .hx-tab {
+    height: 26px;
+    padding: 0 10px;
+  }
+
+  .hw-lines {
+    height: calc(var(--rows) * 15px + 12px);
+    padding: 6px 0;
+    line-height: 15px;
+  }
+
+  .hw-term {
+    padding: 8px 12px 12px;
+    font-size: 10px;
+    line-height: 15px;
+  }
+
+  .hw-focus {
+    top: calc(100% + 13.5px);
+  }
+}

@@ -11,11 +11,12 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { build as bundle } from "esbuild";
 import { EARLY, icon, mark } from "./header.mjs";
-import { fixtureStyles, picture } from "./home.mjs";
+import { between, fixtureStyles } from "./home.mjs";
 import { article, page, trailer, walk } from "./layout.mjs";
 import { escape, inline, parse, plain, relative, render, sections } from "./markdown.mjs";
-import { CUTS, DECISIONS, DESIGN, GROUPS, HELD, LOCAL, NAV, NEXT, PAGES, README } from "./pages.mjs";
+import { CUTS, DECISIONS, DESIGN, GROUPS, HELD, LOCAL, NAV, NEXT, PAGES, PARTS, README } from "./pages.mjs";
 
 const SITE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(SITE);
@@ -151,7 +152,13 @@ if (playable) pages.set("playground/", { url: "playground/", title: "The playgro
 const gallery = playable && existsSync(path.join(playground, "gallery.html"));
 if (gallery) pages.set("components/", { url: "components/", title: "Components", section: "components", tokens: [] });
 
+// The site's scenes (site/hero): React and the stageshow kit, bundled into one script and one stylesheet.
+const scene = await bundle({ entryPoints: [path.join(SITE, "hero", "scenes.tsx")], bundle: true, minify: true, write: false, format: "esm", target: "es2022", outdir: "hero", jsx: "automatic", loader: { ".svg": "dataurl" }, define: { "process.env.NODE_ENV": '"production"' }, logLevel: "warning" });
+const sceneFile = (end) => scene.outputFiles.find((f) => f.path.endsWith(end)).text;
+
 const files = {
+  "scenes.js": sceneFile(".js"),
+  "scenes.css": sceneFile(".css"),
   ...Object.fromEntries(["tokens.css", "header.css", "header.js", "site.js"].map((name) => [name, read(`site/assets/${name}`)])),
   "style.css": `${read("site/assets/style.css")}\n${fixtureStyles(read("fixtures/ui/src/Badge/Badge.module.css"), read("fixtures/ui/src/tokens.css"))}`,
 };
@@ -183,21 +190,46 @@ const three = cut(ways, (t) => t.type === "heading_open" && t.tag === "h3").slic
   const [about] = cut(tokens.slice(3), (t) => t.type === "fence");
   return { to, name: tokens[1].content, about, commands: tokens.filter((t) => t.type === "fence") };
 });
-const way = (url, { to, name, about, commands }, long) => {
-  const h = long ? "h2" : "h3";
-  return `<li class="way"><div>${mark(...to.have)}<${h}>${inline(name)}</${h}>
-${html(about, url)}<p><a class="${long ? "btn primary" : "go"}" href="${relative(url, to.url)}">${escape(to.title)}${icon("arrow-right")}</a></p></div>${long ? `<div class="commands">${html(commands, url)}</div>` : ""}</li>`;
-};
+const keyOf = (have) => (have.length > 1 ? "both" : have[0]);
+/**
+ * A place for a scene, which the scenes' script fills; the room is held for it meanwhile. On the home page it plays when
+ * its way is chosen. On a page that is read while doing the work (`press`) it stands on what it ends with until it is
+ * asked to play, and says under it whose Badge it shows: the page's own steps quote another project's output.
+ * The script names the place a picture and says what it shows once the scene is in it: an empty box is no picture.
+ */
+const sceneOf = (have, press) => `<div class="stagebox"><div class="scene" data-way="${keyOf(have)}"${press ? " data-press" : ""} data-ss-fill></div>${press ? '<p class="seen">The steps below in short, on the Badge in the repository\'s <code>fixtures/ui</code>.</p>' : ""}</div>`;
+const scenes = (url) => `<link rel="stylesheet" href="${relative(url, "assets/scenes.css")}?v=${version["scenes.css"]}">
+<script type="module" src="${relative(url, "assets/scenes.js")}?v=${version["scenes.js"]}"></script>`;
+const way = (url, { to, name, about, commands }) => `<li class="way"><div>${mark(...to.have)}<h2>${inline(name)}</h2>
+${html(about, url)}<p><a class="btn primary" href="${relative(url, to.url)}">${escape(to.title)}${icon("arrow-right")}</a></p></div><div class="commands">${html(commands, url)}</div></li>`;
+/**
+ * The home page's three ways: a list to choose from, and one stage that plays the way chosen. The stage stands in
+ * the chosen way's item, which the page's script moves it to; beside the list where there is room.
+ */
+const pick = () => `<div class="chooser"><ul>${three.map(({ to, name, about }, i) => {
+  const key = keyOf(to.have);
+  return `<li class="way${i ? "" : " on"}" data-key="${key}">
+<h3><button type="button" aria-expanded="${!i}" aria-controls="way-${key}">${mark(...to.have)}<span>${inline(name)}</span></button></h3>
+${i ? "" : sceneOf(to.have)}<div class="more" id="way-${key}"><div>${html(about, "")}<p><a class="go" href="${to.url}">${escape(to.title)}${icon("arrow-right")}</a></p></div></div></li>`;
+}).join("\n")}</ul></div>`;
 const legend = `<p class="legend">${mark()} Code, contract, Figma. A filled square is what you start from.</p>`;
 
-const example = section("What it looks like").find((t) => t.type === "fence" && t.info === "json");
+/** The README's picture of a contract: the words before it, and the contract as it is written there. */
+const looks = section("What it looks like");
+const example = looks.find((t) => t.type === "fence" && t.info === "json") ?? fail('README.md\'s "What it looks like" has no contract in a json block, which the home page shows');
 const paragraphs = cut(opening.slice(6), (t) => t.type === "paragraph_open" && t.level === 0);
 const paragraph = (start) => paragraphs.find((tokens) => tokens[1] && plain(tokens[1]).startsWith(start)) ?? fail(`README.md's opening has no paragraph that starts "${start}", which the home page shows`);
 const covers = cut(section("What it covers").slice(3), (t) => t.type === "table_open" || t.type === "table_close");
 const after = cut(covers[2].slice(1), (t) => t.type === "paragraph_open" && t.level === 0);
 /** The rows of the table: what is covered, and what of it is kept in step. */
 const kept = cut(covers[1], (t) => t.type === "tr_open").slice(2).map((row) => row.filter((t) => t.type === "inline"));
-const covered = (start) => html(after.find((tokens) => tokens[1] && plain(tokens[1]).startsWith(start)) ?? fail(`README.md's "What it covers" has no paragraph that starts "${start}", which the home page shows`), "");
+const coveredBy = (start) => after.find((tokens) => tokens[1] && plain(tokens[1]).startsWith(start)) ?? fail(`README.md's "What it covers" has no paragraph that starts "${start}", which the home page shows`);
+const covered = (start) => html(coveredBy(start), "");
+/** What is not kept in step, as one more entry of the list: its name, and the README's words for it. */
+const stays = (() => {
+  const [, name, rest] = /^\*\*(.+?):\*\*\s*([\s\S]*)$/.exec(coveredBy("Stays in code:")[1].content) ?? fail('The paragraph "Stays in code:" of README.md does not start with its name in bold, which the home page shows');
+  return [name, rest[0].toUpperCase() + rest.slice(1)];
+})();
 /** The opening's first two sentences are the problem. The rest, what a contract is, comes after the picture. */
 const twice = plain(paragraph("A design system component lives twice")[1]);
 const lead = /^[^.]*\.[^.]*\./.exec(twice)[0];
@@ -209,51 +241,144 @@ const FROM = [["Figma to code", "figma"], ["Code to Figma", "code"], ["In CI", "
 if (items.length !== FROM.length || items.some((m) => !m)) fail(`README.md's "What it changes for your team" has ${items.length} cases, each starting with words in bold. The home page shows ${FROM.length}.`);
 const closing = cut(after2.slice(1), (t) => t.type === "paragraph_open" && t.level === 0).filter((tokens) => tokens.length);
 const compared = section("How it compares");
+if (compared[3]?.type !== "paragraph_open" || compared[6]?.type !== "table_open") fail('README.md\'s "How it compares" is no longer one paragraph and then a table, which the home page shows');
+// What each case looks like where it happens, made of the repository's own files and the tool's own words.
+const badge = (tone, more = "") => `<span class="fx fx-badge fx-md fx-${tone}${more}">${tone}</span>`;
+/** The change the README reports, as a diff of the fixture's stylesheet: the line, its number, and the lines around it. */
+const diff = (() => {
+  const row = (kind, n, text) => `<span class="${kind}"><i>${n}</i><i>${{ del: "-", add: "+" }[kind]}</i>${escape(text)}</span>`;
+  /** A file's lines that hold the md padding, each as it is and as sync leaves it. */
+  const hunk = (file, shown, has) => {
+    const rows = read(file).split("\n").flatMap((line, at) => (has.test(line) ? [row("del", at + 1, line), row("add", at + 1, line.replace("space-3", "space-2"))] : []));
+    if (!rows.length) fail(`${file} has no line like ${has}, which the home page shows as a diff`);
+    return `<div><p class="file">${shown}</p><pre>${rows.join("")}</pre></div>`;
+  };
+  // The two files the case names, in the order sync writes them.
+  return hunk("starter/contracts/badge.contract.json", "contracts/badge.contract.json", /^ {8}"padding-(right|left)": "\{space-3\}"/) + hunk("fixtures/ui/src/Badge/Badge.module.css", "src/Badge/Badge.module.css", /padding: var\(--space-1\) var\(--space-3\);/);
+})();
+/** The README's report of that change: its first difference, and its count. */
+const reported = (() => {
+  const lines = (looks.find((t) => t.type === "fence" && t.info === "text") ?? fail('README.md\'s "What it looks like" has no report in a text block, which the home page shows')).content.trimEnd().split("\n");
+  const facts = lines.indexOf("Facts");
+  if (facts < 3) fail('The report in README.md\'s "What it looks like" has no "Facts" after its differences, which the home page shows');
+  const shown = [["$ npx dsc status", " dim"], ...lines.slice(0, 3).map((text, i) => [text, i === 0 ? " dim" : ""]), ["    …", " dim"], [lines[facts], " dim"], ...lines.slice(facts + 1).map((text) => [text, ""])];
+  // A value in quotes stays in one piece where the line breaks.
+  return shown.map(([text, kind], n) => `<span class="line${kind}" style="--in:${/^ */.exec(text)[0].length + 2}ch;--n:${n}">${escape(text).replace(/&quot;[^&]*&quot;[.,;]?/g, (quoted) => `<span class="nb">${quoted}</span>`)}</span>`).join("");
+})();
+const SHOTS = [
+  `<div class="shot diff">${diff}</div>`,
+  `<div class="shot canvas"><div class="set"><span class="set-name">Badge</span>${badge("neutral")}${badge("info")}${badge("success")}<span class="new">${badge("danger")}<span class="tag">Tone=Danger</span></span></div></div>`,
+  `<div class="shot checks"><p class="pr">Tighter badge padding <span>#214</span></p><ul><li class="bad"><span class="mark">✕</span><b>dsc check</b><span>1 component: 1 with differences (contracts and code only)</span></li><li><span class="mark">✓</span><b>build</b></li><li><span class="mark">✓</span><b>test</b></li></ul></div>`,
+  `<div class="shot report"><pre>${reported}</pre></div>`,
+];
+/** The README's proof, with the ways of styling it names set apart as a list. */
+const proof = (() => {
+  const text = plain(closing.find((tokens) => tokens[1] && plain(tokens[1]).startsWith("Before this beta"))?.[1] ?? fail('README.md\'s "What it changes for your team" has no paragraph that starts "Before this beta", which the home page shows')).replace(/\s+/g, " ");
+  const found = /^(.*?styled every common way): ([^.]+)\. (.*)$/.exec(text) ?? fail('The paragraph "Before this beta" of README.md does not name the ways of styling after "styled every common way:", which the home page lists');
+  return { first: `${found[1]}:`, ways: `${found[2]}.`, rest: found[3] };
+})();
+/**
+ * Four of the starter's sets for the home page, each lifted from the gallery as the playground's build drew it, with the
+ * tool's own line for it. The number is how large it is shown: a set is a picture here, the Components page has it whole.
+ */
+const SETS = [["switch", 0.95], ["person", 0.9], ["checkbox", 0.78], ["alert", 0.63]];
+const board = (() => {
+  if (!gallery) return "";
+  const html = readFileSync(path.join(playground, "gallery.html"), "utf8");
+  const one = ([id, zoom]) => {
+    const from = html.indexOf(`<section class="gl-piece" id="${id}"`);
+    if (from < 0) fail(`The gallery has no component "${id}", which the home page shows under "What it covers"`);
+    const next = html.indexOf('<section class="gl-piece"', from + 1);
+    const piece = html.slice(from, next < 0 ? undefined : next);
+    const start = piece.indexOf('<div class="gl-drawn"');
+    // The set ends where its own div is closed.
+    const tags = /<\/?div\b/g;
+    tags.lastIndex = start;
+    let end = -1;
+    for (let depth = 0, tag; end < 0 && (tag = tags.exec(piece)); ) {
+      depth += tag[0] === "<div" ? 1 : -1;
+      if (!depth) end = piece.indexOf(">", tag.index) + 1;
+    }
+    const name = /<h3[^>]*>([^<]+)<\/h3>/.exec(piece)?.[1];
+    const facts = /<span class="gl-facts"><b>[^<]*<\/b>(.*?)<\/span>/s.exec(piece)?.[1].replace(/<!-- -->/g, "").trim();
+    if (start < 0 || end < 0 || !name || !facts) fail(`The gallery's "${id}" has no drawn set, name or status line where the home page looks for them`);
+    return `<li><a href="components/#${id}"><div class="ground" aria-hidden="true">${piece.slice(start, end).replace(/ style="zoom:[^"]*"/, ` style="zoom:${zoom}"`)}</div><p><b>${name}</b><span>${facts}</span></p></a></li>`;
+  };
+  const note = /<figure class="gl-side gl-figma"><figcaption>([^<]+)<\/figcaption>/.exec(html)?.[1] ?? fail("The gallery no longer says what its drawn sets are, which the home page repeats");
+  const css = `playground/gallery.css?v=${createHash("sha256").update(readFileSync(path.join(playground, "gallery.css"))).digest("hex").slice(0, 8)}`;
+  return `<div class="board"><link rel="stylesheet" href="${css}">
+<ul>${SETS.map(one).join("")}</ul>
+<p>${note} <a class="go" href="components/">All twenty components${icon("arrow-right")}</a></p></div>`;
+})();
+/** README.md's own line for the playground, which closes the page beside the opening's two actions. */
+const last = (() => {
+  const line = opening.map((t) => (t.type === "inline" ? plain(t) : "")).find((text) => text.includes("Try the playground"));
+  const said = /Try the playground: (.+)$/.exec((line ?? "").replace(/\s+/g, " "))?.[1] ?? fail('README.md\'s opening has no line "Try the playground: ...", which the home page closes on');
+  return said[0].toUpperCase() + said.slice(1);
+})();
 const onward = [["guide/", "Install it and take five components around the loop."], ["format/", "Every field, rule and value of a contract, apart from the tool."], ["how-it-works/", "How the tool reads, compares, merges and writes."], ["contributing/", "Run the tests, change something, or report a set that looks wrong."]];
 
+/** The page's two actions, at its top and at its foot. */
+const actions = `<p class="actions">${playable ? `<a class="btn primary big" href="playground/#badge/padding">Try it in the playground</a> ` : ""}<a class="btn big${playable ? "" : " primary"}" href="start/">Start with what you have</a></p>`;
 put(
   pages.get(""),
   `<div class="home">
 <section class="opening">
 <h1>${escape(tagline)}</h1>
 <p class="lead">${escape(lead)}</p>
-<p class="actions">${playable ? `<a class="btn primary big" href="playground/#badge/padding">Try it in the playground</a> ` : ""}<a class="btn big${playable ? "" : " primary"}" href="start/">Start with what you have</a></p>
-${picture({ css: read("fixtures/ui/src/Badge/Badge.module.css"), tokens: read("fixtures/ui/src/tokens.css"), contract: JSON.parse(example.content) })}
+${actions}
+<link rel="stylesheet" href="assets/scenes.css?v=${version["scenes.css"]}">
+<div class="stagebox big"><div class="scene" id="hero-demo" data-ss-fill aria-label="A designer changes the Badge's padding in Figma; dsc sync writes it into the stylesheet. An engineer changes it back in code; dsc sync redraws the set in Figma."></div></div>
+<script type="module" src="assets/scenes.js?v=${version["scenes.js"]}"></script>
+</section>
+<section class="between">
+<div class="heads"><h2>A contract sits between the two</h2>
+<p>${escape(twice.slice(lead.length).trim())}</p></div>
+${between({ tsx: read("fixtures/ui/src/Badge/Badge.tsx"), css: read("fixtures/ui/src/Badge/Badge.module.css"), tokens: read("fixtures/ui/src/tokens.css"), contract: example.content.trimEnd() })}
+<div class="note">${html(looks.slice(3, 6), "")}</div>
+<div class="then">${html(paragraph("Change any one of the three"), "")}${html(paragraph("The format is a candidate"), "")}</div>
 </section>
 <section class="team">
-<h2>${escape(plain(team[1]))}</h2>
-${html(said, "")}
-<ul>${items.map(([, title, rest], i) => `<li><p class="from">${mark(...FROM[i].slice(1))} ${FROM[i][0]}</p><h3>${inline(title)}</h3><p>${inline(rest.replace(/\s+/g, " "))}</p></li>`).join("\n")}</ul>
-<div class="then">${closing.map((tokens) => html(tokens, "")).join("")}</div>
+<div class="heads"><h2>${escape(plain(team[1]))}</h2>
+${html(said, "")}</div>
+<ul>${items.map(([, title, rest], i) => `<li><div aria-hidden="true">${SHOTS[i]}</div><p class="from">${mark(...FROM[i].slice(1))} ${FROM[i][0]}</p><h3>${inline(title)}</h3><p>${inline(rest.replace(/\s+/g, " "))}</p></li>`).join("\n")}</ul>
+<div class="stays">${html(closing.find((tokens) => tokens[1] && plain(tokens[1]).startsWith("Designers keep working")) ?? fail('README.md\'s "What it changes for your team" has no paragraph that starts "Designers keep working", which the home page shows'), "")}</div>
 </section>
-<section class="watch">
-<div><h2>A contract sits between the two</h2>
-<p>${escape(twice.slice(lead.length).trim())}</p>
-${html(paragraph("Change any one of the three"), "")}${html(paragraph("The format is a candidate"), "")}</div>
-${trailer(film)}
+<section class="film" id="trailer">
+<div class="heads"><h2>Watch the trailer</h2>
+<p>${escape(film.caption)}</p></div>
+<div class="reel">${trailer(film, film.src.endsWith(PARTS.file) ? PARTS.at : [])}</div>
 </section>
-<section class="ways">
-<div><h2>Three ways to start</h2>
-${legend}
-<p class="neither">Have neither yet? <a class="go" href="start/starter/">Start from the starter${icon("arrow-right")}</a></p></div>
-<ul>${three.map((one) => way("", one)).join("\n")}</ul>
+<section class="proof">
+<div><p class="first">${escape(proof.first)} <span>${escape(proof.ways)}</span></p>
+<p>${escape(proof.rest)}</p></div>
 </section>
 <section class="covers">
-<h2>What it covers</h2>
-${html(covers[0], "")}
-<h3>${escape(plain(covers[1].filter((t) => t.type === "inline")[1]))}</h3>
-<dl class="kept">${kept.map(([name, what]) => `<div><dt>${escape(plain(name))}</dt><dd>${inline(what.content)}</dd></div>`).join("")}</dl>
-<div class="then">${covered("Stays in code:")}${covered("Your code stays yours.")}</div>
-<p><a class="go" href="limits/">More on what it covers, and how to get a good result${icon("arrow-right")}</a></p>
+<div class="heads"><h2>What it covers</h2>
+${html(covers[0], "")}</div>
+<div class="shown${board ? "" : " alone"}"><div><h3>${escape(plain(covers[1].filter((t) => t.type === "inline")[1]))}</h3>
+<dl class="kept">${kept.map(([name, what]) => `<div><dt>${escape(plain(name))}</dt><dd>${inline(what.content)}</dd></div>`).join("")}<div class="out"><dt>${escape(stays[0])}</dt><dd>${inline(stays[1])}</dd></div></dl></div>
+${board}</div>
+<div class="yours">${covered("Your code stays yours.")}<p><a class="go" href="limits/">More on what it covers, and how to get a good result${icon("arrow-right")}</a></p></div>
 </section>
 <section class="compare">
-<h2>${escape(plain(compared[1]))}</h2>
-${html(compared.slice(3), "")}
+<div class="heads"><h2>${escape(plain(compared[1]))}</h2>
+${html(compared.slice(3, 6), "")}</div>
+${html(compared.slice(6), "")}
+</section>
+<section class="ways">
+<div class="heads"><h2>Three ways to start</h2>
+<div>${legend}<p class="neither">Have neither yet? <a class="go" href="start/starter/">Start from the starter${icon("arrow-right")}</a></p></div></div>
+${pick()}
 </section>
 <section class="onward">
 <h2>Where to go next</h2>
-<dl>${onward.map(([url, why]) => `<div><dt><a class="go" href="${url}">${escape(pages.get(url).title)}${icon("arrow-right")}</a></dt><dd>${why}</dd></div>`).join("")}</dl>
-</section>
+<ul>${onward.map(([url, why]) => `<li><a href="${url}"><b>${escape(pages.get(url).title)}${icon("arrow-right")}</b><span>${why}</span></a></li>`).join("")}</ul>
+</section>${playable ? `
+<section class="last">
+<p>${escape(last)}</p>
+${actions}
+</section>` : ""}
 </div>`,
 );
 
@@ -262,7 +387,7 @@ put(
   `<div class="home choose">
 <h1>What do you have?</h1>
 ${legend}
-<ul class="ways">${three.map((one) => way("start/", one, true)).join("\n")}</ul>
+<ul class="ways">${three.map((one) => way("start/", one)).join("\n")}</ul>
 <p>Have neither yet? <a href="starter/">Start from the starter</a>: the playground's twenty components with their contracts, to draw into a Figma file of your own.</p>
 <p>Read <a href="../limits/">what it covers</a> before you point it at a library you care about.</p>
 </div>`,
@@ -285,6 +410,12 @@ for (const p of pages.values()) {
   const title = p.section === "how" && !p.titled ? `<h1>${escape(p.title)}</h1>\n` : "";
   let words = title + html(p.tokens, p.url, { walk: p.walk });
   if (p.tokens.some((t) => t.meta?.decision)) words += note;
+  // A way's own scene stands under the page's opening words, which say where the page takes you: the walk, seen once.
+  if (p.walk && p.have?.length) {
+    const at = words.indexOf("<h2");
+    if (at < 0) fail(`${p.src}: no heading ("## ...") to put the page's scene before`);
+    words = `${words.slice(0, at)}${sceneOf(p.have, true)}\n${scenes(p.url)}\n${words.slice(at)}`;
+  }
   if (p.walk) {
     const next = NEXT.map(([to, why, name]) => [to, name ?? pages.get(to)?.title, why]).filter(([, name]) => name);
     put(p, walk({ url: p.url, html: words, headings, have: p.have, others: p.have ? PAGES.filter((o) => o.have && o.url !== p.url).map((o) => pages.get(o.url)) : [], next }));
@@ -442,7 +573,7 @@ renameSync(OUT, DIST);
 
 // ---------- What was made ----------
 
-const lines = list(SITE, ["node_modules", "dist", ".board", ".DS_Store"]).reduce((sum, file) => sum + readFileSync(file, "utf8").replace(/\n$/, "").split("\n").length, 0);
+const lines = list(SITE, ["node_modules", "dist", ".board", ".DS_Store", "kit"]).reduce((sum, file) => sum + readFileSync(file, "utf8").replace(/\n$/, "").split("\n").length, 0);
 console.log(`site/dist: ${made.length} pages, every link checked. ${withRecords ? "With the decision records: not for a public address" : "Public: no decision record, no working notes, no list of limits, no private text"}`);
 if (source.dead.size) console.log(`Shown as plain text, since they lead nowhere in docs/ (site/pages.mjs lists them):\n  ${[...source.dead].join("\n  ")}`);
 console.log(playable ? "Playground: copied to site/dist/playground" : "Playground: no playground/dist, so no Playground entry");

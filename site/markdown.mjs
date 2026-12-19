@@ -33,13 +33,16 @@ md.renderer.rules.fence = (tokens, i, options, env) => {
     const line = (row) => `<span style="--in:${/^ */.exec(row)[0].length + 2}ch">${escape(row) || " "}</span>`;
     return `<figure class="printed"><figcaption>It prints</figcaption><pre><code>${content.replace(/\n$/, "").split("\n").map(line).join("")}</code></pre></figure>\n`;
   }
-  return codeBlock(options.highlight(content, lang) || escape(content), lang, LANGS[lang] ?? lang);
+  return codeBlock(options.highlight(content, lang) || escape(content), lang, LANGS[lang] ?? lang, content.split("\n").some((row) => row.length > WIDE));
 };
 
+/** The characters of a line that a panel as wide as a page's column shows. A panel with a longer line is `wide`: it takes the room beside the column, where there is some. */
+const WIDE = 91;
+
 /** A panel with a line that names what is in it, and a button that copies it. */
-export function codeBlock(body, lang, name) {
+export function codeBlock(body, lang, name, wide = false) {
   const head = name ? `<span class="code-name">${escape(name)}</span>` : "";
-  return `<figure class="code${head ? "" : " bare"}"><figcaption>${head}<button type="button" class="tool copy" hidden>${icon("copy")}<span>Copy</span></button></figcaption><pre tabindex="0"><code${lang ? ` class="language-${escape(lang)}"` : ""}>${body}</code></pre></figure>\n`;
+  return `<figure class="code${head ? "" : " bare"}${wide ? " wide" : ""}"><figcaption>${head}<button type="button" class="tool copy" hidden>${icon("copy")}<span>Copy</span></button></figcaption><pre tabindex="0"><code${lang ? ` class="language-${escape(lang)}"` : ""}>${body}</code></pre></figure>\n`;
 }
 
 /** A Mermaid flowchart that is one row of boxes, as boxes. The repository holds no other kind. */
@@ -56,7 +59,7 @@ function flowchart(source) {
 md.renderer.rules.table_open = (tokens, i) => `<div class="table" role="region" aria-label="${escape(tokens[i].meta.name)}" tabindex="0">\n<table role="table"${tokens[i].meta.even ? ' class="even"' : ""}>\n`;
 md.renderer.rules.text = (tokens, i) => escape(tokens[i].content).replace(/\d{4}-\d\d-\d\d/g, '<span class="date">$&</span>');
 /** Short code stays in one piece: a browser breaks a line at the dashes of "--apply". */
-md.renderer.rules.code_inline = (tokens, i) => `<code${tokens[i].content.length < 25 ? ' class="whole"' : ""}>${escape(tokens[i].content)}</code>`;
+md.renderer.rules.code_inline = (tokens, i) => `<code${tokens[i].content.length < 32 ? ' class="whole"' : ' class="run"'}>${escape(tokens[i].content)}</code>`;
 md.renderer.rules.table_close = () => "</table>\n</div>\n";
 
 md.renderer.rules.link_open = (tokens, i, options, env, self) => {
@@ -136,6 +139,7 @@ export function parse(text, src, site) {
       token.attrSet("id", heading.id);
     }
     if (token.type === "table_open") rows(tokens, i);
+    if (token.type === "bullet_list_open" || token.type === "ordered_list_open") roomy(tokens, i);
     if (token.type !== "inline") continue;
     const open = [];
     for (const child of token.children) {
@@ -164,6 +168,20 @@ export function parse(text, src, site) {
   // A link that was dropped renders nothing, and its words stay.
   for (const token of tokens) if (token.children) token.children = token.children.filter((child) => !(child.hidden && child.type.startsWith("link_")));
   return { tokens, headings, title: headings[0]?.text ?? src };
+}
+
+/** A list whose items are paragraphs gets more room between them: 200 letters an item or more, not counting what is nested in it. */
+function roomy(tokens, at) {
+  const { level } = tokens[at];
+  const close = tokens[at].type.replace("_open", "_close");
+  const sizes = [];
+  for (let i = at + 1; !(tokens[i].type === close && tokens[i].level === level); i += 1) {
+    const token = tokens[i];
+    if (token.type === "list_item_open" && token.level === level + 1) sizes.push(0);
+    // An item's own paragraph is two levels in, and its words one more.
+    if (token.type === "inline" && token.level === level + 3) sizes[sizes.length - 1] += plain(token).length;
+  }
+  if (sizes.length && sizes.reduce((sum, n) => sum + n, 0) / sizes.length >= 200) tokens[at].attrJoin("class", "roomy");
 }
 
 /** Says what each cell is, also where a narrow page shows the table as a list. */

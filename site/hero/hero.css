@@ -1,0 +1,1051 @@
+/* The home page's scene: Figma on the right as the hero, the code editor in
+   front of its layers column, its right edge on that column's line. */
+
+.hx {
+  & .ss-stage {
+    --gutter: 48px;
+    overflow: hidden;
+    border-radius: 20px;
+    background: var(--ss-well);
+    font-family: "Inter", var(--ss-font);
+  }
+
+  & .ss-stage[data-theme="dark"] {
+    --ss-well: #18191c;
+  }
+
+  .hx-icon {
+    flex-shrink: 0;
+    color: var(--ss-icon);
+  }
+
+  /* ---- Figma ---- */
+
+  .hx-figma {
+    position: absolute;
+    left: 272px;
+    top: var(--gutter);
+    width: 800px;
+    height: 620px;
+    box-shadow: var(--ss-shadow-hero);
+  }
+
+  .hx-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 14px;
+  }
+
+  .hx-mark {
+    display: block;
+    margin-right: 10px;
+  }
+
+  .hx-tool {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+  }
+
+  .hx-tool[data-active] {
+    background: var(--ss-accent);
+  }
+
+  .hx-tool[data-active] .hx-icon {
+    color: #fff;
+  }
+
+  .hx-share {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    margin-right: 2px;
+    padding: 0 11px;
+    border-radius: 6px;
+    background: var(--ss-accent);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 550;
+  }
+
+  .hx-body {
+    display: flex;
+    height: 100%;
+  }
+
+  .hx-layers,
+  .hx-props {
+    flex-shrink: 0;
+    overflow: hidden;
+    background: var(--ss-surface);
+  }
+
+  .hx-layers {
+    width: 184px;
+    border-right: 1px solid var(--ss-line);
+  }
+
+  .hx-props {
+    width: 224px;
+    border-left: 1px solid var(--ss-line);
+  }
+
+  .hx-file {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 14px 14px 12px;
+    border-bottom: 1px solid var(--ss-line);
+  }
+
+  .hx-file-name {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ss-text-strong);
+  }
+
+  .hx-tree {
+    display: flex;
+    flex-direction: column;
+    padding: 6px;
+  }
+
+  .hx-layer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 5px;
+  }
+
+  .hx-layer[data-selected] {
+    background: color-mix(in srgb, var(--ss-accent) 16%, transparent);
+  }
+
+  .hx-layer-name {
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--ss-text-strong);
+  }
+
+  /* ---- Canvas: the Badge set as the plugin draws it ---- */
+
+  .hx-canvas {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    background: #f5f5f5;
+  }
+
+  & .ss-stage[data-theme="dark"] .hx-canvas {
+    background: #1e1e1e;
+  }
+
+  .hx-set-wrap {
+    position: absolute;
+    left: 50%;
+    top: 96px;
+    translate: -50% 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .hx-set-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.3;
+    color: #9747ff;
+  }
+
+  .hx-set {
+    /* A set keeps its size as its variants change, as Figma's does */
+    width: 290px;
+    display: flex;
+    align-items: flex-start;
+    gap: 24px;
+    padding: 24px;
+    border: 1px dashed #9747ff;
+    border-radius: 5px;
+  }
+
+  .hx-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .hx-col:first-child {
+    /* Each sm variant sits level with the middle of the md one beside it */
+    padding-top: 6px;
+    gap: 20px;
+  }
+
+  .hx-badge {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-family: "Inter", sans-serif;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    white-space: nowrap;
+    will-change: transform;
+    transition: padding 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .hx-badge::before {
+    content: "";
+    width: 6px;
+    aspect-ratio: 1;
+    margin-right: 4px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .hx-badge[data-size="sm"] {
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .hx-badge[data-size="md"] {
+    padding-block: 4px;
+    padding-inline: 12px;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .hx-neutral { background: #f1f5f9; border-color: #cbd5e1; color: #334155; }
+  .hx-info { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+  .hx-success { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+  .hx-warning { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+  .hx-danger { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+
+  .hx-md {
+    position: relative;
+  }
+
+  .hx-select {
+    position: absolute;
+    inset: -6px;
+    z-index: 5;
+    pointer-events: none;
+    opacity: 0;
+    box-shadow: 0 0 0 1px var(--ss-accent);
+    transition: opacity 0.12s ease;
+  }
+
+  .hx-select[data-show] {
+    opacity: 1;
+  }
+
+  .hx-select i {
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    border: 1px solid var(--ss-accent);
+    background: #fff;
+  }
+
+  .hx-select i[data-c="tl"] { left: -4px; top: -4px; }
+  .hx-select i[data-c="tr"] { right: -4px; top: -4px; }
+  .hx-select i[data-c="bl"] { left: -4px; bottom: -4px; }
+  .hx-select i[data-c="br"] { right: -4px; bottom: -4px; }
+
+  /* ---- Properties ---- */
+
+  .hx-props-tabs {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 40px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--ss-line);
+  }
+
+  .hx-props-tab {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ss-text-strong);
+  }
+
+  .hx-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px 14px;
+    border-bottom: 1px solid var(--ss-line);
+  }
+
+  .hx-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 16px;
+  }
+
+  .hx-section-title {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ss-text-strong);
+  }
+
+  .hx-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .hx-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 5px;
+    background: var(--ss-ink-1);
+    box-shadow: inset 0 0 0 1px transparent;
+    transition: box-shadow 0.15s ease, background 0.15s ease;
+  }
+
+  .hx-field[data-focus] {
+    background: var(--ss-surface);
+    box-shadow: inset 0 0 0 1px var(--ss-accent);
+  }
+
+  .hx-value {
+    will-change: transform;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--ss-text-strong);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hx-value[data-sel] {
+    background: color-mix(in srgb, var(--ss-accent) 28%, transparent);
+    border-radius: 2px;
+  }
+
+  .hx-caret {
+    display: inline-block;
+    width: 1px;
+    height: 13px;
+    margin-left: 1px;
+    background: currentColor;
+  }
+
+  /* ---- The editor and its terminal ---- */
+
+  .hx-code {
+    position: absolute;
+    left: var(--gutter);
+    top: 112px;
+    /* Its right edge on Figma's layers column line; off the bottom, as Figma is */
+    width: 408px;
+    height: 560px;
+    z-index: 6;
+    box-shadow: var(--ss-shadow-satellite), 0 24px 60px -20px rgba(0, 0, 0, 0.35);
+    font-family: "Geist Mono", var(--ss-mono);
+    color: #d4d4d8;
+  }
+
+  .hx-code .ss-window__body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hx-tabs {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 0 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-family: "Inter", var(--ss-font);
+  }
+
+  .hx-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 14px;
+    font-size: 11.5px;
+    color: #8b8b93;
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .hx-more {
+    margin-left: auto;
+    color: #8b8b93;
+  }
+
+  .hx-tab[data-on] {
+    color: #ececef;
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: inset 0 -1px 0 #82b1ff;
+  }
+
+  .hx-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0;
+    scale: 0.4;
+    transition: opacity 0.25s ease, scale 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .hx-dot[data-show] {
+    opacity: 0.85;
+    scale: 1;
+  }
+
+  .hx-lines {
+    flex-shrink: 0;
+    padding: 10px 0;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 20px;
+  }
+
+  .hx-line {
+    display: flex;
+    gap: 16px;
+    padding: 0 14px 0 0;
+    white-space: pre;
+    transition: background 0.4s ease;
+  }
+
+  .hx-line[data-lit="figma"] {
+    background: rgba(98, 209, 150, 0.12);
+    box-shadow: inset 2px 0 0 #62d196;
+  }
+
+  .hx-line[data-lit="code"] {
+    background: rgba(240, 179, 90, 0.12);
+    box-shadow: inset 2px 0 0 #f0b35a;
+  }
+
+  .hx-text {
+    display: flex;
+  }
+
+  .hx-n {
+    width: 34px;
+    flex-shrink: 0;
+    text-align: right;
+    color: #5c5c64;
+  }
+
+  .hx-prop { color: #82b1ff; }
+  .hx-sel { color: #bd93ff; }
+
+  .hx-token {
+    display: inline-flex;
+  }
+
+  .hx-term {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0 14px 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 11.5px;
+    line-height: 17px;
+  }
+
+  .hx-term-head {
+    display: flex;
+    gap: 16px;
+    height: 32px;
+    align-items: center;
+    font-family: "Inter", var(--ss-font);
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #6f6f78;
+  }
+
+  .hx-term-head [data-on] {
+    color: #d4d4d8;
+  }
+
+  .hx-prompt {
+    white-space: pre-wrap;
+  }
+
+  .hx-path { color: #62d196; }
+  .hx-sigil { color: #8b8b93; }
+
+  .hx-caret-term {
+    width: 7px;
+    height: 14px;
+    margin: 0 0 -2px 1px;
+    background: #d4d4d8;
+    animation: hx-blink 1s steps(1) infinite;
+  }
+
+  .hx-report {
+    margin-top: 6px;
+  }
+
+  .hx-out {
+    padding-left: 2ch;
+    text-indent: -2ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    opacity: 0;
+    translate: 0 3px;
+    will-change: transform;
+    transition: opacity 0.22s ease, translate 0.22s ease;
+  }
+
+  .hx-out[data-show] {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  .hx-out[data-tone="dim"] { color: #8b8b93; }
+  .hx-out[data-tone="ok"] { color: #62d196; margin-top: 6px; }
+}
+
+@keyframes hx-blink {
+  50% { opacity: 0; }
+}
+
+/* Compact: Figma above, off the right past its canvas; the editor under it, off the bottom */
+.hx .ss-stage[data-layout="compact"] {
+  --gutter: 24px;
+
+  .hx-figma {
+    left: var(--gutter);
+    top: var(--gutter);
+    width: 370px;
+    height: 240px;
+  }
+
+  .hx-props {
+    width: 164px;
+  }
+
+  .hx-set-wrap {
+    top: 40px;
+  }
+
+  .hx-set {
+    width: 146px;
+    padding: 12px;
+  }
+
+  .hx-code {
+    left: var(--gutter);
+    top: 280px;
+    width: 302px;
+    height: 380px;
+  }
+
+  .hx-lines {
+    font-size: 10px;
+  }
+
+  .hx-line {
+    gap: 8px;
+  }
+
+  .hx-n {
+    width: 18px;
+  }
+
+  .hx-term {
+    font-size: 10.5px;
+    line-height: 15px;
+  }
+}
+
+.hx [hidden] { display: none !important; }
+
+/* ==== The home page's hero ====
+   Everything from here on is the hero's alone. Its stage has the classes "hx hx-hero", so
+   these rules win over the ones above, which the other scenes use as they stand. */
+
+.hx.hx-hero {
+  & .ss-stage {
+    /* The site's own colors for a match and for a change, and the dim of its marks */
+    --hx-agrees: #0a6a3f;
+    --hx-changed: #805000;
+    --hx-dim: #54565e;
+    /* Where the editor starts: a strip of Figma's layers column shows above it */
+    --hx-code-top: 108px;
+  }
+
+  & .ss-stage[data-theme="dark"] {
+    --hx-agrees: #62d196;
+    --hx-changed: #f0b35a;
+    --hx-dim: #a3a5ad;
+  }
+
+  /* ---- Who is acting: one line on the ground, level with Figma's toolbar ---- */
+
+  .hx-status {
+    position: absolute;
+    left: var(--gutter);
+    top: calc(var(--gutter) + 10px);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--hx-dim);
+    /* Left to wrap on purpose: a font that arrives after the scene makes the title wider than the
+       box the kit's Swap measured, the words break, and that is what tells the Swap to measure
+       again. Kept on one line it stayed cut short */
+  }
+
+  /* The site's mark: three squares for code, the contract and Figma */
+  .hx-marks {
+    display: inline-flex;
+    flex: none;
+    gap: 0.22em;
+  }
+
+  .hx-marks i {
+    width: 0.95em;
+    height: 0.95em;
+    border: 2px solid var(--hx-dim);
+    border-radius: 0.23em;
+    transition: background-color 0.3s ease, border-color 0.3s ease;
+  }
+
+  .hx-marks i[data-s="g"] {
+    border-color: var(--hx-agrees);
+    background-color: var(--hx-agrees);
+  }
+
+  .hx-marks i[data-s="a"] {
+    border-color: var(--hx-changed);
+    background-color: var(--hx-changed);
+  }
+
+  /* ---- Figma: further right, so the ground at the top left is free for the status line ---- */
+
+  .hx-figma {
+    left: 332px;
+    width: 740px;
+    height: 620px;
+  }
+
+  .hx-layers {
+    width: 124px;
+  }
+
+  /* The one strip of the layers column that shows above the editor */
+  .hx-file {
+    padding: 8px 14px;
+    border-bottom: 0;
+  }
+
+  .hx-share,
+  .hx-set-label,
+  .hx-props-tab,
+  .hx-section-title {
+    font-size: 12px;
+  }
+
+  .hx-set-wrap {
+    top: 84px;
+  }
+
+  /* Figma's padding overlay on the selected variants: the site's own (.pick .fx-badge::after),
+     with bands that follow the padding as it changes */
+  .hx-md .hx-badge {
+    position: relative;
+  }
+
+  .hx-md .hx-badge::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    padding-inline: inherit;
+    border-radius: inherit;
+    background: rgb(236 72 153 / 0.34);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+  }
+
+  .hx-md[data-overlay] .hx-badge::after {
+    opacity: 1;
+  }
+
+  /* A sync redraws the variants one after another */
+  .hx-md[data-wave] .hx-badge:nth-child(2) { transition-delay: 70ms; }
+  .hx-md[data-wave] .hx-badge:nth-child(3) { transition-delay: 140ms; }
+  .hx-md[data-wave] .hx-badge:nth-child(4) { transition-delay: 210ms; }
+  .hx-md[data-wave] .hx-badge:nth-child(5) { transition-delay: 280ms; }
+
+  /* Where the pointer rests: beside INFO, inside the selection. It keeps its place as the variants change */
+  .hx-rest {
+    position: absolute;
+    left: 90px;
+    top: 52px;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+
+  /* The two paddings: a row each, the variable's name in Figma's chip and what it comes to */
+  .hx-pads {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .hx-pad {
+    gap: 6px;
+    padding: 0 8px 0 7px;
+  }
+
+  .hx-var {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--ss-surface);
+    box-shadow: inset 0 0 0 1px var(--ss-line);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ss-text-strong);
+    will-change: transform;
+    transition: box-shadow 0.15s ease;
+  }
+
+  .hx-var[data-hover] {
+    box-shadow: inset 0 0 0 1px var(--ss-accent);
+  }
+
+  .hx-px {
+    margin-left: auto;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ss-text);
+    font-variant-numeric: tabular-nums;
+    will-change: transform;
+  }
+
+  /* The field's list of variables */
+  .hx-vars .ss-menu__item {
+    gap: 6px;
+  }
+
+  .hx-var-check {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 12px;
+    height: 12px;
+    color: var(--ss-text-strong);
+  }
+
+  .hx-var-px {
+    margin-left: auto;
+    color: var(--ss-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- The editor: higher, with only the .md rule, so the report ends on the first screen ---- */
+
+  .hx-code {
+    top: var(--hx-code-top);
+    height: 520px;
+  }
+
+  /* The kit's terminal body sets its own type and padding: the editor's are these */
+  .hx-code .ss-window__body {
+    gap: 0;
+    padding: 0;
+    font-family: "Geist Mono", var(--ss-mono);
+    color: #d4d4d8;
+  }
+
+  /* The tabs stand level with the window's lights: one row of chrome, not two */
+  .hx-code > .ss-window__bar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 1;
+    height: 38px;
+  }
+
+  .hx-tabs {
+    height: 38px;
+    padding: 0 10px 0 66px;
+  }
+
+  .hx-tab {
+    height: 37px;
+    font-size: 12px;
+    transition: color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .hx-tab:first-child {
+    border-left: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  /* A dot of the run's green: sync wrote the file. The plain one: not saved yet */
+  .hx-dot {
+    transition: opacity 0.25s ease, scale 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.25s ease;
+  }
+
+  .hx-dot[data-by="sync"] {
+    background: #62d196;
+  }
+
+  /* Both files in one place: the tab in front shows */
+  .hx-views {
+    display: grid;
+    flex-shrink: 0;
+  }
+
+  /* One file is gone before the other comes, so two texts never show through each other */
+  .hx-lines {
+    grid-area: 1 / 1;
+    padding: 8px 0;
+    opacity: 0;
+    transition: opacity 0.08s ease;
+  }
+
+  .hx-lines[data-on] {
+    opacity: 1;
+    transition: opacity 0.14s ease 0.08s;
+  }
+
+  /* A line number keeps the window's inset, with room for the pointer before it */
+  .hx-line {
+    padding-left: 14px;
+  }
+
+  .hx-line[data-lit="sync"] {
+    background: rgba(98, 209, 150, 0.12);
+    box-shadow: inset 2px 0 0 #62d196;
+  }
+
+  .hx-line[data-lit="hand"] {
+    background: rgba(240, 179, 90, 0.12);
+    box-shadow: inset 2px 0 0 #f0b35a;
+  }
+
+  .hx-n {
+    width: 26px;
+  }
+
+  .hx-src {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* The place after the token, for the click: it takes no room */
+  .hx-at {
+    display: inline-block;
+    width: 0;
+    height: 1em;
+  }
+
+  /* The caret in the code: a line that takes no room, so nothing moves as it comes and goes */
+  .hx-caret-code {
+    width: 0;
+    height: 15px;
+    margin: 0 -1px 0 0;
+    border-left: 1px solid #ececef;
+    background: none;
+    vertical-align: -3px;
+    animation: hx-blink 1s steps(1) infinite;
+  }
+
+  .hx-term {
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .hx-term-head {
+    height: 30px;
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  /* The report of an earlier state, once the sides differ again */
+  .hx-report {
+    transition: opacity 0.4s ease;
+  }
+
+  .hx-report[data-stale] {
+    opacity: 0.45;
+  }
+
+  /* A report line breaks between its words only */
+  .hx-out {
+    overflow-wrap: normal;
+  }
+
+  .hx-word {
+    white-space: nowrap;
+  }
+
+  /* ---- Key caps: on the terminal's own head, at its free end, and light enough for it ---- */
+
+  & .ss-keys {
+    top: calc(var(--hx-code-top) + 158px);
+    right: 678px;
+    bottom: auto;
+  }
+
+  & .ss-key {
+    min-width: 24px;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 6px;
+    background: #3d3d45;
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.3);
+    font-size: 12px;
+  }
+}
+
+/* Compact: a design of its own, cropped closer. The status line has the top band. Figma is under
+   it, off the right edge: its tools, the md variants and the padding's field. The editor is in
+   front below it, off the right and the bottom, with what is read kept inside the stage. */
+.hx.hx-hero .ss-stage[data-layout="compact"] {
+  --gutter: 32px;
+  --hx-code-top: 332px;
+
+  .hx-status {
+    top: 7px;
+  }
+
+  .hx-figma {
+    left: var(--gutter);
+    top: var(--gutter);
+    width: 400px;
+    height: 318px;
+  }
+
+  .hx-set-wrap {
+    top: 12px;
+  }
+
+  .hx-set {
+    width: 132px;
+    padding: 12px;
+  }
+
+  /* The md column is the set's first here: it keeps its own spacing */
+  .hx-md {
+    padding-top: 0;
+    gap: 8px;
+  }
+
+  /* The panel runs off the stage: what is read of it stays in its left part */
+  .hx-props {
+    width: 244px;
+  }
+
+  .hx-props-tabs {
+    height: 34px;
+    padding: 0 10px;
+  }
+
+  .hx-section {
+    padding: 10px 10px 12px;
+  }
+
+  .hx-pads {
+    width: 116px;
+  }
+
+  .hx-set-label,
+  .hx-props-tab,
+  .hx-section-title,
+  .hx-var,
+  .hx-px {
+    font-size: 11px;
+  }
+
+  .hx-code {
+    left: var(--gutter);
+    top: var(--hx-code-top);
+    width: 360px;
+    height: 320px;
+  }
+
+  .hx-code > .ss-window__bar {
+    height: 33px;
+  }
+
+  .hx-tabs {
+    height: 33px;
+    padding: 0 0 0 60px;
+  }
+
+  .hx-tab {
+    gap: 5px;
+    height: 32px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .hx-lines {
+    padding: 6px 0;
+    font-size: 11px;
+    line-height: 18px;
+  }
+
+  /* The window is wider than what shows of it: a line ends inside the stage */
+  .hx-line {
+    gap: 7px;
+    padding: 0 54px 0 12px;
+  }
+
+  .hx-n {
+    width: 16px;
+  }
+
+  .hx-term {
+    padding: 8px 54px 12px 12px;
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  .hx-report {
+    margin-top: 4px;
+  }
+
+  .hx-out[data-tone="ok"] {
+    margin-top: 4px;
+  }
+
+  & .ss-keys {
+    top: auto;
+    right: 28px;
+    bottom: 14px;
+  }
+}

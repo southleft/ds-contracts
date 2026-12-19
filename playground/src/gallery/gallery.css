@@ -1,4 +1,4 @@
-/* The gallery on the docs site's Components page. The site's tokens.css comes before it. */
+/* The gallery on the docs site's Components page. The site's tokens.css and style.css come before it. */
 
 /* The letters the starter ships, for the layers of the set (Layer.tsx), as the playground has them. */
 @font-face { font-family: "Inter (set)"; font-weight: 400; src: url("inter-ui/Inter (web)/Inter-Regular.woff2") format("woff2"); }
@@ -8,43 +8,144 @@
 @font-face { font-family: "Inter (set)"; font-weight: 600; src: url("inter-ui/Inter (web)/Inter-SemiBold.woff2") format("woff2"); }
 @font-face { font-family: "Inter (set)"; font-weight: 600; font-style: italic; src: url("inter-ui/Inter (web)/Inter-SemiBoldItalic.woff2") format("woff2"); }
 
-#gallery { display: grid; gap: var(--s-7); margin-top: var(--s-6); }
-#gallery .gl-pieces { display: grid; gap: var(--s-3); }
-#gallery .gl-level { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3); }
-#gallery .gl-level > span { min-width: 6rem; color: var(--muted); font-size: var(--t-s); }
-#gallery .gl-pieces ul { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
-#gallery .gl-pieces a { display: inline-block; padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; color: var(--text); font-size: var(--t-s); text-decoration: none; }
-#gallery .gl-pieces a:hover { border-color: var(--act); color: var(--act); }
-
-.gl-piece { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); scroll-margin-top: 5rem; }
-/* Side by side where there is room: the component on the left, its set on the right, in the same rows and columns. */
-@media (min-width: 72rem) {
-  .gl-piece { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .gl-piece > :is(.gl-about, .gl-contract) { grid-column: 1 / -1; }
-}
-.gl-piece .gl-about { display: grid; gap: var(--s-2); }
-.gl-piece h2 { margin: 0; font-size: var(--t-xl); }
-.gl-piece .gl-about p { margin: 0; max-width: var(--measure); }
-.gl-piece .gl-facts { color: var(--dim); font-size: var(--t-s); }
-.gl-piece .gl-facts b { margin-right: 0.4rem; font-family: var(--mono); font-weight: 500; color: var(--agrees); }
-.gl-piece .gl-files { display: flex; flex-wrap: wrap; gap: var(--s-4); font-family: var(--mono); font-size: var(--t-xs); }
-
-.gl-side { display: grid; gap: var(--s-2); margin: 0; }
-.gl-side figcaption { color: var(--dim); font-size: var(--t-s); }
-.gl-side.gl-code figcaption::before, .gl-side.gl-figma figcaption::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; margin-right: 0.5rem; border-radius: 2px; background: var(--act); }
-.gl-side.gl-figma figcaption::before { background: var(--set); }
-.gl-side .gl-frame, .gl-side .gl-ground { border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
-.gl-side .gl-frame { height: 14rem; background: #f7f7f9; }
-.gl-side .gl-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
-.gl-side .gl-problem { color: var(--changed); font-size: var(--t-s); }
-
-/* The set, held still on a light ground, as Figma's canvas shows it. */
-.gl-side .gl-ground { overflow-x: auto; padding: 2.5rem 1.75rem 1.75rem; background: var(--ground); color: #17181b; }
+/* The set, held still, as a canvas shows it. The home page lifts a set out of the gallery and shows it alone (site/build.mjs),
+   so these rules ask for nothing around it. Only its variants are zoomed: the names keep their size at any zoom. */
 .gl-drawn { position: relative; width: max-content; }
 .gl-drawn .gl-setname { position: absolute; bottom: 100%; left: 0; margin-bottom: 0.35rem; color: var(--set-line); font: 500 0.75rem/1 var(--sans); }
 .gl-drawn .gl-set { display: grid; align-items: center; justify-items: start; gap: 28px 24px; padding: 20px; border: 1px dashed var(--set-line); border-radius: 5px; }
-.gl-drawn .gl-above, .gl-drawn .gl-across { color: #6c6e76; font: 0.6875rem/1.2 var(--sans); white-space: nowrap; }
+.gl-drawn .gl-above, .gl-drawn .gl-across { color: var(--gl-name, #6c6e76); font: 0.6875rem/1.2 var(--sans); white-space: nowrap; }
 .gl-drawn .gl-above { align-self: end; }
+.gl-drawn .gl-cell { zoom: var(--gl-zoom, 1); }
 
-.gl-piece .gl-contract summary { cursor: pointer; color: var(--act); font-size: var(--t-s); }
-.gl-piece .gl-contract pre { max-height: 32rem; margin: var(--s-2) 0 0; padding: var(--s-4); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); font-size: var(--t-xs); line-height: 1.5; }
+/* The page. `--gl-name`: a name of a row or a column, on the ground. `--gl-pad`: the room between a panel's edge and what it shows.
+   The frame of the live side is told both (Gallery.tsx), so the two panels of a pair cannot drift apart. */
+#gallery { --gl-name: #6c6e76; --gl-pad: 24px; margin-top: var(--s-5); }
+
+/* Said once, for all twenty pairs: what each side is, and what the count over them is. */
+#gallery .gl-legend { display: grid; gap: 0.2rem; max-width: 50rem; margin: 0 0 var(--s-5); padding: 0; list-style: none; color: var(--dim); font-size: var(--t-s); line-height: 1.5; }
+#gallery .gl-legend li { display: flex; align-items: baseline; gap: 0.5rem; }
+#gallery :is(.gl-legend :is(.gl-code, .gl-figma), .gl-side figcaption, .gl-switch button)::before { content: ""; flex: none; width: 0.6rem; height: 0.6rem; border-radius: 2px; background: var(--act); }
+#gallery :is(.gl-legend .gl-figma, .gl-side.gl-figma figcaption, .gl-switch .gl-figma)::before { background: var(--set); }
+#gallery .gl-legend b { font: 0.8125rem var(--mono); }
+
+/* The twenty names, by level. */
+#gallery .gl-pieces { margin: 0 0 var(--s-6); font-size: var(--t-s); line-height: 1.5; }
+#gallery .gl-pieces ul { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+#gallery .gl-pieces > ul { gap: 0.3rem var(--s-6); }
+#gallery .gl-pieces > ul > li { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+#gallery .gl-pieces li ul { gap: 0.3rem var(--s-3); }
+#gallery .gl-pieces a { color: var(--text); text-decoration: none; }
+#gallery .gl-pieces a:hover { color: var(--act); text-decoration: underline; }
+#gallery .gl-pieces .gl-level, #gallery .gl-level-name { font-size: var(--t-xs); font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; line-height: 1.2; color: var(--dim); }
+
+/* A level's name over its components, and a hairline over each component. */
+#gallery .gl-level-name { margin: var(--s-6) 0 var(--s-3); }
+#gallery .gl-pieces + .gl-level-name { margin-top: 0; }
+#gallery .gl-piece { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding: var(--s-5) 0 var(--s-6); border-top: 1px solid var(--line); }
+
+/* A component's head: its name, the tool's count for it on the same line, and what it is under them. */
+#gallery .gl-about { display: grid; gap: var(--s-1); }
+#gallery .gl-head { display: grid; grid-template-columns: minmax(0, 1fr); align-items: baseline; gap: 0.15rem var(--s-4); }
+#gallery .gl-piece h3 { margin: 0; font-size: var(--t-xl); letter-spacing: -0.025em; }
+#gallery .gl-status { min-width: 0; margin: 0; font: 0.8125rem/1.5 var(--mono); color: var(--text); }
+#gallery .gl-facts b { font-weight: 400; color: var(--dim); }
+/* The count opens to what the report prints under it. */
+#gallery details.gl-status > summary { display: inline-flex; align-items: baseline; gap: 0.35rem; border-radius: 4px; list-style: none; cursor: pointer; }
+#gallery :is(.gl-status, .gl-contract) > summary::-webkit-details-marker { display: none; }
+#gallery :is(.gl-status, .gl-contract) > summary .icon { align-self: center; width: 0.75rem; height: 0.75rem; color: var(--dim); }
+#gallery :is(.gl-status, .gl-contract) > summary:hover .icon { color: var(--text); }
+#gallery :is(.gl-status, .gl-contract)[open] > summary .icon { rotate: 90deg; }
+#gallery .gl-status .printed { margin: var(--s-2) 0 var(--s-3); max-width: 50rem; }
+#gallery .gl-what { max-width: var(--measure); margin: 0; color: var(--dim); }
+
+/* The pair: one thing shown twice. Side by side where there is room for both at full size; a set planned for the whole column (gl-wide)
+   stands under its live side. Either way the two panels are one height and end on one line. */
+#gallery .gl-pair { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; gap: var(--s-4) 1.25rem; }
+#gallery .gl-side { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--s-2); min-width: 0; margin: 0; }
+#gallery .gl-side figcaption { display: flex; align-items: baseline; gap: 0.5rem; color: var(--dim); font-size: 0.8125rem; line-height: 1.4; }
+/* One ground for both, white in both themes, and what is on it is read in the light scheme. */
+#gallery :is(.gl-frame, .gl-ground) { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--ground); color-scheme: light; }
+/* The frame is given the height its variants need, as it says it (Gallery.tsx); until it is there, the set's height holds its place. */
+#gallery .gl-frame { position: relative; box-sizing: content-box; overflow: hidden; }
+#gallery .gl-frame iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; }
+#gallery .gl-ground { overflow: auto hidden; padding: 40px var(--gl-pad) var(--gl-pad); color: #17181b; }
+#gallery .gl-edge { height: 0; }
+#gallery .gl-problem { margin: 0; color: var(--changed); font-size: var(--t-s); }
+
+/* The variant pointed at, here or on the live side, and the names of its row and its column. The line is a pixel on the screen at any
+   zoom. It is the page's one motion: the line's color and the names' ease in, and nothing moves. */
+#gallery :is(.gl-above, .gl-across) { transition: color 0.12s ease; }
+#gallery :is(.gl-above, .gl-across)[data-lit] { color: var(--text); }
+#gallery .gl-cell { outline: calc(1px / var(--gl-zoom, 1)) solid transparent; outline-offset: calc(6px / var(--gl-zoom, 1)); transition: outline-color 0.12s ease; }
+#gallery .gl-cell[data-twin] { outline-color: var(--act); }
+@media (prefers-reduced-motion: reduce) { #gallery :is(.gl-above, .gl-across, .gl-cell) { transition: none; } }
+
+/* The controls under a pair: the rest of a long set, and the contract. */
+#gallery .gl-more { margin: 0; }
+#gallery :is(.gl-more button, .gl-contract > summary) { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid var(--line); border-radius: var(--r-control); background: none; color: var(--text); font: 500 var(--t-s)/1.2 var(--sans); list-style: none; cursor: pointer; }
+#gallery :is(.gl-more button, .gl-contract > summary):hover { border-color: var(--edge); }
+#gallery .gl-more button { scroll-margin-bottom: var(--s-5); }
+#gallery .gl-contract > summary { padding-left: 0.7rem; }
+#gallery .gl-contract .gl-file { font: 0.8125rem var(--mono); }
+#gallery .gl-contract .gl-lines { color: var(--dim); font-weight: 400; }
+/* The control on the left, the two files on the right of the same line; opened, the contract takes the whole width under both. */
+#gallery .gl-foot { display: grid; grid-template-columns: minmax(0, 1fr); }
+#gallery .gl-foot > * { grid-area: 1 / 1; min-width: 0; }
+#gallery .gl-files { justify-self: end; align-self: start; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--s-4); min-height: 2.75rem; margin: 0; font: var(--t-xs)/1.5 var(--mono); }
+/* The opened contract is one of the site's code blocks (figure.code), with a Copy of the gallery's own. */
+#gallery .gl-contract .code { margin: var(--s-2) 0 0; }
+#gallery .gl-contract .code-name { color: var(--act); }
+#gallery .gl-contract pre { max-height: 32rem; overflow: auto; }
+#gallery .gl-copy { margin-left: auto; height: 1.85rem; font-size: var(--t-xs); gap: 0.35rem; }
+#gallery .gl-copy .icon { width: 1rem; height: 1rem; }
+@media (pointer: coarse) {
+  #gallery .gl-copy { position: relative; }
+  #gallery .gl-copy::after { content: ""; position: absolute; inset: -0.45rem 0; }
+  #gallery details.gl-status > summary { margin-block: -0.6rem; padding-block: 0.6rem; }
+}
+
+@media (min-width: 40.0625rem) {
+  #gallery .gl-head { grid-template-columns: auto minmax(0, 1fr); }
+}
+@media (min-width: 72rem) {
+  #gallery .gl-pair:not(.gl-wide) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* On a phone. The names stand over their rows, so the variants have the panel's width; under the floor of the zoom a panel is moved
+   sideways, and a row's name stays in view. The frame is told the same (stage.ts, `over`). */
+@media (max-width: 40rem) {
+  #gallery { --gl-pad: 12px; }
+  #gallery .gl-set { grid-template-columns: repeat(var(--gl-columns), auto) !important; }
+  #gallery .gl-corner { display: none; }
+  /* A name keeps its place while its panel is moved: the set's own line and padding in from the ground's padding, which the browser counts itself. */
+  #gallery .gl-across { grid-column: 1 / -1; position: sticky; left: 21px; align-self: start; margin: 6px 0 -20px; }
+  /* The count on a line of its own, whole, under the command that prints it. */
+  #gallery .gl-facts b { display: block; font-size: var(--t-xs); }
+  #gallery details.gl-status > summary .icon { align-self: flex-end; margin-bottom: 0.3rem; }
+  #gallery .gl-foot { row-gap: var(--s-2); }
+  #gallery .gl-foot > .gl-files { grid-area: 2 / 1; justify-self: start; justify-content: flex-start; min-height: 0; }
+  #gallery .gl-contract pre { max-height: 50dvh; }
+  /* The names in one line that is moved sideways, each as tall as a finger needs. */
+  #gallery .gl-pieces { margin-inline: -1.25rem; overflow-x: auto; scrollbar-width: none; }
+  #gallery .gl-pieces ul { flex-wrap: nowrap; }
+  #gallery .gl-pieces > ul { width: max-content; padding-inline: 1.25rem; gap: var(--s-5); }
+  #gallery .gl-pieces a { display: inline-flex; align-items: center; min-height: 2.75rem; white-space: nowrap; }
+  /* One side at a time, where the script has turned the switch on: both stand in one place, so where they agree nothing moves. */
+  #gallery .gl-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--panel); }
+  #gallery .gl-switch button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; border: 0; border-radius: 6px; background: none; color: var(--dim); font: 500 var(--t-s)/1.2 var(--sans); cursor: pointer; }
+  #gallery .gl-switch button[aria-pressed="true"] { background: var(--bg); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+  #gallery .gl-pair[data-side] > .gl-side { grid-area: 1 / 1; }
+  #gallery .gl-pair[data-side="code"] > .gl-figma, #gallery .gl-pair[data-side="figma"] > .gl-code { visibility: hidden; }
+}
+
+/* With scripts a long set shows its first rows, and one button shows the rest on both sides. */
+@media (scripting: enabled) {
+  #gallery .gl-pair:not([data-all]) .gl-late { display: none; }
+}
+/* Without scripts there is no live side and nothing to press: every set is whole, and the contracts and the counts open by themselves. */
+@media (scripting: none) {
+  #gallery :is(.gl-side.gl-code, .gl-legend .gl-code, .gl-more) { display: none; }
+}
+@media print {
+  #gallery :is(.gl-pieces, .gl-switch, .gl-more, .gl-copy) { display: none; }
+}

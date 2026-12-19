@@ -315,10 +315,6 @@ first draw. It sits beside the tools a team already has.
 | Figma Code Connect | Links a Figma component to its code, so Dev Mode shows a real snippet | A comparison of what the two look like, value by value, and a change carried from one to the other |
 | Tokens Studio, Style Dictionary | Keeps token values in one place and turns them into code and Figma variables | The components that use the tokens: their props, variants, states, layout and parts |
 | Chromatic, Percy and other visual tests | Compares a component with its own earlier screenshots | A comparison with its Figma set, and the change carried to the side that did not make it |
-| [Spectacular](https://spectacular.systems) | Records Figma components as specifications and generates code from them | A component and a set that both exist, kept in step from then on |
-
-Spectacular, by Nathan Curtis, is the place to look if your design system lives in Figma and
-you want specifications, documentation or new code from it.
 
 ## License
 

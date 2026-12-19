@@ -82,6 +82,12 @@ export async function firstState(tool) {
   return { state: { files, figma }, said, stages, pictures, focused: tool.FOCUSED };
 }
 
+/** A section of a report, as the tool prints it (packages/cli/src/report.ts): its title, and the lines under it up to the next blank one. */
+const sectionOf = (lines, title) => {
+  const from = lines.indexOf(title);
+  const to = lines.indexOf("", Math.max(from, 0));
+  return from < 0 ? [] : lines.slice(from, to < 0 ? undefined : to);
+};
 /**
  * The starter (0400) for the docs site's Components page: each of its committed contracts drawn on an empty stand-in, as a person's first
  * `dsc sync --apply` into a file of their own draws it, and then `dsc status`. A contract that does not draw in agreement ends the build.
@@ -106,10 +112,15 @@ export async function galleryState(tool) {
     const said = await tool.perform(dir, figma, { command: "status", name, file });
     if (drawn.code || said.code) throw new Error(`The starter's ${name} does not draw in agreement:\n${[...drawn.lines, ...said.lines].join("\n")}`);
     const facts = said.lines.find((line) => line.startsWith(`  ${name}: `))?.slice(name.length + 4) ?? "";
-    pieces.push({ name, file, text, facts, props: said.props ?? [] });
+    // What the count leaves open, in the report's own lines: the page opens them under the count, and says nothing of its own.
+    const notes = ["Can't compare", "Not carried"].map((title) => sectionOf(said.lines, title)).filter((lines) => lines.length);
+    if (/\b[1-9]\d* can't compare/.test(facts) && notes[0]?.[0] !== "Can't compare") throw new Error(`The starter's ${name}: dsc status counts "${facts}" and prints no "Can't compare" section, which the Components page opens under that count:\n${said.lines.join("\n")}`);
+    pieces.push({ name, level: tool.LIBRARY[name]?.level, file, text, facts, notes: notes.flatMap((lines, i) => (i ? ["", ...lines] : lines)), props: said.props ?? [] });
     stages[name] = await tool.bundleForStage(build, dir, name);
   }
-  return { pieces, sets: figma.sets, stages, focused: tool.FOCUSED };
+  // The pictures the contracts name, by the hash the engine gives each, as firstState gathers them: the stand-in has no other way to show one.
+  const pictures = Object.fromEntries(all.flatMap(({ text }) => [...text.matchAll(/url\(([^#()"]+)#([0-9a-f]{40})\)/g)].map(([, file, hash]) => [hash, `data:image/png;base64,${readFileSync(path.join(dir, file)).toString("base64")}`])));
+  return { pieces, sets: figma.sets, stages, pictures, focused: tool.FOCUSED };
 }
 
 /** What the tool reads and never writes: its library, React, the fonts, and React's types. */
