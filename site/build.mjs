@@ -82,7 +82,11 @@ function leveled(tokens, keepsFirst) {
 
 // The README: its opening, and its sections by name.
 const readme = open("README.md");
-const [opening, ...parts] = cut(readme.tokens, (t) => t.type === "heading_open" && t.tag === "h2");
+const [above, ...parts] = cut(readme.tokens, (t) => t.type === "heading_open" && t.tag === "h2");
+/** A picture written as HTML, alone or in a <p> of its own, is for GitHub, which shows it. The parser here reads no HTML, so it is a paragraph of its tags. */
+const forGitHub = (t) => t?.type === "inline" && /^(<p\b[^>]*>\s*)?<picture\b[^>]*>[^]*<\/picture>(\s*<\/p>)?$/.test(t.content);
+// The opening's is left out: the home page has that scene itself.
+const opening = above.filter((t, i) => !forGitHub(above[i + t.nesting]));
 const named = new Map(parts.map((tokens) => [plain(tokens[1]), tokens]));
 for (const name of Object.keys(README)) if (!named.has(name)) fail(`README.md has no section "${name}". site/pages.mjs says where each of its sections stands.`);
 for (const name of named.keys()) if (!(name in README)) fail(`README.md has a new section, "${name}". Say in site/pages.mjs, under README, which page it belongs to.`);
@@ -141,6 +145,10 @@ function place(src, hash) {
   return pages.has(to) && { url: to, hash: bare ? "" : hash, title: pages.get(to).title };
 }
 const html = (tokens, url, more) => render(tokens, { from: url, place, ...more });
+// A picture written as HTML anywhere else would stand on a page, and in the search, as its tags.
+const tagged = (tokens) => tokens?.some((t) => t.type === "inline" && t.children.some((c) => c.type === "text" && c.content.includes("<picture")));
+const asTags = tagged([...opening, ...parts.flat()]) ? { src: "README.md" } : [...pages.values()].find((p) => tagged(p.tokens));
+if (asTags) source.problems.push(`${asTags.src ?? DESIGN}: a <picture> written as HTML would be shown as its tags, because the site reads no HTML in a file. Only README.md may have one, above its first section, as a whole paragraph (a <p> around it is fine): the home page leaves it out.`);
 if (source.problems.length) fail(source.problems.join("\n"));
 
 // ---------- What is the same on every page ----------

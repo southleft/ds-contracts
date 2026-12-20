@@ -2,6 +2,14 @@
 
 **Keep a React component and its Figma component set in sync with one JSON file.**
 
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://ds-contracts-trailer.pages.dev/hero-loop-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="https://ds-contracts-trailer.pages.dev/hero-loop-light.webp">
+    <img alt="A designer changes the padding of a Badge in Figma, and dsc sync --apply updates the contract and the stylesheet. An engineer then changes it back in code, and the same command updates the contract and the Figma set." src="https://ds-contracts-trailer.pages.dev/hero-loop-light.webp">
+  </picture>
+</p>
+
 If your design system has the same components in React and in Figma, you maintain each one
 twice, and changes usually move from one to the other by hand. A contract is a JSON file that
 describes what a React component and its Figma component set have in common: the props, the
