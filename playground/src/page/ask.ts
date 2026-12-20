@@ -24,7 +24,7 @@ function tool(): Worker {
     waiting.delete(data.id);
   };
   made.onerror = (event) => {
-    for (const [id, done] of waiting) done({ id, error: `${STOPPED} (${event.message || "a file did not come"}).` });
+    for (const [id, done] of waiting) done({ id, error: `${STOPPED} (${event.message || "a file did not load"}).` });
     waiting.clear();
     // The next one who asks gets a new one.
     made.terminate();

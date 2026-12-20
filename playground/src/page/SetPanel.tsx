@@ -89,7 +89,7 @@ function Layers({ name, state, set, variant, locked, onChange }: Props) {
         ))}
       </ul>
       <div className="fields">
-        {fields.length === 0 && <p className="empty">Nothing of this layer can be changed here.</p>}
+        {fields.length === 0 && <p className="empty">Nothing on this layer can be changed here.</p>}
         {fields.map((field) => <FieldRow key={field.label} field={field} layer={layer} state={state} locked={locked} onGive={(given) => onChange(give(state, name, variant.nodeId, at, field.keys, given, reach))} />)}
         {fields.length > 0 && set.variants.length > 1 && (
           <div className="field reach">

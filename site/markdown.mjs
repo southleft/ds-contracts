@@ -31,7 +31,7 @@ md.renderer.rules.fence = (tokens, i, options, env) => {
   if (lang === "text" || (!lang && env.walk && !content.startsWith("//"))) {
     // A line too long for the page goes on under its own words. The tool indents, so each line knows how far in it begins.
     const line = (row) => `<span style="--in:${/^ */.exec(row)[0].length + 2}ch">${escape(row) || " "}</span>`;
-    return `<figure class="printed"><figcaption>It prints</figcaption><pre><code>${content.replace(/\n$/, "").split("\n").map(line).join("")}</code></pre></figure>\n`;
+    return `<figure class="printed"><figcaption>Output</figcaption><pre><code>${content.replace(/\n$/, "").split("\n").map(line).join("")}</code></pre></figure>\n`;
   }
   return codeBlock(options.highlight(content, lang) || escape(content), lang, LANGS[lang] ?? lang, content.split("\n").some((row) => row.length > WIDE));
 };

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { build as bundle } from "esbuild";
 import { EARLY, icon, mark } from "./header.mjs";
 import { between, fixtureStyles } from "./home.mjs";
-import { article, page, trailer, walk } from "./layout.mjs";
+import { article, page, shared, trailer, walk } from "./layout.mjs";
 import { escape, inline, parse, plain, relative, render, sections } from "./markdown.mjs";
 import { CUTS, DECISIONS, DESIGN, GROUPS, HELD, LOCAL, NAV, NEXT, PAGES, PARTS, README } from "./pages.mjs";
 
@@ -197,7 +197,7 @@ const keyOf = (have) => (have.length > 1 ? "both" : have[0]);
  * asked to play, and says under it whose Badge it shows: the page's own steps quote another project's output.
  * The script names the place a picture and says what it shows once the scene is in it: an empty box is no picture.
  */
-const sceneOf = (have, press) => `<div class="stagebox"><div class="scene" data-way="${keyOf(have)}"${press ? " data-press" : ""} data-ss-fill></div>${press ? '<p class="seen">The steps below in short, on the Badge in the repository\'s <code>fixtures/ui</code>.</p>' : ""}</div>`;
+const sceneOf = (have, press) => `<div class="stagebox"><div class="scene" data-way="${keyOf(have)}"${press ? " data-press" : ""} data-ss-fill></div>${press ? '<p class="seen">A short version of the steps below, run on the Badge component in the repository\'s <code>fixtures/ui</code>.</p>' : ""}</div>`;
 const scenes = (url) => `<link rel="stylesheet" href="${relative(url, "assets/scenes.css")}?v=${version["scenes.css"]}">
 <script type="module" src="${relative(url, "assets/scenes.js")}?v=${version["scenes.js"]}"></script>`;
 const way = (url, { to, name, about, commands }) => `<li class="way"><div>${mark(...to.have)}<h2>${inline(name)}</h2>
@@ -212,7 +212,7 @@ const pick = () => `<div class="chooser"><ul>${three.map(({ to, name, about }, i
 <h3><button type="button" aria-expanded="${!i}" aria-controls="way-${key}">${mark(...to.have)}<span>${inline(name)}</span></button></h3>
 ${i ? "" : sceneOf(to.have)}<div class="more" id="way-${key}"><div>${html(about, "")}<p><a class="go" href="${to.url}">${escape(to.title)}${icon("arrow-right")}</a></p></div></div></li>`;
 }).join("\n")}</ul></div>`;
-const legend = `<p class="legend">${mark()} Code, contract, Figma. A filled square is what you start from.</p>`;
+const legend = `<p class="legend">${mark()} The squares are code, contract and Figma. A filled square is one you already have.</p>`;
 
 /** The README's picture of a contract: the words before it, and the contract as it is written there. */
 const looks = section("What it looks like");
@@ -230,9 +230,9 @@ const stays = (() => {
   const [, name, rest] = /^\*\*(.+?):\*\*\s*([\s\S]*)$/.exec(coveredBy("Stays in code:")[1].content) ?? fail('The paragraph "Stays in code:" of README.md does not start with its name in bold, which the home page shows');
   return [name, rest[0].toUpperCase() + rest.slice(1)];
 })();
-/** The opening's first two sentences are the problem. The rest, what a contract is, comes after the picture. */
-const twice = plain(paragraph("A design system component lives twice")[1]);
-const lead = /^[^.]*\.[^.]*\./.exec(twice)[0];
+/** The opening's first sentence is the problem. The rest, what a contract is, comes after the picture. */
+const twice = plain(paragraph("If your design system has")[1]);
+const lead = /^[^.]*\./.exec(twice)[0];
 /** What it changes for a team: the README's four cases, each with the side its change starts from, and the paragraphs around them. */
 const team = section("What it changes for your team");
 const [said, cases = [], after2 = []] = cut(team.slice(3), (t) => t.type === "bullet_list_open" || t.type === "bullet_list_close");
@@ -274,7 +274,7 @@ const SHOTS = [
 /** The README's proof, with the ways of styling it names set apart as a list. */
 const proof = (() => {
   const text = plain(closing.find((tokens) => tokens[1] && plain(tokens[1]).startsWith("Before this beta"))?.[1] ?? fail('README.md\'s "What it changes for your team" has no paragraph that starts "Before this beta", which the home page shows')).replace(/\s+/g, " ");
-  const found = /^(.*?styled every common way): ([^.]+)\. (.*)$/.exec(text) ?? fail('The paragraph "Before this beta" of README.md does not name the ways of styling after "styled every common way:", which the home page lists');
+  const found = /^(.*?): ([^.]+)\. (.*)$/.exec(text) ?? fail('The paragraph "Before this beta" of README.md does not name the ways of styling after a colon in its first sentence, which the home page lists');
   return { first: `${found[1]}:`, ways: `${found[2]}.`, rest: found[3] };
 })();
 /**
@@ -304,11 +304,10 @@ const board = (() => {
     if (start < 0 || end < 0 || !name || !facts) fail(`The gallery's "${id}" has no drawn set, name or status line where the home page looks for them`);
     return `<li><a href="components/#${id}"><div class="ground" aria-hidden="true">${piece.slice(start, end).replace(/ style="zoom:[^"]*"/, ` style="zoom:${zoom}"`)}</div><p><b>${name}</b><span>${facts}</span></p></a></li>`;
   };
-  const note = /<figure class="gl-side gl-figma"><figcaption>([^<]+)<\/figcaption>/.exec(html)?.[1] ?? fail("The gallery no longer says what its drawn sets are, which the home page repeats");
   const css = `playground/gallery.css?v=${createHash("sha256").update(readFileSync(path.join(playground, "gallery.css"))).digest("hex").slice(0, 8)}`;
   return `<div class="board"><link rel="stylesheet" href="${css}">
 <ul>${SETS.map(one).join("")}</ul>
-<p>${note} <a class="go" href="components/">All twenty components${icon("arrow-right")}</a></p></div>`;
+<p>These Figma sets were drawn from their contracts by a stand-in for Figma, the simulator that the tool's tests use. <a class="go" href="components/">All twenty components${icon("arrow-right")}</a></p></div>`;
 })();
 /** README.md's own line for the playground, which closes the page beside the opening's two actions. */
 const last = (() => {
@@ -316,7 +315,7 @@ const last = (() => {
   const said = /Try the playground: (.+)$/.exec((line ?? "").replace(/\s+/g, " "))?.[1] ?? fail('README.md\'s opening has no line "Try the playground: ...", which the home page closes on');
   return said[0].toUpperCase() + said.slice(1);
 })();
-const onward = [["guide/", "Install it and take five components around the loop."], ["format/", "Every field, rule and value of a contract, apart from the tool."], ["how-it-works/", "How the tool reads, compares, merges and writes."], ["contributing/", "Run the tests, change something, or report a set that looks wrong."]];
+const onward = [["guide/", "Install the tool and sync five of your own components."], ["format/", "Every field, rule and value in a contract, described independently of the tool."], ["how-it-works/", "How the tool reads, compares, merges and writes."], ["contributing/", "Run the tests, make a change, or report a component set that looks wrong."]];
 
 /** The page's two actions, at its top and at its foot. */
 const actions = `<p class="actions">${playable ? `<a class="btn primary big" href="playground/#badge/padding">Try it in the playground</a> ` : ""}<a class="btn big${playable ? "" : " primary"}" href="start/">Start with what you have</a></p>`;
@@ -328,15 +327,15 @@ put(
 <p class="lead">${escape(lead)}</p>
 ${actions}
 <link rel="stylesheet" href="assets/scenes.css?v=${version["scenes.css"]}">
-<div class="stagebox big"><div class="scene" id="hero-demo" data-ss-fill aria-label="A designer changes the Badge's padding in Figma; dsc sync writes it into the stylesheet. An engineer changes it back in code; dsc sync redraws the set in Figma."></div></div>
+<div class="stagebox big"><div class="scene" id="hero-demo" data-ss-fill aria-label="A designer changes the Badge's padding in Figma, and dsc sync writes it into the stylesheet. An engineer changes it back in code, and dsc sync redraws the set in Figma."></div></div>
 <script type="module" src="assets/scenes.js?v=${version["scenes.js"]}"></script>
 </section>
 <section class="between">
-<div class="heads"><h2>A contract sits between the two</h2>
+<div class="heads"><h2>What a contract is</h2>
 <p>${escape(twice.slice(lead.length).trim())}</p></div>
 ${between({ tsx: read("fixtures/ui/src/Badge/Badge.tsx"), css: read("fixtures/ui/src/Badge/Badge.module.css"), tokens: read("fixtures/ui/src/tokens.css"), contract: example.content.trimEnd() })}
 <div class="note">${html(looks.slice(3, 6), "")}</div>
-<div class="then">${html(paragraph("Change any one of the three"), "")}${html(paragraph("The format is a candidate"), "")}</div>
+<div class="then">${html(paragraph("Change the code, the contract"), "")}${html(paragraph("The format is a candidate"), "")}</div>
 </section>
 <section class="team">
 <div class="heads"><h2>${escape(plain(team[1]))}</h2>
@@ -359,7 +358,7 @@ ${html(covers[0], "")}</div>
 <div class="shown${board ? "" : " alone"}"><div><h3>${escape(plain(covers[1].filter((t) => t.type === "inline")[1]))}</h3>
 <dl class="kept">${kept.map(([name, what]) => `<div><dt>${escape(plain(name))}</dt><dd>${inline(what.content)}</dd></div>`).join("")}<div class="out"><dt>${escape(stays[0])}</dt><dd>${inline(stays[1])}</dd></div></dl></div>
 ${board}</div>
-<div class="yours">${covered("Your code stays yours.")}<p><a class="go" href="limits/">More on what it covers, and how to get a good result${icon("arrow-right")}</a></p></div>
+<div class="yours">${covered("When a change in Figma wins")}<p><a class="go" href="limits/">More on what it covers, and how to get a good result${icon("arrow-right")}</a></p></div>
 </section>
 <section class="compare">
 <div class="heads"><h2>${escape(plain(compared[1]))}</h2>
@@ -368,7 +367,7 @@ ${html(compared.slice(6), "")}
 </section>
 <section class="ways">
 <div class="heads"><h2>Three ways to start</h2>
-<div>${legend}<p class="neither">Have neither yet? <a class="go" href="start/starter/">Start from the starter${icon("arrow-right")}</a></p></div></div>
+<div>${legend}<p class="neither">Have neither? <a class="go" href="start/starter/">Use the starter${icon("arrow-right")}</a></p></div></div>
 ${pick()}
 </section>
 <section class="onward">
@@ -388,8 +387,8 @@ put(
 <h1>What do you have?</h1>
 ${legend}
 <ul class="ways">${three.map((one) => way("start/", one)).join("\n")}</ul>
-<p>Have neither yet? <a href="starter/">Start from the starter</a>: the playground's twenty components with their contracts, to draw into a Figma file of your own.</p>
-<p>Read <a href="../limits/">what it covers</a> before you point it at a library you care about.</p>
+<p>Have neither? <a href="starter/">Use the starter</a>: the playground's twenty components with their contracts, ready to be drawn into your own Figma file.</p>
+<p>Read <a href="../limits/">what it covers</a> before you run the tool on a library you care about.</p>
 </div>`,
   { description: "Start from code, from a Figma library, or from both. Each has a page that goes step by step." },
 );
@@ -399,7 +398,7 @@ ${legend}
 const how = [...pages.values()].filter((p) => p.section === "how");
 const groups = GROUPS.map((name) => ({ name, pages: how.filter((p) => (p.group ?? "") === name) })).filter((g) => g.pages.length);
 const inOrder = groups.flatMap((g) => g.pages);
-const note = `<p class="note">Four figures such as 0057 name one of the project's decision records. They are working notes, and are not on this site.</p>\n`;
+const note = `<p class="note">A four-digit number such as 0057 refers to one of the project's decision records. Those are working notes and are not on this site.</p>\n`;
 
 /** The sections under a page made by hand: its headings, for the list beside it. */
 const headingsOf = (tokens) => tokens.flatMap((t, i) => (t.type === "heading_open" ? [{ level: Number(t.tag[1]), id: t.attrGet("id"), text: plain(tokens[i + 1]) }] : []));
@@ -460,7 +459,7 @@ if (gallery) {
     pages.get("components/"),
     `<div class="layout gallery-page"><div>
 <h1>Components</h1>
-<p class="lead">The starter: the twenty React components of the playground, with their contracts, to clone and use. Each is shown live in every variant of its set, beside the set the contract draws in Figma and the contract itself. <a href="../start/starter/">Start from the starter</a> to draw them into a Figma file of your own.</p>
+<p class="lead">These are the twenty React components in the starter, each with its contract. The playground uses the same components, and you can clone them and use them. Each one is shown live, variant by variant, next to the Figma set drawn from its contract and the contract itself. To draw them in your own Figma file, <a href="../start/starter/">use the starter</a>.</p>
 <link rel="stylesheet" href="${mark("gallery.css")}">
 <div id="gallery">${readFileSync(path.join(playground, "gallery.html"), "utf8")}</div>
 <script type="module" src="${mark("gallery.js")}"></script>
@@ -479,8 +478,8 @@ write(
       absolute: true,
       body: `<div class="layout"><div class="prose lost">
 <p class="big-mark">${mark()}</p>
-<h1>No page has this address</h1>
-<p>It may have moved, or the address has a typing mistake. Search the documentation with <kbd>/</kbd>, or go to one of these:</p>
+<h1>Page not found</h1>
+<p>The page may have moved, or the address may have a typo. Search the documentation with <kbd>/</kbd>, or go to one of these pages:</p>
 <ul>${[["", "Home"], ...nav.map((item) => [item.url, item.label]), ["limits/", "What it covers"]].map(([url, name]) => `<li><a href="/${url}">${name}</a></li>`).join("")}</ul>
 </div></div>`,
     },
@@ -503,7 +502,15 @@ for (const [from, to] of [
   ["@fontsource-variable/geist/files/geist-latin-wght-italic.woff2", "geist-italic.woff2"],
   ["@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2", "geist-mono.woff2"],
 ]) cpSync(path.join(modules, from), path.join(OUT, "assets", "fonts", to));
-if (playable) cpSync(playground, path.join(OUT, "playground"), { recursive: true });
+if (playable) {
+  cpSync(playground, path.join(OUT, "playground"), { recursive: true });
+  // The playground's page is the playground's own build. Here it gets what every other page says of itself where it is shared.
+  const shell = readFileSync(path.join(OUT, "playground", "index.html"), "utf8");
+  const about = /<meta name="description" content="([^"]*)">/.exec(shell)?.[1];
+  if (!about || !shell.includes('<link rel="icon"')) fail("The playground's page has no description or no icon link, so the lines a shared page needs cannot be put into it");
+  const said = about.replace(/&(quot|lt|gt|amp);/g, (_, name) => ({ quot: '"', lt: "<", gt: ">", amp: "&" })[name]);
+  write("playground/index.html", shell.replace('<link rel="icon"', () => `${shared({ url: "playground/", title: "Playground", description: said }, frame)}<link rel="icon"`));
+}
 
 // No address matches two rules that say the same thing: Cloudflare would join their values.
 const forever = "  Cache-Control: public, max-age=31536000, immutable";

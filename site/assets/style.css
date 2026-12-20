@@ -477,7 +477,7 @@ td code { overflow-wrap: break-word; }
   .parts button { min-height: 2.75rem; }
 }
 @media (pointer: coarse) and (max-width: 63.99rem) { :is(.side, .toc) a { display: flex; align-items: center; min-height: 2.75rem; } }
-@media (prefers-reduced-motion: reduce) { .stagebox .pause { display: none; } }
+@media (prefers-reduced-motion: reduce) { .stagebox .pause, .stagebox.big .pause { display: none; } }
 @media (scripting: none) { .stagebox { display: none; } }
 .choose > ul.ways { margin: var(--s-6) 0; display: grid; gap: var(--s-6); }
 .choose .way { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5) var(--s-7); align-items: start; }

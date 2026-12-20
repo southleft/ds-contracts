@@ -54,11 +54,11 @@ function unmoved(said: Said, start: Said, name: string): string {
   const of = (one: Said) => partsOf(one.lines, name).sections.filter(({ title }) => title === "Not carried" || title === "Can't compare").flatMap(({ lines }) => lines);
   const before = of(start);
   const gained = of(said).filter((line) => !before.includes(line));
-  return gained.length ? `The tool leaves your change where it is. ${sentence(gained[0]!)}.` : "The tool read your change, and nothing the three have in common is different.";
+  return gained.length ? `The tool doesn't sync this change. ${sentence(gained[0]!)}.` : "The tool read your change, but none of the values it compares changed.";
 }
 
 export function standingOf({ desk, start, name, files, worth, busy, cold, problem, touched, held }: { desk: Desk; start: Said; name: string; files: Record<string, string>; worth: Map<string, number | Rgba>; busy: string; cold: boolean; problem: string | undefined; touched: boolean; held?: string }): Standing {
-  if (busy) return { tone: "plain", title: busy === "syncing" ? "Syncing" : "Reading all three", detail: cold ? "The tool is loading, about 6 MB. It does so once." : busy === "syncing" ? "The tool writes, and reads each side back." : "The tool renders every combination and compares it with the contract and the set.", next: [] };
+  if (busy) return { tone: "plain", title: busy === "syncing" ? "Syncing" : "Reading all three", detail: cold ? "The tool is loading (about 6 MB). This happens only once." : busy === "syncing" ? "The tool writes the changes, then reads each side back." : "The tool renders every combination and compares it with the contract and the set.", next: [] };
   if (problem) return { tone: "waits", title: "The tool stopped", detail: problem, next: [{ label: "Try again", first: true, again: true }] };
   const wrong = mistake(desk, name, files);
   if (wrong) return wrong;
@@ -78,16 +78,16 @@ export function standingOf({ desk, start, name, files, worth, busy, cold, proble
       next: (["code", "figma", "contract"] as const).map((prefer) => ({ label: `Keep ${prefer === "contract" ? "the contract's" : prefer === "code" ? "code's" : "Figma's"} ${worthOf(one.values[prefer], worth)}`, equal: true, sync: { prefer } })),
     };
   }
-  const left = hand.length ? `${count(hand.length, "change")} left by hand. ` : "";
+  const left = hand.length ? `${count(hand.length, "change")} left to make by hand. ` : "";
   const gone = moves.filter((move) => move.action === "held");
   const due = moves.filter((move) => move.action === "write");
   if (gone.length) {
     const what = faceOf(gone);
     const named = `${what[0]}${what.length > 1 ? `, and ${what.length - 1} more` : ""}`;
-    const never = "The tool deletes nothing on another side until you say so (--allow-delete).";
+    const never = "The tool doesn't delete anything on another side until you allow it (--allow-delete).";
     const remove = { label: `Remove it from ${and(gone.flatMap((move) => move.to))} too`, first: true, sync: { allowDelete: true } };
     // The rest was synced, and the removal waits still. What is left by hand beside it may be so only until then.
-    if (wrote?.length) return { tone: "waits", title: `Carried to ${and(wrote)}, and a removal waits`, detail: `Removed in ${and(gone.flatMap((move) => move.from))}: ${named}. ${never}`, next: [remove] };
+    if (wrote?.length) return { tone: "waits", title: `Synced to ${and(wrote)}, and a removal is waiting`, detail: `Removed in ${and(gone.flatMap((move) => move.from))}: ${named}. ${never}`, next: [remove] };
     return {
       tone: "waits",
       title: `Removed in ${and(gone.flatMap((move) => move.from))}: ${named}`,
@@ -96,9 +96,9 @@ export function standingOf({ desk, start, name, files, worth, busy, cold, proble
     };
   }
   if (wrote) {
-    const to = wrote.length ? `Carried to ${and(wrote)}` : "Nothing was written";
+    const to = wrote.length ? `Synced to ${and(wrote)}` : "Nothing was written";
     if (said.code === 0) return { tone: "agrees", title: wrote.length ? to : "All three agree", detail: `All three agree again. Change something else, on any side.`, next: [] };
-    if (hand.length) return { tone: "waits", title: `${to}, ${hand.length} left by hand`, detail: `${hand[0]}${hand.length > 1 ? `, and ${hand.length - 1} more in the report` : ""}.`, next: [] };
+    if (hand.length) return { tone: "waits", title: `${to}, ${hand.length} left to make by hand`, detail: `${hand[0]}${hand.length > 1 ? `, and ${hand.length - 1} more in the report` : ""}.`, next: [] };
   }
   if (said.code === 1) {
     const differ = Number(/(\d+) differ/.exec(partsOf(said.lines, name).sections.find(({ title }) => title === "Facts")?.lines[0] ?? "")?.[1] ?? 0);
@@ -108,11 +108,11 @@ export function standingOf({ desk, start, name, files, worth, busy, cold, proble
     if (!due.length && !differ && tokens.length) {
       const [[, token, code, figma, , from]] = tokens as [RegExpExecArray];
       const more = tokens.length > 1 ? ` So does ${count(tokens.length - 1, "other token")}.` : "";
-      if (!from) return { tone: "waits", title: "A token's value differs on both sides", detail: `${token}: ${code} in code, ${figma} in Figma.${more} Which one stays?`, next: [{ label: `Keep code's ${code}`, equal: true, sync: { prefer: "code" } }, { label: `Keep Figma's ${figma}`, equal: true, sync: { prefer: "figma" } }] };
+      if (!from) return { tone: "waits", title: "A token's value differs between code and Figma", detail: `${token}: ${code} in code, ${figma} in Figma.${more} Which one stays?`, next: [{ label: `Keep code's ${code}`, equal: true, sync: { prefer: "code" } }, { label: `Keep Figma's ${figma}`, equal: true, sync: { prefer: "figma" } }] };
       const to = from === "code" ? "Figma" : "code";
-      return { tone: "waits", title: `A token's value differs: changed in ${from}`, detail: `${token}: ${code} in code, ${figma} in Figma.${more} A sync gives it to ${from === "code" ? "Figma's variable" : "the stylesheet"}.`, next: [{ label: `Sync to ${to}`, first: true, sync: {} }] };
+      return { tone: "waits", title: `A token's value differs: changed in ${from}`, detail: `${token}: ${code} in code, ${figma} in Figma.${more} A sync writes it to ${from === "code" ? "Figma's variable" : "the stylesheet"}.`, next: [{ label: `Sync to ${to}`, first: true, sync: {} }] };
     }
-    if (!due.length) return { tone: "waits", title: differ ? `${count(differ, "value")} differ${differ === 1 ? "s" : ""}` : "The three agree, and it is not recorded yet", detail: left || "A sync records it, so that the next change is told from this one.", next: differ ? [] : [{ label: "Record it", first: true, sync: {} }] };
+    if (!due.length) return { tone: "waits", title: differ ? `${count(differ, "value")} differ${differ === 1 ? "s" : ""}` : "All three agree, but the agreement isn't recorded yet", detail: left || "A sync records it, so the tool can tell the next change apart from this one.", next: differ ? [] : [{ label: "Record it", first: true, sync: {} }] };
     const face = faceOf(due);
     return {
       tone: "waits",
@@ -122,9 +122,9 @@ export function standingOf({ desk, start, name, files, worth, busy, cold, proble
     };
   }
   // A component in this one is an instance of its own set (0167): a change to it is that component's, and this set follows once it is synced.
-  if (held) return { tone: "agrees", title: "All three still agree", detail: `${name} holds ${held} as an instance, so the change is ${held}'s own. Sync it there, and the instance in this set follows.`, next: [{ label: `Open ${held}`, first: true, open: held }] };
+  if (held) return { tone: "agrees", title: "All three still agree", detail: `${name} contains ${held} as an instance, so this change belongs to ${held}. Sync it on ${held}'s page, and the instance in this set is updated.`, next: [{ label: `Open ${held}`, first: true, open: held }] };
   if (touched) return { tone: "agrees", title: "All three still agree", detail: unmoved(said, start, name), next: [] };
-  return { tone: "agrees", title: "All three agree", detail: "Press a change in any of the three, or edit the text yourself.", next: [] };
+  return { tone: "agrees", title: "All three agree", detail: "Pick a change to try in the code, the contract or the Figma set, or edit the text yourself.", next: [] };
 }
 /** The fields the changes are about, in words, as the contract's rows name them. */
 function fieldsIn(due: Said["moves"]): string {

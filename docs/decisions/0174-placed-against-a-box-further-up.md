@@ -4,7 +4,7 @@
 - **Decided by:** the agent, on the owner's word of that day ("I want it to be able to have
   total coverage")
 - **Status:** decided
-- **Widens:** [0103](0103-the-place-the-browser-gave-it.md), which gives a place only in a box
+- **Widens:** [0103](0103-a-part-out-of-the-layout-with-no-side-stated.md), which gives a place only in a box
   with a position of its own
 
 ## What is wrong

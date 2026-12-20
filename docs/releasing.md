@@ -12,6 +12,10 @@ point is prepared by whoever does the work.
 | `@dsc/plugin` | The Figma plugin, with core bundled into it | A `.zip` on the GitHub release, to import in Figma |
 | `@dsc/core` | Nothing on its own yet | Bundled into the other two |
 
+The first public beta, `v0.1.0-beta`, was published by hand and has neither file on its
+release. Until a release carries them, build both from the source with `pnpm pack:beta`,
+as the [README](../README.md#install) says.
+
 The three packages have **one version number** and move together. The CLI and the plugin
 of one version are made to work with each other, and with no other.
 

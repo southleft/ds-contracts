@@ -169,7 +169,7 @@ test("a deletion waits until a person allows it, and what else changed can go fi
   expect((await inPage()).files["src/Button/Button.tsx"]).toContain('"ghost"');
   // The corners are carried to code as well: the tool writes a change there where a render proves it.
   expect((await inPage()).files["contracts/button.contract.json"]).toContain('"border-top-left-radius": "{radius-sm}"');
-  expect(await title()).toBe("Carried to the contract and code, and a removal waits");
+  expect(await title()).toBe("Synced to the contract and code, and a removal is waiting");
   await settled(() => page.getByRole("button", { name: /^Remove it from/ }).click());
   expect((await inPage()).files["src/Button/Button.tsx"]).not.toContain('"ghost"');
   expect((await inPage()).files["src/Button/Button.module.css"]).toContain("border-radius: var(--radius-sm)");
@@ -184,7 +184,7 @@ test("Undo goes back a step at a time, and Start over to the start", async () =>
   await press("Use a tighter padding");
   const changed = await css();
   await press("Sync to the contract and Figma");
-  expect(await title()).toBe("Carried to the contract and Figma");
+  expect(await title()).toBe("Synced to the contract and Figma");
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   expect(await title()).toContain("changed in code");
   expect(await css()).toBe(changed);
@@ -200,11 +200,11 @@ test("Undo goes back a step at a time, and Start over to the start", async () =>
 describe("an address shows its situation", () => {
   test.each([
     ["#badge/padding", "10 values differ: changed in code"],
-    ["#badge/padding/synced", "Carried to the contract and Figma"],
+    ["#badge/padding/synced", "Synced to the contract and Figma"],
     ["#badge/conflict", "Two sides changed the same thing"],
-    ["#badge/conflict/code", "Carried to the contract and Figma"],
+    ["#badge/conflict/code", "Synced to the contract and Figma"],
     ["#badge/delete", 'Removed in Figma: option "warning" of tone'],
-    ["#badge/delete/synced", "Carried to the contract and code"],
+    ["#badge/delete/synced", "Synced to the contract and code"],
     ["#badge/shadow", "All three still agree"],
     ["#badge/mistake", "The component does not build"],
     ["#badge/comma", "The contract cannot be read"],
@@ -244,7 +244,7 @@ test("a change to a component it holds is that component's, and the instance in 
   await settled(() => page.getByRole("button", { name: "Open Button", exact: true }).click());
   expect(await title()).toBe("360 values differ: changed in code");
   await press("Sync to the contract and Figma");
-  expect(await title()).toBe("Carried to the contract and Figma");
+  expect(await title()).toBe("Synced to the contract and Figma");
   await turnTo("PlanCard");
   await page.waitForSelector('.bar[aria-busy="false"]');
   expect(await title()).toBe("All three still agree");

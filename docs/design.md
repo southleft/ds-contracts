@@ -10,31 +10,40 @@ not proof for any other system.
 
 ## What it is for
 
-A design system lives twice: as React components and as Figma component sets. They drift.
-This project puts a neutral contract file between the two. Change the contract, the code
-or the Figma component, run one command, and the other two follow, for everything both
-sides can express. Things only code can express (an `onClick`, a loop) are not in the
-contract, so changing them triggers nothing.
+When a design system has both React components and Figma component sets, the same
+component exists in two places, and the two versions tend to drift apart. This project
+puts a neutral contract file between the two. Change the contract, the code or the Figma
+component, run one command, and the tool updates the other two, for everything both code
+and Figma can express. Things that only code can express (an `onClick`, a loop) are not in
+the contract, so changing them triggers no update.
 
-## The six scenarios (the acceptance list)
+## The six scenarios
 
-1. Edit the contract, run the command: the Figma component and the React component update.
-2. Change React in a way Figma can express: the contract updates, then Figma.
-3. Change React in a way Figma cannot express: nothing happens.
-4. Change Figma (add or change a property, delete a state): the contract updates, then
-   the code that needs to change.
-5. A component exists on one side only: generate its contract, then create the other side.
+1. You edit the contract and run the command. The tool updates the Figma component and the
+   React component.
+2. You change the React component in a way Figma can express. The tool updates the
+   contract, then Figma.
+3. You change the React component in a way Figma can't express. Nothing happens.
+4. You change the Figma component (add or change a property, delete a state). The tool
+   updates the contract, then the code that needs to change.
+5. A component exists on one side only. The tool generates its contract, then creates the
+   other side.
 6. Batch: many components at once, in either direction.
 
-Stage 1 covers 1 to 4 and the React-first half of 5 and 6 for the interface: props,
-options, defaults and states. Stage 2 adds the look to the same scenarios, with one
-difference between the sides. Figma is drawn and changed by the tool. A style change that
-code needs is told to a person, line by line, until code shows it. Stage 3 adds the
-Figma-first half of 5 and 6: a contract from a set alone (`generate --from figma`, 0035),
-and a React component with its stylesheet for a contract that names none, where the setup
-file says how (0039 to 0042). It also edits code's styles in one case: one value for
-another in a file that is the component's own, where a render proves it (0037 for
-a token, 0088 for a plain value, 0173 for where a value can stand).
+The tool covers all six scenarios for the interface: props, options, defaults and states.
+It covers them for the look (a component's visual properties) too, with one difference
+between the sides. The tool draws and changes the Figma side itself. A style change that
+the code needs is reported to you, line by line, until the code shows it, unless the tool
+can make the change itself (below). Starting from Figma, scenarios 5 and 6 work like this:
+`generate --from figma` makes a contract from a component set alone (decision record 0035),
+and, if the setup file (`dsc.config.json`) says how, the tool writes a React component and
+its stylesheet for a contract that names no component in code (0039 to 0042). The tool
+also edits the code's styles itself when a render confirms the change: it swaps one value
+for another in a file that belongs to the component alone (0037 for a token, 0088 for a
+plain value, 0173 for where the value can be found), and when there is no value to swap, it
+adds a declaration,
+a class or a line in a script's styles for the variant the change applies to (0241, 0242,
+0247).
 
 ## Decisions the owner has made
 
@@ -56,28 +65,31 @@ a token, 0088 for a plain value, 0173 for where a value can stand).
 
 The rules that keep the project small are in [CLAUDE.md](../CLAUDE.md).
 
-## One shape: facts
+## Facts
 
-Both sides and the contract are read into the same flat list of facts. A fact is an
-address and a value. Comparing, merging and planning writes all work on this list.
+The tool reads the code, the Figma component set and the contract into the same form: a
+flat list of facts. A fact is an address and a value. Comparing, merging and planning what
+to write all work on these lists.
 
-| Address | Value | Who has it |
+| Address | Value | Sides that have it |
 |---|---|---|
 | `props/<prop>/type` | `enum`, `boolean` or `text` | contract, code, Figma |
 | `props/<prop>/options/<option>` | `true` | contract, code, Figma |
-| `props/<prop>/default` | the default | contract, code, Figma |
+| `props/<prop>/default` | the prop's default | contract, code, Figma |
 | `props/<prop>/code/prop` | the prop's name in code | contract, code |
 | `props/<prop>/figma/label` | the property's name in Figma | contract, Figma |
-| `props/<prop>/figma/kind` | for a true/false prop: `BOOLEAN`, or `VARIANT` when it is drawn as a variant property with two options | contract, Figma |
+| `props/<prop>/figma/kind` | for a true/false prop: `BOOLEAN`, or `VARIANT` when the prop is drawn as a variant property with two options | contract, Figma |
 | `props/<prop>/figma/values/<option>` | the option's label in Figma | contract, Figma |
 | `states/<state>` | `true` | contract, code, Figma |
-| `states/figma/label`, `states/figma/default`, `states/figma/values/<state>` | Figma's names for the state property, its resting option and each state | contract, Figma |
+| `states/figma/label`, `states/figma/default`, `states/figma/values/<state>` | the names Figma uses for the state property, for its resting option (no state) and for each state | contract, Figma |
 | `look/<combination>/<state>/<part>/<field>` | a token or a plain value | contract, code, Figma |
 
-A look address is one field of one part in one combination. `<combination>` is an option
-for every enum prop, and `true` or `false` for every true/false prop that is drawn as a
-variant, sorted by prop name (`-` when the component has none). `<state>` is
-`default` or one of the component's states.
+The last row is the look, meaning the component's visual properties: layout, color, type,
+borders and so on. A look address is one field of one part in one combination, where a
+part is a named element of the component. `<combination>` lists an option for each enum
+prop, and `true` or `false` for each true/false prop that is drawn as a variant, sorted by
+prop name. It is `-` when the component has no such props. `<state>` is `default` or one
+of the component's states.
 
 ```
 look/size=sm,variant=primary/hover/root/background-color     {color-action-primary-bg-hover}
@@ -86,8 +98,10 @@ look/size=sm,variant=primary/default/children/line-height    {line-height-tight}
 
 ## The contract file
 
-`contracts/<name>.contract.json`: the same facts, folded into a form a person can edit.
-JSON only, written the same way every time. This one is shortened:
+A contract is the file `contracts/<name>.contract.json`. It contains the same facts, each
+a single value at a single address, arranged in a form a person can edit. The format is
+JSON only, and the tool writes a contract the same way every time. This example is
+shortened:
 
 ```json
 {
@@ -132,252 +146,298 @@ JSON only, written the same way every time. This one is shortened:
 }
 ```
 
-- **A contract is never regenerated.** Changes are merged in fact by fact. Anything a
-  person wrote that the tool does not know (a description, an owner) is kept.
-  `generate` never writes a new contract over a file that is there, whatever the case
-  of its name: on a Mac and on Windows `Button.contract.json` and
-  `button.contract.json` are one file. Names are held against each other without case,
-  from code and from Figma, and the refusal names both files. The first write of a new
-  contract, and of a last agreed copy that was not there, also fails by itself where a
-  file is. A last agreed copy left behind by a contract that was deleted is the tool's
-  own file, and is replaced.
-- **What is at rest is left unsaid** ([0019](decisions/0019-shorter-contracts.md), not
-  confirmed by the owner). Most fields have a resting value, the one they have when
-  nothing is there: `auto` for the four sides and `z-order`; `0px` for the gap, the
-  paddings, the border widths, the corners, the smallest size, the outline's width and
-  distance and the letter spacing; `none` for the largest size, the shadow, the case and
-  the decoration; `transparent` for the three colors of a box; `visible` for `overflow`;
-  `1` for the opacity. A part's `styles` leave such a value out. A rule still says it.
-  The direction, where the items sit, `width`, `height`, `color`, the font fields,
-  `line-height` and `text-align` have no resting value and are always written.
-- **What a field that is left out means** depends on the last agreed copy. Where that
-  copy holds the field for the part, in what code or Figma last agreed to, leaving it
-  out says "at rest". Where it never held it, the field has no value yet and the sides
-  fill it: a contract written by hand, a part added by hand, a field that joined the
-  vocabulary after the contract was written. So taking a line out of `styles` says
-  "nothing there" for anything the sides have agreed on. The last agreed copy itself
-  always says the resting value, which is how it tells "agreed at rest" from "never
-  held".
-- **The form of the file.** JSON, two spaces. An object or a list is on one line when
-  everything in it is, and the line, with its indentation and its key and without a
-  comma after it, is at most 100 characters. `anatomy`, `parts`, `styles`, `props`,
-  `when`, `set` and the contract itself always have a line for each entry, so a change
-  to one field, part, prop or rule is a change to one line. Reading a file the tool
-  wrote and writing it again gives the same bytes.
-- **States are a closed list:** hover, active, focus-visible, disabled. In Figma they are
-  one variant property (named in the setup file). In code, `disabled` is the prop named in
-  the setup file. The other three are read from the rendered look: a state counts when it
-  changes something the look carries.
-- **A true/false prop** is a true/false property in Figma. With
+- **The tool never regenerates a contract.** It merges changes into the contract one fact
+  at a time, and it keeps anything a person wrote that it doesn't recognize (a
+  description, an owner). `generate` never writes a new contract over an existing file,
+  even one whose name differs only in case: on a Mac and on Windows,
+  `Button.contract.json` and `button.contract.json` are the same file. It compares file
+  names without regard to case, whether the name comes from code or from Figma, and when
+  it refuses, the message gives both file names. Apart from that check, the tool's first
+  write of a new contract fails if a file is already there, and so does its first write of
+  a new last agreed copy (the tool's record of what the sides last agreed on). A last
+  agreed copy left behind by a deleted contract
+  is the tool's own file, so the tool replaces it.
+- **Resting values are left out** (decision record
+  [0019](decisions/0019-shorter-contracts.md)). Most fields
+  have a resting value, which is the value the field has when nothing sets it: `auto` for
+  the four position fields (top, right, bottom, left), `z-order`, the colors of the
+  border's sides and `drawing`; `0px` for the gap and `row-gap`, the paddings, the border
+  widths, the corner radii, the minimum size, the outline's width and offset, and the
+  letter spacing; `none` for the maximum size, `shown-width`, the grid's columns, the
+  background images, the shadow, the text case, the text decoration and `line-clamp`;
+  `transparent` for a box's background, border and outline colors; `nowrap` for
+  `flex-wrap`; `visible` for `overflow`; `1` for the opacity; `0deg` for `rotate`; `solid`
+  for `border-style` and `outline-style`; `normal` for `font-style` and `text-box`; `shown`
+  for `display`. The `styles` of a part (a named element of the component) leave out a
+  field that has its resting value. A rule, which sets values for particular options or
+  states, still writes a resting value out. The direction, the alignment of the items,
+  `width`, `height`, `color`, the font's family, size and weight, `line-height` and
+  `text-align` have no resting value and are always written.
+- **What an omitted field means** depends on the last agreed copy. If that copy has the
+  field for the part, in what it recorded for either code or Figma, leaving the field out
+  of the contract means "at rest". If the copy never had the field, the field has no value
+  yet and the sides fill it in. That is the case for a contract written by hand, a part
+  added by hand, and a field that was added to the format after the contract was written.
+  So removing a line from `styles` means "nothing there" for anything the sides have
+  agreed on. The last agreed copy itself always states the resting value, which is how it
+  distinguishes "agreed at rest" from "never held".
+- **File format.** JSON with two spaces of indentation. An object or a list is written on
+  one line if every entry in it is itself written on one line and the whole line is at
+  most 100 characters, counting its indentation and its key but not a comma after it.
+  `anatomy`, `parts`, `styles`, `props`, `when`, `set` and the contract itself always have
+  one line per entry, so a change to one field, part, prop or rule changes one line.
+  Reading a file the tool wrote and writing it again produces the same bytes.
+- **States are a fixed list:** hover, active, focus-visible and disabled. In Figma they
+  are one variant property, named in the setup file (`dsc.config.json`). In code, `disabled`
+  is the prop named in the setup file. The other three are read from the rendered
+  component. A state counts if it changes the component's look, meaning the visual
+  properties the contract records: layout, color, type, borders and so on.
+- **A true/false prop** is a boolean property in Figma. With
   `"bindings": { "figma": { "kind": "VARIANT" } }` it is a variant property with the
-  options `True` and `False` instead, and then a rule can name it:
+  options `True` and `False` instead, and a rule can then refer to it:
   `"if": { "fullWidth": "true" }`
   ([0012](decisions/0012-true-false-props-that-change-the-look.md)).
 - **A prop can be kept on one side**
   ([0054](decisions/0054-combinations-that-do-not-multiply.md)). `"only": "code"` or
-  `"only": "figma"` on a prop says it is that side's alone: sync never adds it to the
-  other side, and it has no name there. `"only": { "code": ["4"], "figma": ["1"] }`
-  keeps options on a side. A person writes it; the tool never proposes it. The look is
-  then laid out over each side's own combinations, not their product: a side that lacks
-  a prop shows the look with the prop at rest (its default, or its first option), so the
-  resting option has to be on both sides. A rule that names what is kept in code
-  together with what is kept in Figma holds nowhere, and the contract is refused. A
-  true/false prop kept in code that changes the look still says so with
-  `"bindings": { "figma": { "kind": "VARIANT" } }`, and names nothing in Figma.
-- **A contract can say how far it reaches**
+  `"only": "figma"` on a prop means the prop belongs to that side alone: sync never adds
+  it to the other side, and it has no name there.
+  `"only": { "code": ["4"], "figma": ["1"] }` keeps individual options on one side. You
+  write this yourself, and the tool never proposes it. The look is then defined for each
+  side's own combinations, not for every combination of both sides' props. A side that
+  lacks a prop shows the look with that prop at rest (at its default, or at its first
+  option if it has no default), so the resting option has to be on both sides. A rule that
+  refers to something kept in code together with something kept in Figma applies in no
+  combination, so the tool refuses the contract. A true/false prop that is kept in code
+  and changes the look still uses `"bindings": { "figma": { "kind": "VARIANT" } }` to say
+  so, even though the binding then names nothing in Figma.
+- **A contract can limit how far it reaches**
   ([0056](decisions/0056-how-far-a-contract-reaches.md)). `"reach": 2` at the top of a
-  contract says it holds the combinations in which at most two props are away from rest
-  (an option prop at another option, a true/false prop switched), each in every state.
-  The others are not in the contract: nothing is read, compared, drawn or filled in
-  there, and the report says each run how many it holds. Left out, the contract holds
-  every combination. The tool writes it once, for a new contract whose mounts would pass
-  the limit: the largest reach that fits. After that only a person changes it. The
-  steps are counted in what code has: an option only Figma has (0054) is none, since
-  nothing is mounted for it, so a set is held in every combination of what Figma alone
-  has. A part that a true/false prop shows is read with that prop on, so where the prop
-  is off it is held one prop nearer to rest than the others. The tool makes no set in
-  Figma that would have combinations beyond the reach, and adds nothing to one that
-  has: a set has every combination of its properties, so the person first keeps in
-  code (`only`) what Figma need not have.
-- **Each side keeps its own names.** The contract's name is neutral. The Figma label and
-  the code prop live under `bindings`. An option's Figma label is only written down when
-  it is not the one the naming rule gives.
-- **`anatomy` is the parts** and what each looks like to start with. **`when` is where
-  the look changes.** Both are described next.
+  contract means it covers only the combinations in which at most two props are away from
+  rest (an enum prop at another option, a true/false prop switched), each in every state.
+  The other combinations are not in the contract: nothing is read, compared, drawn or
+  filled in for them, and every run's report says how many combinations the contract
+  covers. Without a reach, the contract covers every combination. The tool writes the
+  reach once, for a new contract whose look would take more mounts (renders of the
+  component) than the limit of 6,000 allows, and it picks the largest reach that fits.
+  After that,
+  only a person changes it. Props and options count toward the reach only if code has
+  them. An option that only Figma has (0054) doesn't count, because nothing is mounted
+  for it, so the contract covers a component set in every combination of the props and
+  options that only Figma has. A part that a true/false prop shows is read with that
+  prop on, so in the combinations where the prop is off, the contract covers that part
+  only within a reach one less than the contract's. The tool doesn't create a set in
+  Figma that would have combinations beyond the reach, and it adds nothing to a set that
+  already has such combinations. A set has every combination of its properties, so first
+  use `only` to keep in code whatever Figma doesn't need.
+- **Each side keeps its own names.** The name in the contract is neutral. The Figma label
+  and the code prop name are stored under `bindings`. An option's Figma label is written
+  down only if it differs from the label the tool would make from the option's name.
+- **`anatomy` contains the parts** and each part's look before any rule applies. **`when`
+  contains the rules that change the look.** Both are described next.
 
 ## The look
 
+The look is a component's visual properties, such as layout, color, type and borders, as
+the contract records them.
+
 ### Parts
 
-`anatomy.root` is the component's own element, and its own layer in Figma. Under it,
-`parts` holds more parts by name, and each can hold parts of its own. A part's name is
-used once in a contract, and it is a name: letters, digits, `_` and `-`. It goes into
-addresses, selectors and the files the tool writes.
+A part is a named piece of a component. `anatomy.root` is the root part: the component's
+outermost element in code, and the layer of the component itself in Figma. Under it,
+`parts` lists more parts by name, and each of those can have parts under it in the same
+way. A part's name must be unique within the contract and can contain only letters,
+digits, `_` and `-`. The tool uses the name in the addresses of the facts it compares, in
+selectors and in the files it writes.
 
-- A part with `text` is a text: a text layer in Figma. `text` is `{ "prop": "children" }`
-  when a text prop fills it, or the words themselves when it always shows the same. A text
-  has no parts.
-- A part with `svg` is a drawing: the markup of an inline SVG, made to stand on its own.
-  In Figma it is a frame of vector shapes that the plugin draws with Figma's own SVG
-  import, or a layer a designer drew of one color (an instance of an icon, a vector, a
-  group), which the tool reads and never writes to
-  ([0082](decisions/0082-a-drawing-a-designer-made.md)). A drawing has no parts, and with
-  no selector it is its parent's own element: a component that is itself an `svg`.
+- A part with `text` is a text. In Figma it is a text layer. `text` is
+  `{ "prop": "children" }` when a text prop supplies the words, or the words themselves
+  when the part always shows the same words. A text has no parts under it.
+- A part with `svg` is a drawing. The value is the markup of an inline SVG, rewritten so
+  that it is self-contained. In Figma a drawing is either a frame of vector shapes that
+  the plugin draws with Figma's SVG import, or a single-color layer that a designer drew
+  (for example, an icon instance, a vector or a group). The tool reads that kind of layer
+  but never writes to it ([0082](decisions/0082-a-drawing-a-designer-made.md)). A drawing
+  has no parts under it. A drawing with no selector shares its parent part's element,
+  which is the case for a component that is itself an `svg`.
   ([0010](decisions/0010-icons.md))
-- A part with `component` is another component, named by its contract's id: an instance of
-  that contract's set in Figma ([0167](decisions/0167-a-component-inside-another.md)). It
-  carries which option of the other one it is given (`"prop:variant": "ghost"`), its state,
-  its size (`own`: as large as the other contract has it), its place, what its slots hold
-  (`"prop:icon": "ui.check"`, [0201](decisions/0201-what-is-in-the-slot-of-one-in-it.md))
-  and whether it is displayed. `texts` says what the other one's text props say: a text prop of this
-  contract, or the words. It has no parts: what is in it is the other contract's.
-  With `slot` it is what a prop of this component is given
-  ([0168](decisions/0168-a-prop-that-takes-another-component.md)): `"slot": "startIcon"`.
-  Where the other one holds a drawing that takes the text color, the part has a `color`:
-  the color around it, or `own`, the one the other contract gives it
-  ([0169](decisions/0169-the-color-and-the-size-of-an-icon.md)). In Figma it is an override
-  of the shapes' paint. A component that is itself an `svg` has a drawing that fills it, so
-  an icon given another size is drawn at that size.
-- Any other part is a box: a frame in Figma.
-- `visible` is `{ "prop": "dismissible" }`: the true/false prop that shows the part. With `"always": { "type": ["badge"] }` it is also shown in those options, whatever the prop says (0216); a true/false prop drawn as variants is named the same way, `"always": { "insetContent": ["true"] }` (0232). Left
-  out, the part is always shown.
-- `bindings.code.selector` says where the part's element is under its parent part's
-  element. It is one step to a child: `span`, `span.icon`, `.icon` or `span:nth-of-type(2)`.
-  The first child that fits is taken. `::before` and `::after` are steps too: what a
-  stylesheet puts before or after the element's content
-  ([0013](decisions/0013-pseudo-elements.md)). `::placeholder` is one as well: the words a
-  field shows while it is empty ([0166](decisions/0166-the-words-a-field-shows.md)). A text
-  with no selector is its parent's own text, and in a field that is its value.
-- `bindings.figma.layer` is the layer's name under the parent part's layer. Left out, it
-  is the part's name. With `/` in it, it is a path down from that layer
-  (`"checkbox-container/checkbox"`,
-  [0059](decisions/0059-a-layer-named-by-its-path.md)): the part's layer is the one at
-  the end, the layers on the way are no parts, and the tool makes no layer at a path.
-  Where a layer under the parent part's layer has the whole name, slashes and all (a
-  kit's `Icons / check`), the name is that layer and no path.
-- `"only": "code"` or `"only": "figma"` on a part keeps it, and every part under it, on
-  that side ([0057](decisions/0057-a-part-kept-on-one-side.md)). The other side has no
-  word on it and is not given it: no layer is drawn for a part kept in code, and no
-  element is looked for, for one kept in Figma. The contract still holds its look, from
-  the side that has it. A person writes it; the tool never does. The root is on both.
+- A part with `component` is another component, identified by the id of its contract. In
+  Figma it is an instance of that contract's component set
+  ([0167](decisions/0167-a-component-inside-another.md)). The part records which options
+  the nested component is given (`"prop:variant": "ghost"`), its state, its size, its
+  position, what its slots contain (`"prop:icon": "ui.check"`,
+  [0201](decisions/0201-what-is-in-the-slot-of-one-in-it.md)) and whether it is displayed.
+  A size of `own` is the size the nested component has in its contract. `texts` maps the
+  nested component's text props to what they show: a text prop of this contract, or the
+  words themselves. The part has no parts under it, because what is inside it belongs to
+  the nested component's contract. With `slot`, the part is the content passed to a prop
+  of this component ([0168](decisions/0168-a-prop-that-takes-another-component.md)):
+  `"slot": "startIcon"`. If the nested component contains a drawing that uses the text
+  color, the part has a `color`: the text color around the part, or `own` for the color
+  the drawing has in the nested component's contract
+  ([0169](decisions/0169-the-color-and-the-size-of-an-icon.md)). In Figma that color is an
+  override of the shapes' paint. A component that is itself an `svg` has a drawing that
+  fills it, so an icon that is given a different size is drawn at that size.
+- Any other part is a box. In Figma it is a frame.
+- `visible` is the true/false prop that shows the part, written
+  `{ "prop": "dismissible" }`. Without it, the part is always shown. If it also contains
+  `"always": { "type": ["badge"] }`, the part is shown for the listed options too,
+  whatever the value of the true/false prop (0216). A true/false prop that is drawn as
+  variants is listed in the same way: `"always": { "insetContent": ["true"] }` (0232).
+- `bindings.code.selector` is how the tool finds the part's element under its parent
+  part's element. It is a single step to a child: `span`, `span.icon`, `.icon` or
+  `span:nth-of-type(2)`. The tool uses the first child that matches. `::before` and
+  `::after` are steps too, for what a stylesheet adds before or after the element's
+  content ([0013](decisions/0013-pseudo-elements.md)). So is `::placeholder`, for the
+  words a form field shows while it is empty
+  ([0166](decisions/0166-the-words-a-field-shows.md)). A text with no selector is the text
+  directly inside its parent part's element. In a form field, that text is the field's
+  value.
+- `bindings.figma.layer` is the name of the part's layer under its parent part's layer. If
+  it is left out, the tool uses the part's name. A value with `/` in it is a path down
+  from the parent part's layer (`"checkbox-container/checkbox"`,
+  [0059](decisions/0059-a-layer-named-by-its-path.md)). The part's layer is the last one
+  in the path, the layers along the way aren't parts, and the tool never creates a layer
+  at a path. If a layer under the parent part's layer has the whole value as its name,
+  slashes included (for example, a kit's `Icons / check`), the value is that layer's name
+  and not a path.
+- `"only": "code"` or `"only": "figma"` on a part keeps the part, and every part under it,
+  on that side ([0057](decisions/0057-a-part-kept-on-one-side.md)). The tool reads and
+  compares nothing for the part on the other side and never adds the part there: it draws
+  no layer for a part kept in code, and looks for no element for a part kept in Figma. The
+  contract still records the part's look, taken from the side that has it. You add this
+  setting by hand. The tool never writes it. The root part is on both sides.
 
 ### Fields
 
-A box carries forty-seven fields, a text nineteen and a drawing nine. Each value is written one way, so the same
-look gives the same text on every side. The first fifteen are from Stage 2; each one added
-in Stage 3 has a record in [decisions](decisions).
+A box has forty-eight fields, a text twenty and a drawing eleven. Each value has one
+written form, so the same look produces the same text on every side (code, the contract
+and Figma).
 
 | Field | On | Written as |
 |---|---|---|
-| `flex-direction` | box | `row` or `column`. A plain block whose children are all blocks is a column ([0009](decisions/0009-block-layout-and-margins.md)), and so is an element in the line that holds blocks, with at most one box in the line between two of them (a label around a text and a switch). A grid whose items stand in one row or one column is that row or column ([0027](decisions/0027-a-grid-of-one-row-or-one-column.md)). A reversed row or column reads `row` or `column`: its parts in the flow stand the other way round in `z-order`, and it packs them at the other end ([0105](decisions/0105-a-reversed-row.md)). |
-| `justify-content` | box | `flex-start`, `center`, `flex-end`, `space-between`, `space-around` or `space-evenly` ([0002](decisions/0002-alignment.md)). A box as large as what is in it has no room to share out: with a gap it reads `flex-start`, whatever it states (0171) |
-| `align-items` | box | `flex-start`, `center`, `flex-end` or `baseline`. A box whose items stretch reads `flex-start`. |
-| `gap` | box | pixels with at most two decimals (`8px`), or a token. The space between items next to each other, whether a gap or margins make it. Where a true/false prop brings the second item, it is the space with that prop on ([0171](decisions/0171-the-room-beside-a-part-a-prop-shows.md)). |
-| `flex-wrap`, `row-gap` | box | `nowrap` or `wrap`, and pixels or a token: whether the items of a row go on to a next line, and the room between two lines (or two rows of a grid). `gap` is then the room along the row ([0176](decisions/0176-a-row-that-wraps.md)) |
-| `grid-template-columns` | box | `none`, or the columns of a grid with a space between them, each a number of shares (`1fr`), `auto` or pixels. The items fill the cells in their order, a row at a time ([0182](decisions/0182-a-grid-of-rows-and-columns.md)) |
+| `flex-direction` | box | `row` or `column`. A plain block whose children are all blocks is a column ([0009](decisions/0009-block-layout-and-margins.md)). So is an inline element that contains blocks, with at most one inline-level box between any two of them (for example, a label around a text and a switch). A grid whose items are in a single row or a single column is read as that row or column ([0027](decisions/0027-a-grid-of-one-row-or-one-column.md)). A reversed row or column is read as `row` or `column`: its parts in the flow are listed in the opposite order in `z-order`, and its items are packed at the opposite end ([0105](decisions/0105-a-reversed-row.md)). |
+| `justify-content` | box | `flex-start`, `center`, `flex-end`, `space-between`, `space-around` or `space-evenly` ([0002](decisions/0002-alignment.md)). A box that is only as large as its content has no free space to distribute, so if it has a gap, `space-between`, `space-around` and `space-evenly` are read as `flex-start` (0171). |
+| `align-items` | box | `flex-start`, `center`, `flex-end` or `baseline`. A box whose items stretch is read as `flex-start`. |
+| `gap` | box | pixels with at most two decimals (`8px`), or a token. It is the space between adjacent items, whether a gap or margins produce it. If the box has a second item only when a true/false prop is on, the gap is the space with that prop on ([0171](decisions/0171-the-room-beside-a-part-a-prop-shows.md)). |
+| `flex-wrap`, `row-gap` | box | `nowrap` or `wrap`, and pixels or a token: whether a row's items wrap onto a new line, and the space between two lines (or between two rows of a grid). `gap` is then the space between items along the row ([0176](decisions/0176-a-row-that-wraps.md)). |
+| `grid-template-columns` | box | `none`, or the grid's columns separated by spaces. Each column is a number of fr units (`1fr`), `auto` or pixels. The items fill the cells in order, one row at a time ([0182](decisions/0182-a-grid-of-rows-and-columns.md)). |
 | `padding-top`, `padding-right`, `padding-bottom`, `padding-left` | box | pixels or a token |
-| `width`, `height` | box, text, drawing | `hug`, `fill`, pixels or a token. A length is the whole box, with its paddings and borders. A drawing and an image have the size they are laid out at. ([0008](decisions/0008-size.md)) |
-| `shown-width` | box | pixels or a token: the width a component that fills is shown at, on both sides. It says something only on the component's own part, and only where its `width` is `fill`; anywhere else the contract is refused. The contract and Figma have it. Code is mounted at it and checked there. ([0050](decisions/0050-a-width-for-a-component-that-fills.md)) |
-| `min-width`, `min-height` | box | pixels or a token; `0px` for none |
-| `max-width`, `max-height` | box | pixels or a token; `none` for none |
-| `z-order` | box | the order its parts are drawn in, bottom first: `auto` for the order of the parts in the contract, or the names of all its parts in another order, with a space between them (`div actionLabel before button`). In Figma it is the order of the layers. ([0017](decisions/0017-order-of-layers.md)) The items of a flex box stand as their `order` says ([0112](decisions/0112-an-items-order.md)). |
-| `top`, `right`, `bottom`, `left` | box, text, drawing | `auto`, pixels (which may be less than zero) or a token. All four `auto`: the part is in the flow. A distance on any side: the part is out of the flow, held that far from that side of the part it is in, measured from the inside of the border. In Figma the layer has "absolute position" and constraints. `top` and `left` can also say `center`: held to the middle from top to bottom, or from left to right; the other side of that pair is then `auto`. ([0015](decisions/0015-out-of-flow.md), [0016](decisions/0016-held-to-the-middle.md)) |
+| `width`, `height` | box, text, drawing | `hug`, `fill`, pixels or a token. A length is the size of the whole box, including its padding and borders. A drawing or an image has the size it is laid out at. ([0008](decisions/0008-size.md)) |
+| `shown-width` | box | pixels or a token: the width at which a component that fills the available width is shown, in code and in Figma. It is valid only on the component's root part, and only when that part's `width` is `fill`. Anywhere else, the contract is rejected. The contract and Figma have this field. In code, the tool mounts the component at this width and checks it there. ([0050](decisions/0050-a-width-for-a-component-that-fills.md)) |
+| `min-width`, `min-height` | box | pixels or a token; `0px` for no minimum |
+| `max-width`, `max-height` | box | pixels or a token; `none` for no maximum |
+| `z-order` | box | the order in which the box's parts are drawn, bottom first: `auto` for the order of the parts in the contract, or the names of all its parts in another order, separated by spaces (`div actionLabel before button`). In Figma it is the order of the layers. ([0017](decisions/0017-order-of-layers.md)) The items of a flex box are read in the order that `order` puts them in ([0112](decisions/0112-an-items-order.md)). |
+| `top`, `right`, `bottom`, `left` | box, text, drawing | `auto`, pixels (which can be negative) or a token. If all four are `auto`, the part is in the flow. If any side has a distance, the part is out of the flow and is placed that far from that side of its parent part, measured from the inside of the parent's border. In Figma the layer has "absolute position" and constraints. `top` and `left` can also be `center`, which centers the part from top to bottom, or from left to right. The other side of that pair is then `auto`. ([0015](decisions/0015-out-of-flow.md), [0016](decisions/0016-held-to-the-middle.md)) |
 | `background-color` | box | `#rrggbb`, `#rrggbb/50%`, `transparent`, or a token |
-| `background-image` | box | `none`, or the box's backgrounds, the top one first, joined by `, `. A gradient along a line: `linear-gradient(160deg, #ffffff/16% 0%, transparent 100%)`, with its angle in degrees as CSS counts it and each color at its place in percent ([0024](decisions/0024-gradients.md)). In place of the angle a line can run to a corner, `linear-gradient(to bottom right, ...)`, and a gradient around the middle of the box that reaches its corners is `radial-gradient(#ffffff/60% 0%, transparent 100%)` ([0026](decisions/0026-a-gradient-to-a-corner-and-one-around-the-middle.md)). A picture: `url(src/Alert/pattern.png#<hash>) repeat`, with the file's path, the SHA-1 of its bytes, and `cover`, `contain` or `repeat`. The sides compare on the hash alone; the path is the one code has now, and where code does not show the picture, the one that stands there ([0025](decisions/0025-pictures.md), [0042](decisions/0042-the-rest-of-a-new-components-look.md)). Never a token. They lie over `background-color`. An `img` has its picture here. |
+| `background-image` | box | `none`, or the box's backgrounds, the top one first, joined by `, `. A linear gradient is written `linear-gradient(160deg, #ffffff/16% 0%, transparent 100%)`, with its angle in degrees as CSS measures it and each color's position as a percentage ([0024](decisions/0024-gradients.md)). Instead of an angle, the gradient line can run to a corner, `linear-gradient(to bottom right, ...)`. A gradient around the middle of the box that reaches its corners is written `radial-gradient(#ffffff/60% 0%, transparent 100%)` ([0026](decisions/0026-a-gradient-to-a-corner-and-one-around-the-middle.md)). A picture is written `url(src/Alert/pattern.png#<hash>) repeat`: the file's path, the SHA-1 of its bytes, and `cover`, `contain` or `repeat`. The sides are compared by the hash only. The path is the one code has now or, if code doesn't show the picture, the path already in the contract ([0025](decisions/0025-pictures.md), [0042](decisions/0042-the-rest-of-a-new-components-look.md)). The value is never a token. The backgrounds are drawn over `background-color`. An `img` has its picture in this field. |
 | `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width` | box | pixels or a token ([0006](decisions/0006-border-sides-and-corners.md)) |
-| `border-color` | box | a color or a token: the color most of the sides that have a line have, the first such on a tie, counting from the top around to the right; `transparent` when no side has a border |
-| `border-top-color`, `border-right-color`, `border-bottom-color`, `border-left-color` | box | `auto` (the border's color), a color or a token: the color of a side that is not the border's ([0028](decisions/0028-border-colors-by-side-and-dashes.md)) |
-| `border-style` | box | `solid`, `dashed` or `dotted`, one for all sides that have a line |
-| `border-top-left-radius`, `border-top-right-radius`, `border-bottom-right-radius`, `border-bottom-left-radius` | box | pixels or a token. A corner that code writes as a percent is the pixels it comes to on the box as laid out, where it is round ([0014](decisions/0014-corners-in-percent.md)). |
-| `outline-width`, `outline-color`, `outline-offset` | box | a width in pixels or a token (`0px` for none), a color or a token, and a distance in pixels, which may be less than zero, or a token. In Figma an outline is a frame of its own inside the layer. A border a designer drew outside the frame ([0189](decisions/0189-a-border-outside-its-frame.md)), or one that takes no room in the frame's layout on a part that has no look yet ([0191](decisions/0191-a-border-that-takes-no-room.md)), is read as one and written where it is. ([0011](decisions/0011-outline.md)) |
-| `overflow` | box | `visible` or `hidden`: whether what sticks out of the box is cut off. In Figma it is "Clip content" on the frame, and nothing else turns that on. In code `hidden`, `clip`, `auto` and `scroll` all read `hidden`. ([0018](decisions/0018-clipping.md)) |
-| `box-shadow` | box | `none`, or every shadow in order as `x y blur spread color`, with `inset ` in front of an inner one, joined by `, `: `0px 4px 12px 0px #0f172a/16%`. The color of one can be a token, `inset 3px 0px 0px 0px {brand}`, bound to a variable in Figma ([0243](decisions/0243-a-color-token-in-a-shadow.md)), and so can each of its lengths but the spread of an inner shadow in a box with a border, `0px 0px 0px {ring-width} {brand}` ([0249](decisions/0249-a-length-token-in-a-shadow.md)); the whole value is never one. A shadow that draws nothing is left out ([0245](decisions/0245-a-shadow-that-draws-nothing.md)). ([0007](decisions/0007-shadows.md)) |
-| `color` | text, drawing | a color or a token. On a drawing it is the text color there, which its shapes that say `currentColor` take. |
+| `border-color` | box | a color or a token: the color that most of the sides with a border have. On a tie it is the first of those colors, counting clockwise from the top. `transparent` when no side has a border. |
+| `border-top-color`, `border-right-color`, `border-bottom-color`, `border-left-color` | box | `auto` (the border's color), a color or a token: the color of a side, if it differs from the border's color ([0028](decisions/0028-border-colors-by-side-and-dashes.md)) |
+| `border-style` | box | `solid`, `dashed` or `dotted`: one style for all the sides that have a border |
+| `border-top-left-radius`, `border-top-right-radius`, `border-bottom-right-radius`, `border-bottom-left-radius` | box | pixels or a token. A corner that code writes as a percentage is read as the pixels it comes to on the laid-out box, if the corner is circular ([0014](decisions/0014-corners-in-percent.md)). |
+| `outline-width`, `outline-color`, `outline-offset`, `outline-style` | box | a width in pixels or a token (`0px` for none), a color or a token, an offset in pixels (which can be negative) or a token, and `solid`, `dashed` or `dotted` ([0403](decisions/0403-a-dashed-outline.md)). In Figma an outline is a separate frame inside the layer. A border that a designer drew outside the frame is read as an outline ([0189](decisions/0189-a-border-outside-its-frame.md)). So is a border that takes up no space in the frame's layout, on a part that has no look yet ([0191](decisions/0191-a-border-that-takes-no-room.md)). When the tool writes to such an outline, it writes to that border. ([0011](decisions/0011-outline.md)) |
+| `overflow` | box | `visible` or `hidden`: whether content that extends past the box is cut off. In Figma it is "Clip content" on the frame, or a mask where the frame also has an outline or has a drop shadow and no fill ([0020](decisions/0020-clip-with-a-mask.md), [0221](decisions/0221-a-ring-and-what-lies-over-it.md)). The tool clips a frame for this field only. In code, `hidden`, `clip`, `auto` and `scroll` are all read as `hidden`. ([0018](decisions/0018-clipping.md)) |
+| `box-shadow` | box | `none`, or every shadow in order, each written as `x y blur spread color` with `inset ` in front of an inner shadow, joined by `, `: `0px 4px 12px 0px #0f172a/16%`. A shadow's color can be a token, `inset 3px 0px 0px 0px {brand}`, which is bound to a variable in Figma ([0243](decisions/0243-a-color-token-in-a-shadow.md)). Each of its lengths can be a token too, `0px 0px 0px {ring-width} {brand}`, except the spread of an inner shadow in a box that has a border ([0249](decisions/0249-a-length-token-in-a-shadow.md)). The whole value is never a single token. A shadow that draws nothing is left out ([0245](decisions/0245-a-shadow-that-draws-nothing.md)). ([0007](decisions/0007-shadows.md)) |
+| `color` | text, drawing | a color or a token. On a drawing it is the text color at the drawing, which applies to the shapes that use `currentColor`. |
+| `drawing` | drawing | `auto`, which is the resting value: the part's own `svg`. If a combination shows another drawing, the value is that drawing's markup, written the same way as `svg`. A report names this field and does not print the markup: it says "another drawing". ([0139](decisions/0139-a-drawing-for-each-combination.md)) |
 | `font-family` | text | the first family name (`Inter`), or a token |
 | `font-size` | text | pixels or a token |
 | `font-weight` | text | a whole number (`500`), or a token |
-| `font-style` | text | `normal` or `italic`. Never a token. In Figma it is one of the styles the font comes in, written with the family and the weight ([0030](decisions/0030-nothing-skipped-without-a-line.md)). |
+| `font-style` | text | `normal` or `italic`. Never a token. In Figma it is one of the font's styles, which is written together with the family and the weight ([0030](decisions/0030-nothing-skipped-without-a-line.md)). |
 | `line-height` | text | pixels, `normal`, or a token |
-| `letter-spacing` | text | pixels, which may be less than zero, or a token ([0004](decisions/0004-letter-spacing.md)) |
+| `letter-spacing` | text | pixels (which can be negative) or a token ([0004](decisions/0004-letter-spacing.md)) |
 | `text-transform` | text | `none`, `uppercase`, `lowercase` or `capitalize` ([0005](decisions/0005-text-case-decoration-alignment.md)) |
-| `text-decoration-line` | text | `none`, `underline` or `line-through`. The nearest element above that sets one counts. |
+| `text-decoration-line` | text | `none`, `underline` or `line-through`. The value comes from the nearest enclosing element that sets a decoration. |
 | `text-align` | text | `left`, `center`, `right` or `justify` |
-| `display` | box, text, drawing | `shown`, which is at rest, or `none`: the part is not displayed and takes no room. `display: none` on its element in code, a hidden layer in Figma ([0047](decisions/0047-a-part-that-is-not-displayed.md)). A layer that a true/false property shows is `shown`: the property decides. |
-| `line-clamp` | text | `none`, or the number of lines after which the text is cut off with an ellipsis (`1`, `2`). Never a token. In Figma it is the text's truncation with a largest number of lines. ([0021](decisions/0021-cut-off-text.md)) |
-| `text-box` | text | `normal`, which is at rest, or `cap alphabetic`: the text's box is cut to the height of its capitals, as a browser answers for `text-box: trim-both cap alphabetic`. In Figma it is the text's vertical trim, "Cap height to baseline". ([0098](decisions/0098-a-text-trimmed-to-its-capitals.md)) |
-| `opacity` | box, text, drawing | a number from 0 to 1 with at most two decimals (`0.5`), or a token. A text with no element of its own reads `1`: its box carries it. ([0003](decisions/0003-opacity.md)) |
-| `rotate` | box, drawing | degrees clockwise with at most two decimals, as CSS writes them (`45deg`, `-45deg`); `0deg` is at rest. Never a token. A turn about the part's middle, of a part that is out of the layout, or in it where a browser and Figma leave the same room: by 180 degrees, by 90 of a square, or by 90 with margins that make up the difference ([0233](decisions/0233-a-turn-in-the-layout.md)); in Figma the layer's rotation, which counts the other way round. The sides of a turned part are those it has before the turn. ([0100](decisions/0100-a-part-that-is-turned.md)) |
+| `display` | box, text, drawing | `shown`, which is the resting value (the value a field has when nothing sets it), or `none`: the part is not displayed and takes up no space. In code that is `display: none` on the part's element, and in Figma it is a hidden layer ([0047](decisions/0047-a-part-that-is-not-displayed.md)). A layer that a true/false property shows is read as `shown`, because the property decides whether it is visible. |
+| `line-clamp` | text | `none`, or the number of lines after which the text is cut off with an ellipsis (`1`, `2`). Never a token. In Figma it is the text's truncation, with a maximum number of lines. ([0021](decisions/0021-cut-off-text.md)) |
+| `text-box` | text | `normal`, which is the resting value, or `cap alphabetic`, the value a browser reports for `text-box: trim-both cap alphabetic`: the text's box is trimmed to the height of its capital letters. In Figma it is the text's vertical trim, "Cap height to baseline". ([0098](decisions/0098-a-text-trimmed-to-its-capitals.md)) |
+| `opacity` | box, text, drawing | a number from 0 to 1 with at most two decimals (`0.5`), or a token. A text with no element of its own is read as `1`, because the opacity belongs to its box. ([0003](decisions/0003-opacity.md)) |
+| `rotate` | box, drawing | degrees clockwise with at most two decimals, written as in CSS (`45deg`, `-45deg`). `0deg` is the resting value. Never a token. It is a rotation about the part's center. It applies to a part that is out of the flow, or to a part in the flow if a browser and Figma leave the same space for the rotated part: a rotation by 180 degrees, by 90 for a square part, or by 90 with margins that make up the difference ([0233](decisions/0233-a-turn-in-the-layout.md)). In Figma it is the layer's rotation, which is measured in the opposite direction. A rotated part's top, right, bottom and left sides are the ones it has before the rotation. ([0100](decisions/0100-a-part-that-is-turned.md)) |
 
-A value a person writes another way that means the same (`#2563EB`, `8.0px`) is read in
-the one way. A fixed list of other things each side has is named `not carried`, and a
-field that is not one plain value reads `can't compare` with the reason. Anything else
-is not read and gets no line: what is left of it is listed under "Known limits"
+If you write a value in a different form that means the same thing (`#2563EB`, `8.0px`),
+the tool reads it as the one written form. Each side also has a fixed set of other
+properties that the report lists as `not carried`, which means the tool doesn't take them
+from one side to the other. A field whose value isn't a single plain value is reported as
+`can't compare`, with the reason. Anything else is not read, and in the report it
+gets no line: what is left of it is listed under "Known limits"
 ([0030](decisions/0030-nothing-skipped-without-a-line.md)).
 See "Named gaps" and "Known limits".
 
 ### Tokens
 
-A token is written `{name}`: the CSS custom property's name without its two dashes, so
-`--space-2` is `{space-2}`.
+A token is written `{name}`, where the name is the CSS custom property's name without its
+two leading dashes. For example, `--space-2` is `{space-2}`.
 
-- **In code** a field gets a token's name only when the browser shows that the value
-  comes from that custom property and nothing else. Custom properties on the root element
-  are the tokens. A value that merely equals a token's value, or is computed from one,
-  stays a plain value. Tokens are never guessed.
-- **In Figma** a variable stands for the token named in its code syntax for the web
-  (`var(--space-2)`); or else for the token the setup file names for it
-  (`figma.variables`, [0058](decisions/0058-a-variable-named-for-its-token.md)); or else
-  for its own name with every `/` written as `-`. A value that is bound to a variable
-  reads as that token, and a token is written to the variable that stands for it.
-- **A variable code has no token for is compared by what it is worth**
-  ([0061](decisions/0061-a-variable-compared-by-its-worth.md)). Where code was read
-  and has no token of the variable's name, and the layer stands at the plain value
-  the contract says there, the value is a match. The report says it once a component,
-  under "Not carried", with the count and the variables' names. A variable code has a
-  token for, a variable of another worth, and any reading with no code read stay as
-  above.
-- **Writing a token to Figma** binds the layer to the token's variable. When the file has
-  no such variable and the setup file names a collection (`figma.collection`), the
-  variable is made there first: named after the token, with the value React resolves to in
-  the collection's default mode, and with `var(--name)` as its code syntax for the web.
-  With no collection named, the plain value is written and the report says so. A token
-  that code does not have and Figma has no variable for is not written, and the report
-  says so.
-- A variable made for a token that gives an opacity holds a hundred times the value
-  (`0.7` becomes `70`): in Figma a number variable on a layer's opacity counts from 0
-  to 100.
-- The tool makes variables and keeps their values in step with the tokens'. It never
-  renames or deletes one.
-- **A token's value** is a fact of its own with two sides: what code's custom property is
-  worth, and what its variable is worth, once for each mode
-  ([0161](decisions/0161-a-tokens-new-value.md)). The contract names tokens and holds
-  no value. What both sides last agreed on is in `contracts/.base/tokens.json`. Changed on
-  one side, a value goes to the other; changed on both, or never agreed on, it is a
-  conflict until `--prefer code` or `--prefer figma` names the side. A value goes to code
-  only where a render proves that the one declaration changed gives this token its new
-  value and no other token, and no other mode, another one.
-- Compared are the tokens the contracts of the run name, and what their variables take
-  their value from, where code has a token for that too. A variable that takes its value
-  from another one is never written to: it follows.
+- **In code** a field is read as a token only when the browser shows that the value comes
+  from the token's custom property and nothing else. The tokens are the custom properties
+  in effect where the component is mounted, whether they are set on the page's root
+  element or on an element that the setup file's wrapper renders around the component. A
+  value that only equals a token's value, or that is
+  computed from a token, stays a plain value. The tool never guesses a token.
+- **In Figma** a variable represents the token named in its code syntax for the web
+  (`var(--space-2)`). If the code syntax names no token, the variable represents the token
+  that the setup file (`dsc.config.json`) maps it to (`figma.variables`,
+  [0058](decisions/0058-a-variable-named-for-its-token.md)). If the setup file doesn't map
+  it either, the variable represents the token whose name is the variable's own name with
+  every `/` and every space written as `-`. A value that is bound to a variable is read
+  as that token, and
+  a token is written to the variable that represents it.
+- **A variable that code has no token for is compared by its value**
+  ([0061](decisions/0061-a-variable-compared-by-its-worth.md)). If code was read and has
+  no token with the variable's name, and the layer has the same plain value as the
+  contract for that field, the value is a match. The report lists this once per component,
+  under "Not carried", with the count and the variables' names. This doesn't apply to a
+  variable that code has a token for, to a variable with a different value, or to a run
+  in which code was not read: those are handled as described above.
+- **Writing a token to Figma** binds the layer to the token's variable. If the file has no
+  such variable and the setup file specifies a collection (`figma.collection`), the tool
+  first creates the variable in that collection. The variable is named after the token,
+  its value in the collection's default mode is the value the token resolves to in React,
+  and its code syntax for the web is `var(--name)`. If no collection is specified, the
+  tool writes the plain value and reports that it did. A token that code doesn't have, and
+  that Figma has no variable for, is not written, and the tool reports that too.
+- A variable created for a token that sets an opacity is set to one hundred times the
+  token's value (`0.7` becomes `70`), because in Figma a number variable on a layer's opacity runs
+  from 0 to 100.
+- The tool creates variables and keeps their values in sync with the tokens' values. It
+  never renames or deletes a variable.
+- **A token's value** is a separate fact with two sides: the value of the custom property
+  in code, and the value of the token's variable in Figma. There is one such fact for each
+  mode ([0161](decisions/0161-a-tokens-new-value.md)). The contract refers to tokens by
+  name and stores none of their values. The values the two sides last agreed on are in
+  `contracts/.base/tokens.json`. A value that changed on one side is written to the other.
+  A value that changed on both sides, or that the sides never agreed on, is a conflict
+  until you choose a side with `--prefer code` or `--prefer figma`. The tool writes a
+  value to code only if a render proves that the single declaration it changes gives this
+  token its new value and changes no other token and no other mode.
+- The tool compares the tokens that the contracts in the run refer to. When the variable
+  for one of those tokens is an alias of another variable, the tool compares that other
+  variable as well, if code has a token for it too. A variable that is an alias of another
+  variable is never written to, because it follows that variable.
 
 ### Rules
 
-`anatomy.<part>.styles` is what a part looks like to start with. A rule in `when` changes
-that where every entry of its `if` holds. `if` names enum props by their contract names,
-and `state` (`default` or one of the contract's states). `set` gives fields per part. Later
-rules win. In a rule's `set`, `null` says "nothing here": the combination has no value for
-that field, whatever `styles` or an earlier rule gives.
+`anatomy.<part>.styles` is a part's starting look. A rule in `when` changes that look for
+every combination of options and state that matches all the entries of its `if`. `if`
+refers to enum props by their contract names, to true/false props that are drawn as
+variants (`"fullWidth": "true"`), and to `state` (`default` or one of the contract's
+states). `set` lists fields per part. Later rules override earlier ones. In a
+rule's `set`, `null` means "nothing here": the combination has no value for that field,
+whatever `styles` or an earlier rule sets.
 
-When the tool has to put a value into the rules, it changes as little as it can. A field
-nothing is said about yet starts from the resting combination. A value is edited in place
-where that is enough. Otherwise one rule is added, with the least specific `if` that fits.
-Rules about a prop, an option or a state that goes away go with it. The tool never tidies
-or folds rules together afterwards.
+When the tool has to write a value into the rules, it changes as little as it can. For a
+field that has no value anywhere yet, it starts from the resting combination (the default
+props, with no state). It edits a value in place if that is enough. Otherwise it adds one
+rule, with the least specific `if` that fits. When a prop, an option or a state is
+removed, the rules that refer to it are removed too. The tool never tidies up or merges
+rules afterward.
 
 ## The setup file
 
-`dsc.config.json`, one per design system. Everything the tool knows about a system is
-declared here or in a contract. Engine code never names a system or a component.
+The setup file is `dsc.config.json`, one per design system. Everything the tool knows
+about a system is declared there or in a contract. The tool's own code never names a
+particular design system or component.
 
 ```json
 {
@@ -392,920 +452,1169 @@ declared here or in a contract. Engine code never names a system or a component.
 ```
 
 - `code.styles`: the stylesheets every component needs to look right (tokens, resets).
-  A name with a `*` in it is a pattern, read as those under `code.components` are, and
-  stands for the files it finds; one that finds none ends the command
-  ([0071](decisions/0071-a-stylesheet-named-by-a-pattern.md)). A build names its
-  stylesheet anew each time. What such a stylesheet names from its site's root
-  (`url(/assets/a.woff2)`) is found in the nearest folder above it that has the file.
-  A stylesheet git passes over is one a build made: a component with a script changed
-  after it gets no look, and its report says to build
+  A name with a `*` in it is a pattern, read like the patterns under `code.components`.
+  It stands for the files it matches, and a pattern that matches no file stops the
+  command ([0071](decisions/0071-a-stylesheet-named-by-a-pattern.md)). Use a pattern if
+  your build gives its stylesheet a new name each time. When such a stylesheet uses a
+  root-relative path (`url(/assets/a.woff2)`), the tool resolves it against the nearest
+  folder above the stylesheet where that file exists. A stylesheet that git ignores is
+  treated as one a build made, unless it is under `node_modules` or git ignores the setup
+  file's whole folder. If one of a component's scripts changed after the
+  stylesheet was built, the tool doesn't read that component's look (its visual
+  properties), and its report tells you to build again
   ([0073](decisions/0073-a-built-stylesheet-older-than-a-component.md)).
-- `code.define`: values the project's build puts in place of a name, as a table from
-  the name to its value (`"PACKAGE_VERSION": "1.0.0"`, `"__DEV__": false`). They are put
-  in before a component is rendered ([0074](decisions/0074-a-value-the-build-puts-in.md)).
-- `code.svg`: `"component"` where the project's build makes a component of every `.svg`
-  file a script imports. The component is the file's own `<svg>` element. An import
-  that ends in `?react` is one without the key
+- `code.define`: the values the project's build substitutes for names in the code, as a
+  table from each name to its value (`"PACKAGE_VERSION": "1.0.0"`, `"__DEV__": false`).
+  The tool substitutes them before it renders a component
+  ([0074](decisions/0074-a-value-the-build-puts-in.md)).
+- `code.svg`: set it to `"component"` if the project's build turns every `.svg` file that
+  a script imports into a component. The component is the file's own `<svg>` element. An
+  import that ends in `?react` is treated as a component with or without the key
   ([0076](decisions/0076-an-svg-file-that-is-a-component.md)).
-- `code.browser`: the path of the browser that renders the components. Left out, the tool
-  looks for Chrome, Chromium or Edge where they are usually installed.
-- `code.width`: the width a component that fills is first shown at, in pixels or as a
-  token (0050). `generate` tries it: a component whose root fills is rendered again at
-  it, and it is written into the new contract, as the root's `shown-width`, where the
-  component is that wide. Where it is not, no width is declared and a line says why.
-  After that the contract's value counts, and this key is not read for that contract
-  again. Left out, no width is declared. However the file spells it (`320.0px`), it is
-  one width: it is put into the contract's form (`320px`) where the setup file is read.
-- `code.wrapper`: the component every component is mounted inside, as a file and the
-  name it is exported under: `src/Theme.tsx#Theme`
-  ([0053](decisions/0053-what-a-component-is-mounted-inside.md)). For a system that
-  sets its tokens on a theme or needs a provider around its page. It takes its children
-  and nothing else. Left out, each component is mounted bare.
-- `code.attributes`: the props that are attributes and no text that is shown (an
-  address, a class name, an id), by name
-  ([0063](decisions/0063-a-prop-that-is-an-attribute.md)). A prop named there is not
-  carried, whatever it takes: it is in no contract and is given no sample text. Left
-  out, none is named, and the report says which text props it saw shown nowhere.
-  An entry with a component's file and a colon before the name
-  (`"src/Card.tsx:bg"`) holds for that component alone
-  ([0133](decisions/0133-an-attribute-named-for-one-component.md)).
-  It takes any prop that only code can express, not attributes alone: a prop that
-  renders the component as its child element (`asChild`) is named there too.
+- `code.browser`: the path of the browser that renders the components. If you leave it
+  out, the tool looks for Chrome, Chromium or Edge where they are usually installed.
+- `code.width`: the width at which a component that fills its container is first shown,
+  in pixels or as a token (0050). `generate` tries it on each component whose root fills:
+  it renders the component again at that width and, if the component is then that wide,
+  writes the width into the new contract as the root's `shown-width`. If the component
+  isn't that wide, no width is declared and a line in the report explains why. After
+  that, only the contract's value is used, and the key isn't read for that contract
+  again. If you leave the key out, no width is declared. The value is converted to the
+  contract's form when the setup file is read, so `320.0px` is the same width as `320px`.
+- `code.wrapper`: the component that every component is mounted inside, given as a file
+  and the name it is exported under: `src/Theme.tsx#Theme`
+  ([0053](decisions/0053-what-a-component-is-mounted-inside.md)). Use it for a system
+  that sets its tokens on a theme or needs a provider around its page. The wrapper gets
+  its children and no other props. If you leave the key out, each component is mounted
+  with no wrapper.
+- `code.attributes`: the props, by name, that are attributes (a URL, a class name, an
+  id) and not text the component shows
+  ([0063](decisions/0063-a-prop-that-is-an-attribute.md)). A prop listed here is not
+  carried, whatever its type: it's left out of every contract, and the tool gives it no
+  sample text. If you leave the key out, no prop is treated as an attribute, and the
+  report lists the text props whose text the tool didn't see displayed anywhere. An entry
+  with a component's file and a colon before the name (`"src/Card.tsx:bg"`) applies to
+  that component only ([0133](decisions/0133-an-attribute-named-for-one-component.md)).
+  The key accepts any prop that only code can express, not just attributes. A prop that
+  renders the component as its child element (`asChild`) belongs here too.
 - `code.slots`: the props that take a component (an icon, a footer), each with the id of
-  the contract it is shown with
+  the contract for the component the tool shows in it
   ([0168](decisions/0168-a-prop-that-takes-another-component.md)):
   `"slots": { "startIcon": "ui.icon", "src/Card.tsx:footer": "ui.button" }`. An entry with
-  a file holds for that component alone. A type does not tell an icon from a label, so a
-  prop nobody names is read as content, with a sample text. In the contract its type is
-  `{ "slot": "ui.icon" }`; for the look it is there or it is not, as a true/false prop is.
-- `code.samples`: what an attribute is mounted with, by the prop's name
+  a file in its key applies to that component only. A prop's type doesn't distinguish an
+  icon from a label, so a prop that isn't listed is read as content, with a sample text.
+  In the contract, a slot prop's type is `{ "slot": "ui.icon" }`. For the look, a slot is
+  either filled or empty, the way a true/false prop is on or off.
+- `code.samples`: the value to use for an attribute when a component is mounted, by the
+  prop's name
   ([0092](decisions/0092-a-value-an-attribute-is-mounted-with.md)):
-  `"samples": { "src": "src/samples/face.png", "href": "#" }`. A prop named there is
-  an attribute as one under `code.attributes` is, and every component that declares
-  it is mounted with the value. The path of a picture file in the folder is given as
-  the picture, so an `<img>` that shows it is read with its picture and Figma gets
-  the bytes. For a component that shows nothing without the attribute (an avatar).
-  The tool names none itself.
-- `code.plugins`: a script in the setup file's folder that exports the project's own
-  build steps as a list of esbuild plugins
-  ([0093](decisions/0093-a-build-step-of-the-projects-own.md)), like
-  `"plugins": "dsc.plugins.mjs"`. They run before the reader's own steps when a
-  component is bundled. For styles a compiler makes from scripts (vanilla-extract)
-  and anything else the project's build does to a file before a browser sees it.
-  A script that is not a file ends the run; one that cannot be loaded, or exports
-  no list, is said by its name for every component, and no contract is written.
-- `code.classes`: how a utility class says a value of one's own
+  `"samples": { "src": "src/samples/face.png", "href": "#" }`. A prop listed here is
+  treated as an attribute, like one under `code.attributes`, and every component that
+  declares it is mounted with the value. If the value is the path of a picture file in
+  the setup file's folder, the component gets the picture itself, so an `<img>` that
+  shows it is read with its picture and Figma gets the bytes. The key is for a component
+  that shows nothing without the attribute (an avatar). The tool has no built-in
+  samples.
+- `code.plugins`: a script in the setup file's folder that exports the project's build
+  steps as a list of esbuild plugins
+  ([0093](decisions/0093-a-build-step-of-the-projects-own.md)), for example
+  `"plugins": "dsc.plugins.mjs"`. The plugins run before the tool's own steps when a
+  component is bundled. Use the key for styles that a compiler generates from scripts
+  (vanilla-extract) and for anything else the project's build does to a file before a
+  browser gets it. If the script isn't a file, the run stops. If it can't be loaded or
+  exports no list, every component gets an error that names the script, and no contract
+  is written.
+- `code.classes`: the form of the utility class that the tool writes for a custom value
   ([0173](decisions/0173-a-designers-change-lands-however-code-is-styled.md)):
-  `"{name}-[{value}]"`. It has to hold both words. It can be a list of that and a form that
-  names the property, `["{name}-[{value}]", "[{property}:{value}]"]`
-  ([0244](decisions/0244-what-a-change-brings-with-it-is-held.md)). Without it, a class becomes another
-  only where that class is there, or where the value or a number stands in its name.
-- `code.modes`: each further look of the system (dark, high contrast), by the name its
-  mode has in Figma, and how code shows it
-  ([0161](decisions/0161-a-tokens-new-value.md)): `{ "Dark": ".dark" }`. A class, an
-  attribute (`[data-theme=dark]`), or `(prefers-color-scheme: dark)`. The reader gives it
-  to the page's root and to everything around a component, reads the tokens again, and
-  takes it away. The look at rest is the first mode of a variable's collection and is not
-  named here. A mode the tool's own collection lacks is added to it.
-- `code.ignore`: files that `code.components` matches and that are not components.
-- `figma.file` is the one file the tool may write to: a Figma link or a file key. Empty
-  means Figma is not read.
-- `figma.variables`: which variable stands for which token, for variables whose code
-  syntax in Figma names none (0058): `{ "Spacing/*": "space-*", "Brand/Main": "color-primary" }`.
-  The left side is the variable's name in Figma. One `*` there stands for any text
-  without a `/` and is put where the `*` on the right is. The first line that fits counts.
-- `figma.collection`: the variable collection new variables are made in. Left out, none
-  are made.
-- `figma.fonts`: the family Figma draws for a family of code's that it does not have
-  ([0065](decisions/0065-the-family-figma-draws.md)): `{ "-apple-system": "Inter" }`.
-  The left side is the family as the report names it. Sent to Figma, a layer's family
-  and the variable made for a family's token carry the stand-in; read from Figma, the
-  stand-in reads as the family it stands for. The CLI applies it where it talks to
-  the plugin; core and the plugin never see the table.
-- `labelCase` is how a code name becomes a Figma label: `fullWidth` becomes "Full width"
-  under `sentence`. `figma.stateLabels` gives a state a label of its own.
-- `code.create` says how a new component is written for a contract that names none
-  ([0039](decisions/0039-a-component-from-a-template.md)):
+  `"{name}-[{value}]"`. The form has to contain both placeholders. The key can also be a
+  list of that form and one that names the property,
+  `["{name}-[{value}]", "[{property}:{value}]"]`
+  ([0244](decisions/0244-what-a-change-brings-with-it-is-held.md)). Without the key, the
+  tool replaces a class with another only if that other class already exists, or if the
+  class it replaces has the value or a number in its name.
+- `code.modes`: each additional mode of the system (dark, high contrast), keyed by the
+  mode's name in Figma, with the way code turns it on
+  ([0161](decisions/0161-a-tokens-new-value.md)): `{ "Dark": ".dark" }`. The value is a
+  class, an attribute (`[data-theme=dark]`), or `(prefers-color-scheme: dark)`. The tool
+  applies it to the page's root and to everything around a component, reads the tokens
+  again, and removes it. With none of these modes turned on, code shows the first mode of
+  a variable's collection, and that mode isn't listed here. A listed mode that the
+  tool's own collection lacks is added to it.
+- `code.props`: props to read even though the component doesn't declare them in the
+  project, such as `checked` from React's own types or a prop a package declares
+  ([0113](decisions/0113-props-a-component-is-given.md)): `"props": ["checked"]`. A prop
+  listed here is read on every component whose props type has it, like a prop the
+  component declares itself. The tool adds none on its own.
+- `code.states`: for each state, the attribute that a script sets on an element in place
+  of the state the browser tracks itself ([0144](decisions/0144-a-state-a-script-marks.md)):
+  `"states": { "hover": "data-hovered", "active": "data-pressed" }`. The keys can be
+  `hover`, `active`, `focus` and `focus-visible`. When the tool puts a component into a
+  state, it also sets the attributes named for that state. If you leave the key out, no
+  attribute is set.
+- `code.sheet`: where a component's own stylesheet is, for a system whose component files
+  import no stylesheet and whose page imports them all
+  ([0255](decisions/0255-a-stylesheet-the-page-imports.md)): `"sheet": "{file}.css"`, with
+  `{file}` for the component's file without its extension. That stylesheet then counts as
+  imported by the component's file. The other checks that a stylesheet belongs to the
+  component alone still apply before sync edits it.
+- `code.serve`: folders of the project that the app serves, each keyed by the start of
+  the address it serves them at ([0368](decisions/0368-files-the-project-serves.md)):
+  `"serve": { "/icons/": "public/icons" }`. If a component's scripts ask for a file at
+  such an address and the file is in the folder, the tool reads the component again and
+  gives the scripts that file. Each folder has to be inside the setup file's folder. The
+  tool takes nothing from the web.
+- `code.ignore`: files that `code.components` matches but that aren't components.
+- `figma.file` is the one file the tool may write to, given as a Figma link or a file
+  key. If it's empty, Figma isn't read.
+- `figma.variables`: which token each variable represents, for variables whose code
+  syntax in Figma doesn't name a token (0058):
+  `{ "Spacing/*": "space-*", "Brand/Main": "color-primary" }`.
+  The left side is the variable's name in Figma. One `*` there matches any text without
+  a `/`, and that text goes where the `*` is on the right. The first entry that matches
+  is the one that applies.
+- `figma.collection`: the variable collection that new variables are created in. If you
+  leave it out, none are created.
+- `figma.fonts`: the font family Figma draws in place of a family from code that it
+  doesn't have ([0065](decisions/0065-the-family-figma-draws.md)):
+  `{ "-apple-system": "Inter" }`. The left side is the family's name as the report shows
+  it. On the way to Figma, a layer's family and the variable created for a family's token
+  get the substitute. On the way back, the substitute is read as the family it replaces.
+  The CLI applies the table when it talks to the plugin, and neither the core package
+  nor the plugin ever sees it.
+- `figma.labelCase` sets how a name in code becomes a Figma label: under `sentence`,
+  `fullWidth` becomes "Full width". `figma.stateLabels` gives a state a custom label.
+- `code.create` tells the tool how to write a new component for a contract that doesn't
+  name one ([0039](decisions/0039-a-component-from-a-template.md)):
   `{ "template": "component.template", "file": "src/{Name}/{Name}.tsx", "styles": "src/{Name}/{Name}.module.css", "box": "div", "text": "span" }`.
-  The template's file; where the component goes, with `{Name}` for its name; where its
-  stylesheet goes; the element a box part and a text part are written as. All but
-  `styles` are needed. Every path stays inside the setup file's folder, `file` has to
-  land where `code.components` finds components, and `styles` has to end in
-  `.module.css`. Left out, no component is ever written; without `styles`, a component
-  is written with no stylesheet
+  Its keys give the template file, the path of the new component (with `{Name}` for its
+  name), the path of its stylesheet, and the HTML element to write for a box part and
+  for a text part of the contract. All are required except `styles`. Every path has to
+  stay inside the setup file's folder, `file` has to be in a place where
+  `code.components` looks for components, and `styles` has to end in `.module.css`. If
+  you leave the whole key out, the tool never writes a component. If you leave out only
+  `styles`, it writes a component with no stylesheet
   ([0040](decisions/0040-the-look-of-a-new-component.md)).
-  `"tokens": "src/tokens.css"` beside them names a stylesheet for tokens
-  ([0077](decisions/0077-a-token-figma-has-and-code-does-not.md)): when a new
-  component is written, each token its contract names that no stylesheet of the setup
-  has, and that a variable in Figma gives a value in that run, is written there first,
-  once, with what the variable is worth. The file is read with the setup's other
-  stylesheets from the day it is there. A variable's name gives its token with `-`
-  for `/` and for a space.
-- A key the tool does not know stops the command, at the top and under `code`,
-  `code.create` and `figma`: a misspelled key, or one at the wrong level. The line names the key and the
-  keys the setup file has there. It ends with code 2, like every other mistake in the
-  setup file. (Until 2026-12-06 such a key was ignored without a word: the names put at
-  the top level and not under `figma` drew four sets under the old names.)
+  `"tokens": "src/tokens.css"` next to those keys names a stylesheet for tokens
+  ([0077](decisions/0077-a-token-figma-has-and-code-does-not.md)). When the tool writes
+  a new component, it first writes to that stylesheet each token that the component's
+  contract names, that none of the setup file's stylesheets has, and that a variable in
+  Figma supplied a value for in that run. Each is written once, with the variable's value.
+  Once the file exists, it is read along with the setup file's other stylesheets. A
+  token's name is the variable's name with `-` in place of each `/` and each space.
+- A key the tool doesn't know stops the command. This applies at the top level and under
+  `code`, `code.create` and `figma`, so it catches a misspelled key and a key at the
+  wrong level. The error names the key and lists the keys the setup file can have at
+  that level. The command exits with code 2, as it does for every other mistake in the
+  setup file.
 
 ## One reader and one writer per side
 
 | | Reads | Writes |
 |---|---|---|
-| **React** (in the CLI) | Props, options and defaults through the TypeScript type checker. The look from the component as an installed browser renders it. Neither depends on the styling method. | Edits to the component's own props type and its parameter defaults, each one checked by the project's type check. Styles are edited in one case: one token for another in a CSS Module, where a render proves the swap ([0037](decisions/0037-a-token-swapped-by-trying.md)). Every other change of a style is a line for a person. And it writes a new component, from the system's template, for a contract that names none ([0039](decisions/0039-a-component-from-a-template.md)). |
-| **Figma** (in the plugin) | Property definitions, variants, the default variant, and every variant's layers as a few plain values. | Edits to the existing set, in place: its properties, its variants, and one operation that sets and binds values on layers. It never rebuilds a variant's layers. |
+| **React** (in the CLI) | Props, options and defaults, read through the TypeScript type checker. The look (the component's visual properties, as the contract records them), read from the component as a browser installed on the machine renders it. Neither depends on how the component is styled. | Edits to the component's own props type and to the defaults in its parameters, each one checked with the project's type check. The writer edits styles only when a render confirms the edit: in a stylesheet or a script that is the component's own, it replaces one value with another ([0037](decisions/0037-a-token-swapped-by-trying.md), [0088](decisions/0088-a-plain-value-changed-by-trying.md), [0173](decisions/0173-a-designers-change-lands-however-code-is-styled.md)), or adds a declaration, a class or a line for the variant the change applies to ([0241](decisions/0241-a-line-for-one-variant.md), [0242](decisions/0242-a-class-for-one-variant.md), [0247](decisions/0247-a-line-in-styles-written-in-a-script.md)). Any other style change is reported as a line for a person to act on. The writer also creates a new component, from the system's template, for a contract that names no component ([0039](decisions/0039-a-component-from-a-template.md)). |
+| **Figma** (in the plugin) | Property definitions, variants, the default variant, and the layers of every variant, each layer as a few plain values. | Edits to the existing component set, in place: its properties, its variants, and one operation that sets values and binds variables on layers. It never rebuilds a variant's layers. |
 
 ### React: the interface
 
-- **What the reader carries.** Props the project declares itself. A union of string
-  literals is an enum, a true/false is a boolean, a string is text, and `children` that
-  accepts a string is text. Functions, numbers, objects and other content are listed by
-  name under `not carried`. Props that come from outside the project (DOM attributes and
-  the like) are counted, not carried. One exception: the prop named in
-  `code.disabledProp` is read as the `disabled` state also when the component only
-  inherits it.
-- **A prop's default** is read from the component's parameters (`{ size = "md" }`).
-  Where an option prop that may be left out has none there, the default is seen in the
-  look ([0055](decisions/0055-a-default-that-is-seen.md)): the reader mounts the resting
-  combination once more without the prop, and the option that mount looks exactly
-  like is the default, the first of them where several do
-  ([0119](decisions/0119-defaults-seen-with-the-others-left-out.md)). Where none does,
-  the report says so under can't compare and in its first lines
-  ([0120](decisions/0120-an-empty-word-and-a-prop-left-out.md)), and a new contract
-  takes the first option. Where two or more props have no default written, one's
-  default can depend on another's
-  ([0090](decisions/0090-a-default-that-depends-on-another-prop.md)): the component is
-  mounted once with all of them left out, and once for each option of each with the
-  others left out, and a prop's default is the option that, given alone, looks like
-  the component with none of them given (0119). Where the combination those defaults
-  give still does not look like it (a prop that is not used alone), or no option of
-  a prop does alone (a tone that, given alone, also changes the variant), a default is
-  the one option every mount that does look like it has, so the rest can move twice and
-  code is then read a third time in the same run. An empty word among a prop's words
-  (`"warning" | "error" | ""`) is no option (0120). A true/false prop
-  that may be left out and has no default is false, and it is left out of a mount
-  where it is at rest and given as true where it is on
-  ([0121](decisions/0121-a-true-false-prop-with-no-default-is-left-out.md)): a
-  component can be another with `false` given than with nothing given.
-- **A component that takes another element through `as`** is read from the call
-  signature that is not generic, where its type has one: the generic one has no props
-  until it is used. `children` typed `any` is content, as the `children` React gives is
+- **What the reader carries.** The reader carries the props that the project declares
+  itself: the tool takes them from one side to the other. A union of string
+  literals is an enum, a true/false type is a boolean, a string is text, and `children`
+  that accepts a string is text too. Props that take functions, numbers, objects or other
+  content are listed by name under `not carried`. Props that come from outside the
+  project, such as DOM attributes, are counted but not carried. There is one exception:
+  the prop named in `code.disabledProp` in the setup file (`dsc.config.json`) is read as the
+  `disabled` state even if the component only inherits it.
+- **A prop's default** is read from the component's parameters (`{ size = "md" }`). If an
+  enum prop that may be left out has no default there, the reader works the default out
+  from the look ([0055](decisions/0055-a-default-that-is-seen.md)). It mounts the resting
+  combination (the component with its default props and no state) once more, without the
+  prop. The default is the option that makes the component look exactly like that mount.
+  If several options do, the default is the first of them
+  ([0119](decisions/0119-defaults-seen-with-the-others-left-out.md)). If none does, the
+  contract gets one more option for the prop, `none`, which comes first and is the
+  default, and the reader mounts it by leaving the prop out
+  ([0263](decisions/0263-a-prop-left-out-is-an-option.md)). If `none` is already one of
+  the prop's options, the report notes the case instead, under can't compare and in
+  its first lines ([0120](decisions/0120-an-empty-word-and-a-prop-left-out.md)), and a new
+  contract then takes the first option. If two or more props have no written default, one prop's default can
+  depend on another's ([0090](decisions/0090-a-default-that-depends-on-another-prop.md)).
+  The component is then mounted once with all of those props left out, and once for each
+  option of each prop with the others left out. A prop's default is the option that, given
+  alone, looks like the component with none of them given (0119). That rule is not enough
+  in two cases. In the first, the combination of those defaults still does not look like
+  the component with none of them given (as with a prop that the component doesn't use
+  when it is given alone). In the second, no option of a prop looks like it when given
+  alone (as with a tone that, given alone, also changes the variant). In both cases the
+  default is the one option shared by every mount that does look like the component with
+  none of them given. The resting
+  combination can therefore change twice, and the code is then read a third time in the
+  same run. An empty string among a prop's string literals (`"warning" | "error" | ""`) is
+  not an option (0120). A true/false prop that may be left out and has no default is
+  false. The reader leaves it out of the mounts where it is at rest and passes it as true
+  in the mounts where it is on
+  ([0121](decisions/0121-a-true-false-prop-with-no-default-is-left-out.md)), because a
+  component can render differently when it is given `false` than when it is given nothing.
+  The reader also mounts it once at rest given `false`. If the component without the prop
+  looks as it does with the prop on, in every combination, and not as it does with it off,
+  the default is `true`
+  ([0279](decisions/0279-a-default-true-that-code-does-not-write.md)).
+- **A component that takes another element through `as`** is read from the call signature
+  that is not generic, if its type has one, because the generic signature has no props
+  until it is used. `children` typed `any` is read as content, the same as the `children`
+  that React's own types provide
   ([0089](decisions/0089-a-component-that-takes-another-element.md)). `as` itself is a
-  prop of one word: a system names it under `code.attributes`.
-- **When the writer steps back.** After each edit it runs the type check. A new error
-  means the edit is undone, and the change list names both places with line numbers. An
-  edit keeps the file's own quotes, line ends and comments.
+  prop typed as a single string literal, so list it under `code.attributes` in the
+  setup file.
+- **When the writer undoes an edit.** After each edit, the writer runs the project's type
+  check. If the edit causes a new error, the writer undoes it, and the change list shows
+  where the edit was and where the error is, with line numbers. An edit keeps the file's
+  own quote style, line endings and comments.
 
 ### React: the look
 
 - **Rendering.** Each component is bundled in memory with the stylesheets from
-  `code.styles` and mounted in a headless browser, once for every combination: every
-  option of every enum prop and both sides of every true/false prop that is drawn as a
-  variant, at rest and in each state, and once more with each other true/false prop
-  switched. Text props are given a marker text, so the element that shows
-  one is found again. A component that needs more than 6,000 mounts (0202) is not rendered, and
-  the report says so, unless its contract says how far it reaches (0056): then it is
-  mounted in the combinations within reach, around the rest the contract has, and a
-  default that is seen in the look (0055) moves that rest and has code read again in the
-  same run. A component gets 30 seconds and 50 milliseconds more for each
-  mount. One that does not answer in that time is not read, the browser is closed, and
-  the next component gets a new one. Two in a row, and it is the browser: no component
-  after them is read, and each says so. (Until 2026-12-08 the time was 30 seconds
-  whatever the mounts, and one slow component ended the reading of all that came after
-  it: on the first real system one with 3,120 mounts took 56 seconds, and the 24 after
-  it were not read.)
-- **States.** `hover`, `active` and `focus-visible` are forced on the component's root
-  element. `disabled` is the declared prop. Transitions and animations are switched off,
-  and the page is told a light screen with its own colors.
-- **Fonts** ([0049](decisions/0049-a-table-of-ordinary-css.md)). The fonts the page
-  loads are waited for. A browser sets words whose font it does not have in the next
-  one of the list and says nothing, so the reader asks: for the family each element
-  names first, words set in it with another font behind it are measured against the
-  words in that other font alone, behind two different fonts. As wide both times: the
-  machine does not have it. A pseudo-element is asked for its own family. Each such
-  family is one line at the top of the report,
-  before anything else that is not right. What was measured from letters in such a font
-  reads can't compare, with that reason: the room white space takes in a row that has
-  the font, and a corner in percent of a box whose size comes from words in that font
-  (it has such words in it, and leaves a size open that no `aspect-ratio` closes). A size that hugs still reads `hug`. The line does not change how a command
-  ends.
-- **The table of ordinary CSS.** 169 cases at the last count, a component each, are read in the browser
-  by one test in the CLI: the 89 that can be brought up of 100 listed in the fifth
-  review round, and cases from the work. A row says what the contract must have and
-  every line the report has for it. A change to how CSS is read starts with a row.
-- **Values and tokens.** Every element's computed styles are read twice: as they are, and
-  again with every token replaced by a marker of its kind (a color, a length, a number or
-  a font family). A field whose second reading is exactly one token's marker has that
-  token. A token is a custom property that holds at the box a component is mounted
-  in, wherever it was set: on the page's root, or on what the setup file's wrapper
-  (0053) draws around that box. (Until 2026-12-08 only the root's counted, and a system
-  that sets its spacing on its theme's element had no spacing tokens.) The markers are
-  set at that box and at everything around it, so a value the component only inherits
-  (the size of its letters, set by the theme from a token) keeps its token. An element
-  inside the component that sets the property again has its own value, and that is no
-  token.
+  `code.styles` and mounted in a headless browser once for every combination, at rest and
+  in each state. A combination is one option for every enum prop, and true or false for
+  every true/false prop that is drawn as a variant. Each of those mounts is repeated once
+  for each of the other true/false props, with that prop switched. Each text prop is given
+  a marker text, so that the reader can find the element that shows it. A component that
+  needs more than 6,000 mounts (0202) is not rendered, and the report notes this. The
+  exception is a component whose contract sets a reach (0056): the largest number of props
+  that may be away from their resting values at once. Such a component is mounted only in
+  the combinations within that reach of the contract's resting combination. If a default
+  worked out from the look (0055) changes that resting combination, the code is read
+  again in the same run. A component gets 30 seconds, plus 50 milliseconds for each mount
+  and 3 seconds for each picture it is compared with
+  ([0238](decisions/0238-the-wait-for-pictures.md)). A component that takes longer is not
+  read, the browser is closed, and the next component gets a new browser. If two components in a
+  row run out of time, the tool treats the browser as the cause: no component after them
+  is read, and the report notes that for each one. (Until 2026-12-08 the limit was 30
+  seconds however many mounts there were, and one slow component stopped the reading of
+  every component after it. On the first real system, a component with 3,120 mounts took
+  56 seconds, and the 24 components after it were not read.)
+- **States.** `hover` and `active` are forced on the component's root element, and also
+  on its first field (an input, a select, a text area, or an element with a role such as
+  `checkbox`), if it has one ([0378](decisions/0378-a-pointer-over-the-field.md)).
+  `focus-visible` is forced on that first field, and the root is marked as having the
+  focus within it. A component with no field gets it on its root element
+  ([0128](decisions/0128-focus-is-shown-on-what-can-take-it.md)). A system that marks a
+  state with an attribute names the attribute in `code.states`, and the reader sets it on
+  the root element, and for the focus on the field too
+  ([0144](decisions/0144-a-state-a-script-marks.md)). `disabled` is set by
+  passing the declared prop. Transitions are switched off, and each animation is given no
+  time and runs once ([0264](decisions/0264-an-animation-rests-where-it-ends.md)). The
+  browser is set to report a light color scheme and no forced colors, so the page uses its
+  own colors.
+- **Fonts** ([0049](decisions/0049-a-table-of-ordinary-css.md)). The reader waits for the
+  fonts the page loads. When a browser doesn't have a font, it sets the text in the next
+  font in the list and reports nothing, so the reader checks for itself. For the first
+  family in each element's font list, it measures a string set in that family, with a
+  second font as the fallback, against the same string set in the second font alone. It
+  does this with two different fallback fonts. If the widths match both times, the machine
+  doesn't have the family. A pseudo-element is checked for its own family. Each missing
+  family gets one line at the top of the report, before anything else that is wrong. A
+  value that was measured from letters in a missing font reads can't compare, with that
+  reason. This applies to the space that white space takes up in a row that uses the font,
+  and to a corner radius that is a percentage of a box whose size comes from text in that
+  font (the box contains such text, and it has a width or height that is not set in pixels
+  and that no `aspect-ratio` fixes). A size that hugs still reads `hug`. The line about a
+  missing font doesn't change a command's exit code.
+- **The table of ordinary CSS.** One test in the CLI reads a table of cases in the
+  browser, one component per case: 440 cases at the last count. Of those, 89 come from a
+  list of 100 cases of ordinary CSS that a review drew up (the 89 the reader can
+  reproduce), and the rest came up during the work. A row states what the contract must contain and every line the
+  report has for the component. A change to how CSS is read starts with a row in this
+  table.
+- **Values and tokens.** Every element's computed styles are read twice: once as they are,
+  and once with every token replaced by a marker of its kind (a color, a length, a number
+  or a font family). A field whose second reading is exactly one token's marker has that
+  token. A token is a custom property that is in effect at the box a component is mounted
+  in, wherever it was set: on the page's root, or on an element that the setup file's
+  wrapper (0053) renders around that box. (Until 2026-12-08 only custom properties on the
+  root counted, so a system that sets its spacing on its theme's element had no spacing
+  tokens.) The markers are set on that box and on every element around it, so a value that
+  the component only inherits, such as a font size that the theme sets from a token, keeps
+  its token. If an element inside the component sets the custom property again, that
+  element has its own value, which is not a token.
 - **Sizes and margins.** A computed size is the size as laid out, in pixels, so `auto` and
-  `40px` look alike, and an `auto` margin comes back as whatever room there was. The
-  reader asks the browser's typed map for the six sizes and the four margins, which gives
-  them as the styles state them. What `auto` then means is told from the layout the element is in
-  ([0008](decisions/0008-size.md)).
-  **How a size is read** is nine rules and one table of cases in a real browser
+  `40px` look the same, and an `auto` margin comes back as whatever space was left over.
+  The reader therefore reads the six sizes and the four margins from the browser's typed
+  style map (the CSS Typed OM), which returns them as the styles state them. What `auto`
+  means in each case is then worked out from the layout the element is in
+  ([0008](decisions/0008-size.md)). **How a size is read** is defined by ten rules, and
+  one table of cases in a real browser checks them
   ([0046](decisions/0046-how-a-size-is-read-in-code.md)). A length is the whole box, for
-  every size field: under `content-box` its paddings and borders are added, once. An
-  image or a drawing has its width and height as the layout gives them, and its minimum
-  and maximum as any element. Only a minimum of 0 is none. Sizes come from the layout,
-  before any transform. Along a flex box the length an item states is its `flex-basis`
-  where that is not `auto`. A stated length reads as stated where the layout shows it
-  after the element's own minimum and maximum; where it does not, the item fills (it
-  grows), or reads can't compare with why and both numbers (it shrinks, or what is in it
-  keeps it larger). With no length, an element fills or hugs as the browser has it there:
-  one that is only as wide as what is in it hugs whatever its `display` (a width of
-  `fit-content`, `max-content` or `min-content` anywhere; a button or another form
-  control in a plain block). Whether a part grows is judged whole box against whole box,
-  the same way for the item and for the parts beside it.
-- **Grids.** A grid's columns and rows are asked for from the same typed map, as the
-  styles state them (`auto 1fr`), since the computed ones are the tracks as laid out, in
-  pixels. A grid is read as a row or a column where every item is placed in its turn and
-  the items stand in one row or one column, with no empty track, and every track is
-  `auto` or `max-content` (its item hugs), `1fr` (it fills) or pixels. Its gap along
-  that direction is the gap, where it packs its tracks is `justify-content`, and where
-  it puts an item in its cell, across, is `align-items`. One item in a grid that says
-  nothing about packing has the whole box as its cell, so `place-items: center` reads as
-  the middle both ways. In Figma such a grid is an ordinary auto layout
+  every size field: under `content-box` the paddings and borders are added, once. An image
+  or a drawing has the width and height that the layout gives it, and its minimum and
+  maximum are read as for any other element. Only a minimum of 0 means no minimum. Sizes
+  come from the layout, before any transform. Along a flex box, the length an item states
+  is its `flex-basis`, unless that is `auto`. A stated length reads as stated if the
+  layout shows it once the element's own minimum and maximum are applied. If the layout
+  doesn't show it, the item fills (when it grows), or it reads can't compare, with the
+  reason and both numbers (when it shrinks, or when what is in it keeps it larger). An
+  element with no stated length fills or hugs, depending on what the browser does with it
+  in that layout. An element that is only as wide as its content hugs, whatever its
+  `display`: one with a width of `fit-content`, `max-content` or `min-content` anywhere,
+  or a button or another form control in a plain block. Whether a part grows is judged by
+  comparing whole boxes, the same way for the item and for the parts beside it.
+- **Grids.** A grid's columns and rows are read from the same typed style map, as the
+  styles state them (`auto 1fr`), because the computed values are the tracks as laid out,
+  in pixels. A grid is read as a row or a column if every item is auto-placed in order,
+  the items form one row or one column with no empty track, and every track is `auto` or
+  `max-content` (its item hugs), `1fr` (its item fills) or a size in pixels. The grid's
+  gap in that direction is read as the gap, the way it packs its tracks is read as
+  `justify-content`, and the way it places an item in its cell in the other direction is
+  read as `align-items`. A single item in a grid that sets no packing has the whole box as
+  its cell, so `place-items: center` reads as centered in both directions. In Figma such a
+  grid is an ordinary auto layout
   ([0027](decisions/0027-a-grid-of-one-row-or-one-column.md)). Any other grid whose items
-  fill its cells in their order has its columns in a field of its own, and is a grid in
-  Figma too ([0182](decisions/0182-a-grid-of-rows-and-columns.md)).
-- **Elements in a line, and an element's own words.** The reader keeps where an
-  element's own words stand among its child elements, as long as they are one piece. A
-  box that is not a flex box or a grid, whose children in the flow all sit in the line
-  on the baseline, is a row on the baseline, with its own words at their place as its
-  text. Such a row is a line of text, so where it stands in the box is read from
-  `text-align`, with the direction the text runs in: start, center or end. A proposed
-  part that a true/false prop brings stands before or after the box's own words as the
-  browser shows it in the mount that has it. White space between two parts is room, wherever it lies: in the element's own
-  text, between two of its text nodes, or at the edge of an inline child's words. It is
-  at a child's edge only where the last or first thing in the child that takes room,
-  however deep in the line, is text: after `One <svg/>` the icon is the edge, and there
-  is no room. What takes no room in the line is passed over, and is no part of the
-  line for the measuring either: an element that is not displayed, is out of the flow,
-  or is empty. One answer says so for every reader there. There
-  is room where the layout shows some between where one part's words end and the next
-  begin, measured with every transform switched off. It is as wide as a space is in the
-  element the white space lies in, asked of the layout there, and adds to the margins
-  between those two. An element's words are joined one way: every text node in order,
-  and a run of white space as the one space the browser shows, unless the element keeps
-  white space as written. Only a space, a tab and a line break fold: a no-break space
-  is a letter, for the joining, the trimming, the edges of words and the room alike
-  (one definition in the reader). Under `pre-line` spaces fold and line breaks stay.
-  A plain block's own words in one piece stand in its column the same way. Where the
-  words come in more than one piece, with elements between them, the element is read as
-  one text: all the words in order, each run of white space as one space, and no child
-  elements. That is done only where every element between the words is in the line and
-  has words, none of the words is a prop's, and no stylesheet puts content before or
-  after. The elements left out are named
+  fill its cells in order has its columns in a separate field, and it is a grid in Figma
+  too ([0182](decisions/0182-a-grid-of-rows-and-columns.md)).
+- **Inline elements, and an element's own text.** The reader records where an element's
+  own text sits among its child elements, as long as the text is in one piece. A box that
+  is not a flex box or a grid, and whose children in the flow are all inline-level and sit
+  on the baseline, is read as a row on the baseline, with the box's own text at its
+  position in that row. Such a row is a line of text, so its position in the box is read
+  from `text-align`, together with the direction the text runs in: start, center or end. A
+  part proposed for an element that a true/false prop adds goes before or after the box's
+  own text, as the browser shows it in the mount that has the element. White space between
+  two parts counts as spacing between them, wherever it is: in the element's own text,
+  between two of its text nodes, or at the edge of an inline child's text. It counts at a
+  child's edge only if the last or first thing in the child that takes up space, however
+  deeply nested, is text: after `One <svg/>` the icon is the edge, and there is no
+  spacing. Anything that takes up no space in the line is skipped, and is left out of the
+  line when it is measured too: an element that is not displayed, is out of the flow, or
+  is empty. One function decides this for every part of the reader that needs to know. The
+  spacing counts only if the layout shows a gap between where one part's text ends and the
+  next part's begins, measured with every transform switched off. It is as wide as a space
+  character is in the element that contains the white space, measured in the layout there,
+  and it is added to the margins between the two parts. An element's text is always joined
+  the same way: every text node in order, with each run of white space as the one space
+  the browser shows, unless the element keeps white space as written. Only a space, a tab
+  and a line break collapse. A no-break space counts as a letter when text is joined, when
+  it is trimmed, at the edges of words and when the spacing is measured (the reader has
+  one definition for all four). Under `pre-line`, spaces collapse and line breaks stay. In
+  a plain block, the block's own text in one piece keeps its position in the column the
+  same way. If the text comes in more than one piece, with elements between the pieces,
+  the element is read as one text: all the words in order, each run of white space as one
+  space, and no child elements. This is done only if every element between the pieces is
+  inline and has text, none of the text comes from a prop, and no stylesheet adds content
+  before or after. The report names the elements that were left out
   ([0031](decisions/0031-inline-elements-in-a-row-and-words-with-elements.md)).
 - **Pseudo-elements.** A `::before` or `::after` that has content is read as a child of
-  its element, the first or the last. Its text is its content when that is one piece of
-  words. The browser has no typed map for it, so its sizes and margins are asked for
-  while its element is not drawn, which gives them as stated. In an element with words of
-  its own the order is: before, the words, after. In a flex box it is an item. In a box
-  that is not one, blocks stand in a column with the words, and ones that sit in the line
-  on the baseline stand in a row with them, on the baseline. The room between one and the
-  words is its margin on that side, added to the gap of a flex box.
+  its element: the first child or the last. Its text is its content, if the content is a
+  single string. The browser has no typed style map for a pseudo-element, so the reader
+  asks for its sizes and margins while its element is not displayed. The browser then
+  returns them as stated. In an element that has text of its own, the order is: before,
+  the text, after. In a flex box, the pseudo-element is an item. In a box that is not a
+  flex box, pseudo-elements that are blocks form a column with the text, and those that
+  are inline-level and sit on the baseline form a row with it, on the baseline. The space
+  between a pseudo-element and the text is the pseudo-element's margin on that side, added
+  to the gap of a flex box.
 - **Out of the flow.** An element with `position: absolute` takes no part in its box's
-  layout. Its four sides are read as the styles state them, when its parent element has a
-  position of its own: that parent is then what it is placed against, as its layer's
-  frame is in Figma. Of a pair of sides, one that is not stated is `auto`; where
-  neither is, the near one (`top`, `left`) is the distance the browser laid the element
-  out at, since that is where it stands
-  ([0103](decisions/0103-a-part-out-of-the-layout-with-no-side-stated.md)). With both
-  stated and a size stated too, the far one (`right`, `bottom`) is `auto`, as a browser
-  leaves it out; with no size the element reads `fill` there. A size of `100%` reads
-  `fill`, and the side that is not stated reads as minus the one that is. A `transform`
-  that only shifts the element by pixels is added to the sides that are stated, and so
-  is a margin in pixels of the side that places it
-  ([0101](decisions/0101-a-margin-of-a-part-out-of-the-layout.md)). A `transform` that
-  turns the element, with or without a shift, or a `rotate` in degrees with no
-  `transform`, is its `rotate`; turned about another point than its middle
-  (`transform-origin`), it is the same turn about the middle and a shift, which goes
-  into the sides ([0100](decisions/0100-a-part-that-is-turned.md)). A side
-  of `50%` with a shift back by half the element's own size, as laid out, is the middle:
-  the pair reads `center`. The component's own element has no place of its own: it reads
-  `auto`.
+  layout. Its four sides are read as the styles state them if its parent element is
+  positioned, or has a transform, a filter, `contain: paint` or the like
+  ([0395](decisions/0395-a-transform-holds-as-a-position.md)). The element is then placed
+  relative to that parent, as its layer is placed
+  relative to its frame in Figma. In a pair of opposite sides, a side that is not stated
+  is `auto`. If neither side is stated, the near one (`top`, `left`) is the distance at
+  which the browser laid the element out, since that is where the element is
+  ([0103](decisions/0103-a-part-out-of-the-layout-with-no-side-stated.md)). If both sides
+  are stated and a size is stated too, the far one (`right`, `bottom`) is `auto`, because
+  a browser ignores it. If both sides are stated and no size is, the element reads `fill`
+  in that direction. A size of `100%` reads `fill`, and the side that is not stated reads
+  as the negative of the stated one. A `transform` that only shifts the element by pixels
+  is added to the stated sides, and so is a margin in pixels on the side that places the
+  element ([0101](decisions/0101-a-margin-of-a-part-out-of-the-layout.md)). A `transform`
+  that turns the element, with or without a shift, or a `rotate` in degrees with no
+  `transform`, is read as its `rotate`. If the element is turned about a point other than
+  its middle (`transform-origin`), that is read as the same turn about the middle plus a
+  shift, and the shift goes into the sides
+  ([0100](decisions/0100-a-part-that-is-turned.md)). A side of `50%` with a shift back by
+  half the element's own size, as laid out, is the middle: the pair reads `center`. The
+  component's own element has no position to record: its sides read `auto`.
 - **Borders.** Each side's width, color and style are read. The border's color is the
-  one most of the sides with a line have, and every other side says its own, as a token
-  where one gives it; a side with no line says nothing. Sides whose colors differ from
-  left to right and from top to bottom too are named: Figma draws them as one gradient,
-  which runs one way. The style is one word for the sides that have a line.
-- **Gradients.** A background is read from the browser's own text for it. Each gradient
-  along a line has its angle in degrees, from the angle or the side it names, or the
-  corner it runs to, as a word: that angle is another one at every size. A gradient
-  around the middle is read where the browser's text says nothing before the first
-  color, which is the ellipse through the box's corners. Each color is at a percent of
-  the line; a color with no place stands evenly between its neighbors, as CSS has it.
-  Colors are plain, also where a token gave them.
-- **The width of what a component is mounted in.** The page is 1,280 by 800 pixels, and
-  each mount has a box of its own, as wide as the page. Where the contract declares a
-  width for a root that fills (`shown-width`, 0050), the box of each mount of that
-  combination is given it, in pixels or as the token's custom property, once the states
-  are forced. The reader asks nothing of the component and measures nothing: it hands
-  the width back as it was told. Code has no word on that width. Core holds the root's
-  laid-out width, as the browser computed it, against the declared one, a token's length
-  included, in one place and within the step a browser lays lengths out in (1/64 px). A
-  root that is not that wide in a box that wide is a fault with a name, a `By hand`
-  line, and the run ends with code 1 with and without `--apply`. A look counts only
-  where code was rendered at the widths the contract ends with: where a width arrives
-  from Figma or from the setup file, code is rendered again at it and decided again, in
-  a run that writes nothing too.
-- **Fonts.** Font files a stylesheet names (`.woff2`, `.woff`, `.ttf`, `.otf`) are bundled
-  into the page as pictures are, so its words are drawn with the fonts the project ships,
-  on any machine. The fonts the words are laid out in are there before anything is
-  measured, and no other is waited for: a weight no word uses, or a piece of a family
-  the words do not need, is never fetched. No font stops the reading. One that has not
-  come after three seconds is left to the font behind it, and its family is named like
-  one the machine lacks. Whether the machine lacks a family is asked of the page where
-  the page declares it (it is lacking where none of its fonts came), and of the letters'
-  widths where it does not. The fixtures ship theirs (Inter 3.19, from the package
-  `inter-ui`, pinned in each fixture's `package.json` and declared in its `tokens.css`).
+  color that most of the sides with a border have. The color of each of the other sides is
+  recorded separately, as a token if a token supplies it, and no color is recorded for a
+  side with no border. If the colors differ from left to right and also from top to
+  bottom, the report notes this, because Figma draws the sides as one gradient, and a
+  gradient runs in one direction. The style is one value for all the sides that have a
+  border.
+- **Gradients.** A background is read from the text of its computed value. For each linear
+  gradient the reader records the angle in degrees, taken from the angle or the side the
+  gradient names. If the gradient runs to a corner, the corner is recorded as a keyword
+  instead, because the angle to a corner depends on the size of the box. A radial gradient
+  is read only if its computed value has nothing before the first color, which means the
+  ellipse through the box's corners. Each color is at a percentage of the gradient line. A
+  color with no position is spaced evenly between its neighbors, as in CSS. Colors are
+  plain values, even if a token supplied them.
+- **The width of the box a component is mounted in.** The page is 1,280 by 800 pixels, and
+  each mount has its own box, as wide as the page. If the contract declares a width for a
+  root that fills (`shown-width`, 0050), the box of each mount of that combination is set
+  to that width, in pixels or as the token's custom property, once the states are forced.
+  For this width, the reader doesn't query the component or measure anything: it returns
+  the width it was given. Code supplies no value for that width. The core package compares
+  the root's laid-out width, as the browser computed it, with the declared width, a
+  token's length included. It does this in one place, to within 1/64 px, the step in which
+  a browser lays out lengths. If the root isn't as wide
+  as the box it is mounted in, that is a fault.
+  It is listed under `By hand`, and the run ends with exit code 1, with or without
+  `--apply`. A look counts only if the code was rendered at the widths the contract ends
+  up with. When a width arrives from Figma or from the setup file, the code is rendered
+  again at that width and the look is decided again, even in a run that writes nothing.
+- **Fonts.** Font files that a stylesheet names (`.woff2`, `.woff`, `.ttf`, `.otf`,
+  `.eot`) are
+  bundled into the page as pictures are, so the page's text is drawn with the fonts the
+  project ships, on any machine. The fonts that the text is laid out in are loaded before
+  anything is measured. The reader doesn't wait for any other font: a weight that no text
+  uses, or a part of a family that the text doesn't need, is never fetched. A font that
+  doesn't arrive can't stop the reading. If a font hasn't arrived after
+  three seconds, the text is left in the
+  fallback font, and its family is reported like one the machine doesn't have. If the page
+  declares a family, the reader asks the page whether the machine lacks it (it is lacking
+  if none of the family's fonts loaded). If the page doesn't declare it, the reader works
+  that out from the widths of the letters. The fixtures ship their font (Inter 3.19, from
+  the package `inter-ui`, pinned in each fixture's `package.json` and declared in its
+  `tokens.css`).
 - **Pictures.** Picture files are bundled into the page, so the page shows them and the
-  reader has their bytes. Each is handed back once, with its path from the project's
-  folder and its bytes, and named by the SHA-1 of its bytes wherever a style or an `img`
-  shows it. One over 4 MB keeps its place and gives up its bytes. A background reads
-  `cover` or `contain` from `background-size` where it stands in the middle, and
-  `repeat` where it has no size of its own and repeats. A picture that fits leaves room
-  free, and a browser repeats it there: it reads `contain` only with `no-repeat`. An `img` reads them from
-  `object-fit`; one that stretches its picture reads `cover` where its box has the
-  picture's shape. A picture that leaves none of its box free and is larger than it, or
-  stands another way, is said with its size and its place in percents of the box:
+  reader has their bytes. Each picture is returned once, with its path from the project's
+  folder and its bytes, and is identified by the SHA-1 of its bytes wherever a style or an
+  `img` shows it. A picture over 4 MB keeps its place, but its bytes are not returned. A
+  background reads `cover` or `contain` from `background-size` if it is centered, and
+  `repeat` if it has no size set and repeats. A picture that is fitted inside its box
+  leaves part of the box empty, and a browser repeats the picture there, so it reads
+  `contain` only with `no-repeat`. An `img` gets these values from `object-fit`, and one
+  that stretches its picture reads `cover` if its box has the picture's proportions. A
+  picture that leaves none of its box empty, and that is larger than the box or is not
+  centered, is written with its size and its position as percentages of the box:
   `100% 147.49% at 50% 0%`, which is a crop in Figma
   ([0214](decisions/0214-a-cropped-picture.md)).
-- **Text that is cut off.** A text reads as cut off after N lines where its element
-  limits its lines (`-webkit-line-clamp: N`), and after one line where it is kept on one
-  line and ends in an ellipsis (`white-space: nowrap` with `text-overflow: ellipsis`).
-  Both count only where the element does not show what is over (`overflow` is not
-  `visible`). Where a text wraps needs no field: a text whose width is `fill` or pixels
-  wraps, and one that hugs is one line.
-- **Which part lies over which.** A browser does not draw in the order of the elements.
-  For the parts of each box the reader works the order out as CSS fixes it: first an
-  element with a `z-index` below zero, then what has no position, then what has a
-  position, then a `z-index` above zero, the lowest first. A `z-index` counts on an
-  element with a position and on an item of a flex box or a grid. In Figma the order of
-  layers is also where they stand in an auto layout, so the parts in the flow keep the
-  order of the elements, and each part that is out of the flow goes right over the last
-  part that lies under it. A part that is not there in a combination keeps its place.
+- **Text that is cut off.** A text reads as cut off after N lines if its element limits
+  its lines (`-webkit-line-clamp: N`), and after one line if it is kept on one line and
+  ends in an ellipsis (`white-space: nowrap` with `text-overflow: ellipsis`). Both count
+  only if the element doesn't show what overflows (`overflow` is not `visible`). Whether a
+  text wraps needs no field: a text whose width is `fill` or pixels wraps, and a text that
+  hugs is one line.
+- **Which part lies over which.** A browser doesn't always draw elements in the order they
+  have in the markup. For the parts of each box, the reader works the order out as CSS
+  defines it: first elements with a `z-index` below zero, then elements with no position,
+  then positioned elements, then elements with a `z-index` above zero, the lowest first. A
+  `z-index` counts on a positioned element and on an item of a flex box or a grid. In
+  Figma the order of the layers is also their order in an auto layout, so the parts in the
+  flow keep the order of their elements, and each part that is out of the flow goes
+  directly above the last part that lies under it. A part that is absent in a combination
+  keeps its place in the order.
 - **Parts are proposed once.** A contract with no `anatomy` gets one from code the first
-  time code is rendered: the elements of the default combination at rest, each with the
-  one step that tells it from its siblings. An element that is only there while a
-  true/false prop is on gets `visible`. A true/false prop that changes what the look
-  carries, and brings or takes away no element, gets `"kind": "VARIANT"` in the same
-  round ([0012](decisions/0012-true-false-props-that-change-the-look.md)). After that the
-  anatomy and the kind are the contract's, and an element with no part is listed under
+  time the code is rendered: the elements of the default combination at rest, each with
+  the one selector step that tells it apart from its siblings. An element that is there
+  only while a true/false prop is on gets `visible`. A true/false prop that changes
+  something the look carries, without adding or removing an element, gets
+  `"kind": "VARIANT"` in the same pass
+  ([0012](decisions/0012-true-false-props-that-change-the-look.md)). So does one that adds
+  or removes an element and also changes the component's own element or another element
+  that stays ([0336](decisions/0336-a-switch-that-brings-a-part-and-restyles.md),
+  [0343](decisions/0343-a-switch-that-brings-a-part-and-restyles-another.md)). After
+  that, the
+  contract owns the anatomy and the kind, and an element with no part is listed under
   `not carried`.
 - **No browser, or a component that cannot be bundled or mounted:** the look is not read,
-  the report says why under `Needs attention`, and the command ends with code 1.
+  the report gives the reason under `Needs attention`, and the command ends with exit
+  code 1.
 
 ### Figma: the interface
 
-- **Names.** Variant properties have no id, so the last agreed copy keeps which variant
-  node had which values. The same nodes under a new name is a rename. A rename in Figma
-  changes only the Figma label in the contract; the code prop stays.
-- **New options and new sets.** A new option is a copy of the variants of the option
-  before it, placed below the others. A new set is one plain frame per combination, with
-  the default variant top left (that is how Figma picks the default). New sets go to the
-  right of everything on the page. A set the tool made that lies over anything else on
-  its page after it was written to is put there again; nothing else is moved, and a set a
-  person made, or put into a frame, never is
-  ([0033](decisions/0033-a-set-that-grew-is-placed-again.md)).
-- **The default variant.** A prop's default is a fact, so sync moves the default variant
-  when one changes. The state the default variant is drawn in is not a fact. A new state
-  property starts in its resting state; after that it is the designer's, and when it is
-  another state the report says so under `Not carried`. A variant property the contract
-  does not describe keeps the value the default variant has.
+- **Names.** Figma gives variant properties no id, so the last agreed copy (the tool's
+  record of what code, the contract and Figma last agreed on) also records which variant
+  node had which values. If the same nodes turn up under a new name, the tool treats
+  that as a rename. A rename in Figma changes only the Figma label in the contract. The
+  prop's name in code doesn't change.
+- **New options and new sets.** To add an option, the tool copies the variants of the
+  option before it and places the copies below the existing variants. A new component
+  set has one plain frame per combination, with the default variant at the top left,
+  because Figma takes the top-left variant as the default. The tool puts a new set to
+  the right of everything else on the page. If a set that the tool made overlaps
+  anything else on its page after being written to, the tool moves it to the right of
+  everything again. It moves nothing else, and it never moves a set that a person made
+  or put into a frame ([0033](decisions/0033-a-set-that-grew-is-placed-again.md)).
+- **The default variant.** A prop's default is a fact (one of the values the tool
+  compares across code, the contract and Figma), so sync changes which variant is the
+  default when a prop's default changes. The state that the default variant is drawn in
+  is not a fact. A new state property starts with the default variant in the resting
+  state. After that the designer chooses the state, and if it isn't the resting state,
+  the report lists that under `Not carried`. When the default variant changes, a variant
+  property that the contract doesn't describe keeps the value it has in the current
+  default variant.
 
 ### Figma: the look
 
 - **Which variant.** A combination is drawn in the variant that has its options and its
-  state. A variant the tool made and has not drawn yet carries a mark; it reads
-  `not drawn yet` and is drawn in full on the next round.
-- **Which layer.** The root part is the variant itself. Any other part is the layer under
-  its parent's layer that carries the part's mark, or else the first with its name. The
-  plugin puts that mark on every layer it makes or writes to, so a layer a designer
-  renames is still found.
-- **What is read.** A frame: auto layout direction, where its items sit along it and
-  across it, gap, the four paddings, its smallest and largest size, one solid fill, one
-  solid border with its width on each side, the four corner radii, its drop shadows and
-  inner shadows. A text: one solid color, font family, weight, size, line height, letter
-  spacing (a percentage is read as the pixels it comes to at the text's font size), case,
-  decoration and horizontal alignment. Both: the layer's opacity, its width and
-  height as hug, fill or a fixed size, and its four sides: `auto` in the layout, and for
-  a layer with "absolute position" its distance to each side its constraints hold it to.
-  A frame: the order its parts' layers stand in. A value that is not one plain value (two fills, a
-  line height in percent, a blur) reads `can't compare` with the reason. An effect on a
-  text, a border that is not inside and the like are listed under `not carried`.
-- **What is written.** One operation, `look`, lists per variant the layers to write: the
-  plain values to set and the variables to bind. A layer that is missing is made at its
-  place among its siblings. A part drawn for the first time also gets its text, and its
-  link to the text or true/false property that fills or shows it. The operation sets
-  values; it never adds on top, so running it twice changes nothing more.
-- **How it is drawn.** A box with a direction gets auto layout. A frame hugs when it
-  first gets auto layout; after that its size is what the contract says. Sizes are set
-  once every layer of a variant is drawn: first what hugs or is fixed, then what fills. A
-  variant's own frame has nothing to fill. Where the contract says the root fills and
-  declares a width for it (`shown-width`, 0050), the frame is drawn fixed at that width,
-  and its parts fill it. The frame's width is then Figma's word for the declared width:
-  a designer who resizes the variants changes it, and sync carries it to the contract.
-  Where it hugs, or fills its set, it is not drawn at its width yet, which is never a
-  change, so sync draws it. Where no width is declared and none was last agreed, the frame is left hugging, and
-  a plain size it has agrees with `fill`: hug or a number. Where one was agreed and has
-  been taken out of the contract, the frame's number is Figma's word, and sync writes
-  the frame back to hugging. A variable bound to the width is the declared
-  width in every case, and the root goes on filling. What
-  the sides last agreed on there is `fill`, which stood for whatever size Figma had; so
-  when the contract's root later takes a size of its own, Figma has not moved from it,
-  whatever it reads, and is behind, not in conflict. A layer that a
-  true/false property hides is shown for as long as its sizes are set: Figma does not
-  take a size as told on a hidden layer, and answers "fixed" for one, so its size is
-  read from what stays set on it. A border is drawn
-  inside and takes up room, as in CSS. A layer with a distance on any side is taken out
-  of its frame's layout and held by its constraints: to the left, to the right, to
-  both or to the middle, and the same from top to bottom. It is put in its place once every size is set,
-  a frame before what is in it, and a layer held on both sides is made as large as the
-  room between them. Every layer of a variant that was already out of the layout keeps
-  its distances through a write, also when the write changes its size, or the size or
-  the border of the frame it is in. Figma cannot bind a position, so a distance from a token is
-  written as its value and the variable is noted on the layer: the side reads as the
-  token while the layer stands at what the variable is worth now. A frame's layers are put in the
-  order the contract says once every layer is there and before any size is set; a layer
-  that is no part keeps its place, and the frame a layer is made in is always told the
-  order. A frame clips only where the contract says `overflow: hidden`. Figma draws a
-  shadow's spread only on a frame that clips, or on a shape. So where a frame does not
-  clip and one of its shadows has a spread, all its shadows go on a rectangle of their
-  own: under everything else in the frame, out of its layout, held to all four edges,
-  with the frame's corners and the frame's color at 1%, which is enough for Figma to
-  draw the shadows in full (seen live on 2026-12-06). The same rectangle holds the
-  shadows of a frame that does not clip and has no fill that shows
-  ([0132](decisions/0132-a-shadow-on-a-box-with-no-background.md)): Figma draws such
-  a frame's drop shadow from the layers in it, and none around the box. The plugin
-  marks the rectangle, reads the
-  frame's shadows from it, and moves them when the frame starts or stops clipping. A
-  frame that clips cuts off its own layers, and its outline is one of them. So a frame
-  that both clips and has an outline is clipped by a mask instead of "Clip content": a
-  rectangle as large as the frame, with its corners, that the plugin marks. Figma lets a
-  mask cut off the layers over it and nothing under it, so the layers stand, from the
-  bottom: the shadows' rectangle, the outline, the mask, the parts
-  ([0020](decisions/0020-clip-with-a-mask.md)). So is a frame that clips and has a drop
-  shadow and no fill: its shadows are on the rectangle, which "Clip content" would cut
-  off ([0221](decisions/0221-a-ring-and-what-lies-over-it.md)). An outline outside its
-  frame lies under the parts in any frame, as a browser paints it: a knob larger than
-  its track covers the ring. One inside the edge lies over them. Core plans which way a
-  frame clips, from the contract's `overflow`, outline, fill and shadows together, and the plugin does as it is told
-  ([0022](decisions/0022-core-plans-how-a-frame-clips.md)). Both ways read `hidden`.
-  With what it reads, the plugin also says which way a frame clips. Where Figma and the
-  contract agree that a frame clips and it clips another way than planned (a designer
-  turned "Clip content" on over the mask), the plan puts it back. That is the one thing
-  the tool writes to Figma that is not a fact of the contract, and it is never done
-  without a line in the report: under "Differs", and under "Would write" or "Written",
-  naming the part, the combinations, what the frame had and what it gets.
-  Several shadows are written in turned order: CSS
-  draws the first on top, Figma the last (seen live on 2026-12-06). A font is
-  written as a family and one of the styles the file has for it; a weight picks the style
-  by its usual name (500 is "Medium"). A family the file cannot use, or a weight it has no
-  style for, is not written and is named.
-- **Borders.** A border of one color is one solid stroke, inside the frame, with a
-  width for each side. Where a side has a color of its own the stroke is one gradient
-  with hard steps: in bands down the frame where left and right are one color, across it
-  where top and bottom are. A band is as deep as its side is wide, so the plugin fits the
-  bands again at the end of whatever it writes to a set, as it does gradients. A step
-  takes the variable of its color. Reading it back, the first band is the top or the
-  left, the last the bottom or the right, and of two bands the thinner is the side; the
-  bands need not fit the frame any more. Dashes are the stroke's own, in the lengths the
-  reader's browser draws for the border's width; only exactly those read as `dashed` or
-  `dotted`.
-- **Gradients.** Each is a linear gradient fill over the frame's solid fill, the last
-  one on top where CSS has the first. CSS runs the line through the middle of the box,
-  as long as the box is across that angle; Figma places a gradient in the frame's own
-  square. So the plugin works the fill out from the angle and the frame's size, and the
-  angle back from them when it reads. It fits every gradient of a set again at the end
-  of whatever it writes to the set, the ones it wrote and the ones that stood there,
-  since a frame can change its size without its look being written. A color with no
-  opacity takes the hue of its neighbor, so that Figma fades to it as a browser does.
-  A line to a corner gets its angle from the word and the frame's size; the fill that
-  comes to is the same at every size, since Figma stretches a fill with its frame. The
-  frame carries a note, `dsc-grade`, with the backgrounds the tool wrote, and a fill
-  reads as a corner only where the note says so and the fill still runs there: on a
-  square frame `135deg` is the same fill. A gradient around the middle is a radial fill
-  around the middle of the frame that reaches 0.7071 of its width and height, where the
-  corners are, at every size.
-- **Pictures.** A picture is an image fill, over the solid fill and in one list with the
-  gradients: "fill", "fit" or "tile". Figma knows a picture by a hash of its bytes, and
-  that hash is the SHA-1 the reader works out (seen live on 2026-12-06). The bytes go to
-  Figma inside the operation that draws the look, as base64, for the pictures its layers
-  are given; the plugin makes an image only where the file has none for that hash. With a
-  new component they come back: sync asks Figma for the bytes by the hash and writes the
-  file beside the component ([0206](decisions/0206-the-picture-comes-along.md)). In
-  a component that exists, a picture a designer puts in changes the hash, the contract
-  takes it with no path, and code gets a line to do by hand.
-- **Left as a fresh draw would leave it.** In Figma a layer that fills a frame that hugs
-  keeps the size it had, so a variant would be as wide as the words its texts held
-  before. After everything that is written to a set in one go (its properties, its
-  words, its look), the plugin lets every layer that fills hug for a moment, so that
-  each frame takes the size of what is in it now, and sets it to fill again, a frame
-  before what is in it. So the same contract gives the same drawing, whatever the set
-  held before ([0023](decisions/0023-a-set-is-left-as-a-fresh-draw-would-leave-it.md)).
-- **Where sets sit.** After drawing, a set the tool made is fitted to its variants: the
-  same rows and columns, each as wide and as high as its biggest variant. A set a person
-  made is never rearranged.
+  state. A variant that the tool made and hasn't drawn yet carries a mark. Its look
+  reads as `not drawn yet`, and the tool draws the variant in full in the next round.
+- **Which layer.** A part is one of the component's named elements. The root part is the
+  variant itself. Any other part is the layer, under its parent part's layer, that
+  carries the part's mark. If none of the layers there carries the mark, the part is the
+  first of them that has the part's name. The plugin puts the mark on every layer it
+  creates or writes to, so it still finds a layer after a designer renames it.
+- **What is read.** From a frame, the plugin reads the auto layout direction, how the
+  frame's items are aligned along and across that direction, the gap, the four paddings,
+  the minimum and maximum size, whether a row wraps, a grid's columns, one solid fill and
+  the gradients and pictures over it, a border (one solid color, or bands of color for
+  sides of different colors) with its width on each side and its dashes, the four corner
+  radii, an outline, and the drop shadows and inner shadows. From a text, it reads one
+  solid color, the font family, weight, italic, size, line height, letter spacing (a
+  percentage is read as the pixels it comes to at the text's font size), case,
+  decoration, horizontal alignment, vertical trim and the number of lines it is cut off
+  after. From both, it reads the layer's opacity, its
+  width and height as hug, fill or a fixed size, and its four sides. A side reads `auto`
+  for a layer in the layout. For a layer with "absolute position", the plugin reads the
+  distance to each side that the layer's constraints pin it to. From a frame, it also
+  reads the order of its parts' layers. A value that isn't one plain value (two fills, a
+  line height in percent, a blur) reads `can't compare`, with the reason. An effect on a
+  text, a border on the middle of the frame's edge, a border outside the frame that isn't
+  read as an outline ([0189](decisions/0189-a-border-outside-its-frame.md)), and similar
+  things are listed under `not carried`.
+- **What is written.** A single operation, `look`, lists for each variant the layers to
+  write, with the plain values to set and the variables to bind. If a layer is missing,
+  the plugin creates it in its position among its siblings. A part that is drawn for the
+  first time also gets its text, and its link to the text property that fills it or the
+  true/false property that shows it. The operation sets values and never adds to what is
+  already there, so running it twice changes nothing more.
+- **How it is drawn.** A box that has a direction gets auto layout. A frame hugs its
+  contents when it first gets auto layout. After that, its size is the one the contract
+  specifies. The plugin sets sizes after it has drawn every layer of a variant: first
+  the layers that hug or have a fixed size, then the layers that fill. A variant's own
+  frame has nothing to fill. If the contract sets the root to fill and declares a width
+  for it (`shown-width`, 0050), the plugin draws the frame at that fixed width, and the
+  frame's parts fill it. The frame's width is then Figma's value for the declared width.
+  A designer who resizes the variants changes it, and sync carries the change to the
+  contract. If such a frame hugs or fills its set instead, it hasn't been drawn at its
+  declared width yet. That never counts as a change, so sync draws it at that width. If
+  no width is declared and none was last agreed, the tool leaves the frame hugging, and
+  any plain size the frame has (hug or a number) agrees with `fill`. If a width was
+  agreed and has since been removed from the contract, the frame's number is Figma's
+  value for that width, and sync sets the frame back to hugging. A variable bound to the
+  frame's width counts as the declared width in every case, and the root keeps filling.
+  While the root fills, the last agreed value for its width is `fill`, which stood for
+  whatever size Figma had. So when the contract later sets a size for the root instead
+  of having it fill, Figma hasn't changed from the agreed value, whatever size it reads.
+  Figma is then behind the contract (sync writes the contract's size to it), not in
+  conflict with it. A layer that a true/false property hides is made visible while the
+  plugin sets its sizes, because on a hidden layer Figma doesn't apply a size setting as
+  given. Figma also answers "fixed" when asked how a hidden layer is sized, so the
+  plugin reads a hidden layer's sizing from the settings that stay on it. A border is
+  drawn inside the frame and takes up space, as in CSS. A layer with a distance on any
+  side is taken out of its frame's layout and kept in place by its constraints: to the
+  left, to the right, to both sides or to the middle, and the same from top to bottom.
+  The plugin positions such a layer after every size is set, a frame before the layers
+  inside it, and it makes a layer that is pinned on both sides as large as the space
+  between them. Every layer of a variant that was already out of the layout keeps its
+  distances when the plugin writes to the variant, even if that changes the layer's
+  size, or the size or the border of the frame it is in. Figma can't bind a position to
+  a variable, so a distance that comes from a token is written as the value that the
+  token's variable has in the Figma file, and the plugin notes the variable on the layer.
+  The side reads as the token for as long as the layer's distance equals the variable's
+  current value. The plugin puts a frame's
+  layers in the contract's order after every layer exists and before it sets any size. A
+  layer that isn't a part keeps its place in the order, and whenever the plugin creates
+  a layer, it also sets the order of the layers in that layer's frame. A frame clips
+  only if the contract has `overflow: hidden` for it. Figma draws a shadow's spread only
+  on a frame that clips, or on a shape. So if a frame doesn't clip and one of its
+  shadows has a spread, all of its shadows go on a separate rectangle: under everything
+  else in the frame, out of its layout, pinned to all four edges, with the frame's
+  corners and the frame's color at 1% opacity, which is enough for Figma to draw the
+  shadows in full (seen live on 2026-12-06). The same rectangle holds the shadows of a
+  frame that doesn't clip and has no visible fill
+  ([0132](decisions/0132-a-shadow-on-a-box-with-no-background.md)), because Figma draws
+  that frame's drop shadow from the layers inside it and draws none around the box. It
+  also holds the shadows of a frame that doesn't clip and has a drop shadow and a layer
+  that extends past its edge, because Figma doesn't draw the drop shadow under anything
+  inside the frame ([0382](decisions/0382-a-layer-over-the-shadow.md)), and the shadows of a frame
+  with no visible fill whose shadows are all inner shadows, even if it clips
+  ([0149](decisions/0149-an-inner-shadow-of-a-box-with-no-fill.md)). A rectangle that
+  holds only inner shadows sits inside the frame's border, where CSS starts them
+  ([0317](decisions/0317-inner-shadows-inside-the-border.md)). If the frame has a border
+  and both kinds of shadow, its inner shadows go on a rectangle of their own
+  ([0320](decisions/0320-inner-shadows-apart-from-drop-shadows.md)). The plugin marks the
+  rectangle, reads the frame's shadows from it, and moves the shadows
+  when the frame starts or stops clipping. A frame that clips cuts off its own layers,
+  and its outline is one of them. So a frame that both clips and has an outline is
+  clipped by a mask instead of "Clip content". The mask is a rectangle inside the frame's
+  border, where CSS clips, with each corner smaller by the border's width
+  ([0318](decisions/0318-a-mask-inside-the-border.md)), and the plugin marks it. In Figma
+  a mask cuts off the layers above it and nothing below it, so the layers are stacked in
+  this order from the bottom: the shadow rectangles, the outline, the mask, the parts
+  ([0020](decisions/0020-clip-with-a-mask.md)). A frame that clips and has a drop shadow
+  and no fill is clipped by the mask too, because its shadows are on the rectangle and
+  "Clip content" would cut them off
+  ([0221](decisions/0221-a-ring-and-what-lies-over-it.md)). In any frame, an outline
+  that lies outside the frame goes under the parts, as a browser paints it, so a knob
+  that is larger than its track covers the outline. An outline inside the frame's edge
+  goes over the parts. The tool's core package uses the contract's `overflow`, outline,
+  fill and shadows together to decide which way a frame clips, and the plugin carries
+  that out ([0022](decisions/0022-core-plans-how-a-frame-clips.md)). Both ways of
+  clipping read as `hidden`. Along with the values it reads, the plugin reports which
+  way a frame clips. If Figma and the contract agree that a frame clips, but it clips in
+  a different way than planned (for example, a designer turned "Clip content" on for a
+  frame that has the mask), the tool changes it back. That is the one thing the tool
+  writes to Figma that is not a fact of the contract, and the report always shows it:
+  under "Differs", and under "Would write" or "Written", with the part, the
+  combinations, what the frame had and what it gets. Several shadows are written in
+  reverse order, because CSS draws the first on top and Figma draws the last on top
+  (seen live on 2026-12-06). A font is written as a family and one of the styles that
+  the Figma file has for it. The weight selects the style by its usual name (500 is
+  "Medium"). If the family has a weight axis in Figma, a weight with no style of its own
+  is written as the style below it, set to that weight
+  ([0265](decisions/0265-a-weight-between-styles.md)). A family that the file can't use,
+  or a weight that it has neither a style nor an axis for, isn't written, and the report
+  lists it and points to `figma.fonts` in the setup file, which names the family Figma
+  draws in its place ([0065](decisions/0065-the-family-figma-draws.md)).
+- **Borders.** A border in one color is a single solid stroke inside the frame, with a
+  width for each side. If the sides differ in color, the stroke is one gradient with
+  hard steps. Its bands are horizontal when the left and right sides are the same color,
+  and vertical when the top and bottom sides are. A band is as deep as its side is wide,
+  so the plugin refits the bands each time it finishes writing to a set, as it does with
+  gradients. A step whose color is a token is bound to its variable. When the plugin
+  reads the
+  stroke back, the first band is the top or the left side and the last band is the
+  bottom or the right side. With only two bands, the thinner one is the side and the
+  other is the rest of the border. The plugin can still read the bands when they no
+  longer fit the frame. Dashes are set on the stroke itself. The tool renders code in a
+  browser, and the dash lengths are the ones that browser draws for a border of that
+  width. Dashes of another length read as `dashed`, or as `dotted` if a dash is no longer
+  than the border is wide, and the report lists their length under `not carried`
+  ([0207](decisions/0207-dashes-of-another-length.md)).
+- **Gradients.** Each gradient is a linear gradient fill over the frame's solid fill. In
+  Figma the last one is on top, and in CSS the first one is. CSS runs the gradient line
+  through the middle of the box and makes it as long as the box measures along that
+  angle, while Figma places a gradient in a unit square that it stretches over the
+  frame. So the plugin calculates the fill from the angle and the frame's size, and when
+  it reads, it calculates the angle back from the fill and the frame's size. Each time
+  it finishes writing to a set, the plugin refits every gradient in the set, both the
+  ones it wrote and the ones that were already there, because a frame can change size
+  without its look being written. The plugin gives a fully transparent color the hue of
+  the color next to it, so that Figma fades to it the way a browser does. A gradient that
+  runs to a corner gets its angle from the corner keyword and the frame's size. The
+  resulting fill is the same at every size, because Figma stretches a fill with its
+  frame. The frame carries a note, `dsc-grade`, with the backgrounds the tool wrote. A
+  fill reads as a corner only if the note records a corner there and the fill still runs
+  to that corner, because on a square frame `135deg` gives the same fill. A gradient
+  around the middle of the box is a radial fill around the middle of the frame that
+  reaches 0.7071 of the frame's width and height, which is where the corners are, at
+  every size.
+- **Pictures.** A picture is an image fill, over the solid fill and in the same list as
+  the gradients, set to "fill", "fit" or "tile", or cropped to its own size and
+  position ([0214](decisions/0214-a-cropped-picture.md)). Figma identifies a picture by a
+  hash of
+  its bytes, and that hash is the SHA-1 that the tool's code reader computes (seen live
+  on 2026-12-06). The bytes go to Figma as base64 inside the operation that draws the
+  look, for the pictures that the operation sets on its layers. The plugin creates an
+  image only if the Figma file has none for that hash. For a new component, the bytes go
+  the other way: sync asks Figma for them by hash and writes the file beside the
+  component ([0206](decisions/0206-the-picture-comes-along.md)). For a component that
+  already exists, a picture that a designer puts into the set changes the hash. The
+  contract records the new hash with no path, and the report lists the change to make in
+  code by hand.
+- **Sizes after writing to a set.** In Figma a layer that fills a frame that hugs keeps
+  the size it had, so without a correction a variant would stay as wide as the text its
+  text layers held before. After everything that is written to a set in one go (its
+  properties, its text, its look), the plugin lets every layer that fills hug for a
+  moment, so that each frame takes the size of what is in it now. Then it sets those
+  layers to fill again, a frame before the layers inside it. So the same contract gives
+  the same drawing, whatever the set held before
+  ([0023](decisions/0023-a-set-is-left-as-a-fresh-draw-would-leave-it.md)).
+- **How a set is laid out.** After drawing, the tool fits a set that it made to the
+  set's variants. The variants keep the same rows and columns, and each column is as
+  wide, and each row as high, as its biggest variant. The tool never rearranges a set
+  that a person made.
 
 ## The plugin and the bridge
 
-One plugin and one transport. The CLI opens a WebSocket on `localhost:9410` for as long as
-a command runs. The plugin's window keeps trying to connect, once a second. Only data
-crosses: `read`, `apply`, and for the live loop `press` (below). No script is ever sent to Figma. Every message names the
-file, and the plugin refuses when it is open on a different one. The bridge takes only a
-client whose origin is `null`, as the plugin's window sends (seen live on 2026-12-06), and
-turns away a plugin that speaks another version of its messages.
+The tool has one Figma plugin and one transport, called the bridge, between the plugin
+and the CLI. The CLI opens a WebSocket on `localhost:9410` for as long as a command that
+reads Figma runs (`status`, `sync` and `generate --from figma`, when `figma.file` names a
+file),
+and the plugin's window keeps trying to connect to it, once a second. Only data crosses
+the bridge, in `read` and `apply` messages, and in `tokens` (new values for variables),
+`pictures` (pictures of a set's variants) and `images` (the picture files a set shows,
+for a new component). The live loop (the project's test run against
+a real Figma file) also sends `press`, which is described below. No script is ever sent
+to Figma. Every message names the Figma file, and a plugin that is open on a different
+file refuses it. The bridge accepts only a client whose origin is `null`, which is what
+the plugin's window sends (seen live on 2026-12-06), and it turns away a plugin that
+speaks a different version of the message protocol.
 
-The plugin answers `apply` with how the set reads afterwards, so every write is read back.
-Both answers also say what the file has: its variables, and the styles it can use of the
-font families that were asked about or are in use. A `read` may name a page; the answer
-then lists the sets that lie on it, by name. That is how `generate --from figma` finds
-the sets that have no contract.
+The plugin answers an `apply` by reading the component set again and returning what it
+read, so every write is read back. A `read` can name a page, and the answer then lists
+the sets on that page by name. That is how `generate --from figma` finds the sets that
+have no contract. The answer to either request also reports what the file has: its
+variables and, for each font family that was asked about or is in use, the styles the
+file can use.
 
-An answer is checked for its shape where it arrives, as far as the CLI reaches into it
-without looking: the lists it goes through and the names it finds things by. One that
-is not of the shape its request asks for is never passed on. It is handled as a plugin
-that went away: Figma is not read, or did not take the changes, and the run says so.
-Not looked at there: what is inside a set (each property's and each variant's fields,
-the tree of layers), inside `file` (each variable's fields, the fonts' lists) and
-`gone`, and the message of a refusal. A wrong kind there is not caught on arrival, and
-can still end a run with an error in the engine's own words.
+When an answer arrives, the CLI checks its shape, but only the parts that later code
+uses without checking: the lists it loops over and the names it looks things up by. An
+answer that doesn't have the shape its request calls for is never passed on. The CLI
+handles it like a plugin that went away: the run reports that Figma was not read, or
+that it did not take the changes. The check doesn't cover what is inside a set (each
+property's and each variant's fields, the tree of layers), what is inside `file` (each
+variable's fields, each font family's list of styles), the `gone` field, or the message
+of a refusal. A value of the wrong type there isn't caught on arrival, and it can still
+end a run with an error message that comes straight from the engine.
 
-An `apply` from sync carries the names the setup file declares (the case of labels, the
-state property and where it rests, the prop that disables). The plugin notes them on
-every set it writes to, and says them back with the set when it reads it.
+An `apply` from sync carries the names that the setup file (`dsc.config.json`) declares:
+the case of labels, the name of the state property and its resting value, and the prop
+that disables a component. The plugin stores them in a note on every set it writes to,
+and returns them with the set when it reads it.
 
-The plugin keeps ten notes of its own in the file, as plugin data. `CLAUDE.md` lists
-them, and each counts only while what it says still holds
+The plugin keeps eleven notes in the Figma file, as plugin data: `dsc` on a set it made,
+`dsc-names` on a set sync or Paste wrote to (the names it was written under),
+`dsc-pending` on a variant it made and hasn't drawn yet, `dsc-part` on a layer it made or
+wrote to, `dsc-icon` on a drawing it made from an SVG and on the shapes in it that take
+the text color, `dsc-drawn` on a drawing it made (the markup it was made from),
+`dsc-ring` on the frame it draws an outline as, `dsc-place` on a layer whose distance to
+a side came from a variable, `dsc-shade` on the rectangle it draws a frame's shadows on,
+`dsc-mask` on the rectangle it clips a frame with, and `dsc-grade` on a frame with a
+gradient it wrote to run to a corner.
+Each note counts only while what it records is still true
 ([0029](decisions/0029-notes-that-check-what-they-say.md)).
 
-A new variant starts as a gray placeholder with round corners, so a person sees that
-nothing is drawn yet. The plugin takes the gray and the corners away before it draws the
-variant, so none of it stays where the look says nothing
+A new variant starts as a gray placeholder with rounded corners, so a person can see that
+nothing is drawn yet. The plugin removes the gray fill and the rounded corners before it
+draws the variant, so that neither stays behind if the contract's look (the component's
+visual properties) doesn't specify a fill or a corner radius
 ([0036](decisions/0036-paste-and-copy.md)).
 
 ### Paste and Copy, without the CLI
 
-The plugin's window has a text box and two buttons, for a person with no repo at hand
-([0036](decisions/0036-paste-and-copy.md)). They are not commands.
+The plugin's window has a text box and two buttons, for someone who doesn't have the
+repository at hand ([0036](decisions/0036-paste-and-copy.md)). The buttons are not CLI
+commands.
 
-- **Copy** makes the contract of the component set that is selected and puts it on the
-  clipboard. It is the contract `generate --from figma` writes: both are `evaluate` with
-  the parts proposed from the layers. Copy runs it in `contractOf`, the command in its
-  own rounds, and a test holds that the two give the same bytes. It changes nothing in
-  the file. The plugin has no setup file, so the id comes from the set's name alone.
-  The window says so.
-- **Paste** draws the set a pasted contract describes: the set the contract is bound to
-  in this file, else the one the tool made for that contract on the open page (also
-  inside a section or a frame a designer put it into), else a new one on the open page itself, also where another page of the file has its name. It never takes a set by its name. It writes nothing back. A contract is judged against the set it goes with and under that
-  set's names; only whether the text is a contract at all is settled before the set is
-  looked up.
-  **What the window says** is made in core (`says.ts`), beside the count the CLI's report
-  uses, and each sentence has a test there: a window has none. `window.ts` only calls
-  Figma and shows the lines. After the last write Figma took, the set is read once more,
-  and the window says what that look found, what is not right first: what Figma could not
-  follow, what could not be compared (with the reason), what still differs (by name), and
-  then one sentence with the counts. A set is said to be as the contract says only where
-  every value the contract says, written out or at rest, was read from it and agrees
+- **Copy** builds the contract for the selected component set and puts it on the
+  clipboard. It is the same contract that `generate --from figma` writes: both call
+  `evaluate` with the parts (the component's named elements) proposed from the set's
+  layers. Copy calls it in `contractOf` and the command calls it in its own rounds, and a
+  test checks that the two produce the same bytes. Copy changes nothing in the file. The
+  plugin has no setup file, so the contract's id comes from the set's name alone, and the
+  window points that out.
+- **Paste** draws the set that a pasted contract describes. It uses the set the contract
+  is bound to in this file. If there isn't one, it uses the set the tool made for that
+  contract on the open page, including one that a designer has moved into a section or a
+  frame. If there isn't one of those either, it makes a new set directly on the open
+  page, even if a set on another page of the file has the same name. If the open page
+  already has a set with the contract's name that the tool didn't make for the contract,
+  Paste draws nothing and asks you to rename one of them. Paste never picks a
+  set by its name, and it writes nothing back. It evaluates a contract against the set
+  the contract goes with, using that set's names. The only thing it decides before it
+  looks up the set is whether the text is a contract at all.
+  **What the window says** is built in the core package (`says.ts`), next to the code
+  that produces the counts in the CLI's report. Each sentence has a test there, because
+  the window itself has none. `window.ts` only calls Figma and shows the lines. After the
+  last write that Figma accepted, the plugin reads the set once more, and the window
+  reports what it found, starting with what is wrong: what Figma could not follow, what
+  could not be compared (with the reason), and what still differs (by name). A closing
+  sentence gives the counts. It says the set is as the contract says only if every value
+  the contract specifies, both the values written in it and the resting values it leaves
+  out (each field's default), was read from the set and agrees
   (`"Solo" on the page "DS Contracts" is as the contract says already: all 37 values
-  agree. Nothing was drawn.`). Else the sentence is `"Solo" on the page "DS Contracts" is
+  agree. Nothing was drawn.`). Otherwise the sentence is `"Solo" on the page "DS Contracts" is
   not as the contract says: 7 values still differ, nothing was drawn, 74 values agree.`
-  "Nothing was drawn" stands in no sentence of a Paste that sent a write, however it
-  ends: whether one was sent is one fact, and every closing sentence is built from it.
-  A write that changed no value the contract says is said as that (`Wrote to "Solo" on
+  The window never says "Nothing was drawn" after a Paste that sent a write, however
+  that Paste ends. Whether a write was sent is determined in one place, and every
+  closing sentence is built from it. If a write changed no value the contract
+  specifies, the closing sentence says that (`Wrote to "Solo" on
   the page "DS Contracts": no value the contract says changed, 37 values agree.`, or
   `... is not as the contract says: 7 values still differ, no value the contract says
-  changed, 74 values agree.`). What a write put back that is no value of the contract
-  (how a frame clips) gets a line of its own wherever a write did it: `A write was sent
+  changed, 74 values agree.`). A write can also restore something that is not a value
+  of the contract (how a frame clips). That always gets a separate line: `A write was sent
   to change how root clips from Clip content to its mask (every combination).`
-  What was drawn is what agrees now and did not when the button was pressed. Where the
-  contract says nothing of a field and nothing is at rest for it (how wide a part is, for
-  one), Figma has a value all the same. That is no difference, and it is said by itself:
+  The values counted as drawn are the ones that agree now and did not agree when the
+  button was pressed. If the contract doesn't specify a field and the field has no
+  resting value (the width of a part, for example), Figma still has a value for it. That
+  is not a difference, and the window reports it separately:
   `The contract does not say, and nothing is at rest for: 4 values of the look. Figma
-  keeps what it has there.` Copy says what the contract leaves out of the set in the
-  words `generate --from figma` uses: what could not be compared and what is not
-  carried. It says "Copied" only once the clipboard took the text, refuses a set whose
-  name gives no id, and names a set Figma will not describe.
-  Where the bound set is on another page than the one that is open, Paste goes to that
-  page and says so. It never makes a second set for a bound contract. Where the
-  contract is bound to none and the open page has more than one set with the tool's
-  mark for it (Figma copies the mark when a set is duplicated), Paste draws nothing
-  and says how many there are. It never takes the first it finds.
-- **Names cross as the set was last written under.** The plugin keeps those names with
-  the set (the note `dsc-names`): the setup file's, from the last sync that wrote to it,
-  or the tool's defaults (sentence case, a "State" property that rests at "Default")
-  on a set Paste made. Copy and Paste use them, so a repo's contract pasted onto its
-  own set finds the options it knows. A set with no note was never written to by sync
-  or Paste, and its names are not known: Copy then uses the defaults and says so, and
-  Paste changes only its look. Where the contract would change such a set's
-  properties, variants or options under the defaults, Paste draws nothing and says
-  why: the difference may be nothing but the names.
-- **Paste adds to a set only where the contract knows everything the set has.** A
-  designer may rename a property or an option after the names were noted, and only the
-  last agreed copy tells a rename from a new one. Paste has none. So where the set has
-  a property or an option the contract has no name for, and the contract would add
-  one, Paste draws nothing, names both, and points to `dsc sync`. With nothing unknown
-  on the set, one more option in the contract is one more option in Figma.
-- **Paste draws all of a contract or nothing.** It refuses, and says why in the window,
-  when the text is not a valid contract, when a token the contract names has no variable
-  in the file, when a picture it shows is not in the file, and when it has no props or
-  states that Figma can show and says nothing of a look (0170). A set drawn half would read back as values nobody chose.
-- **With no code, the file's variables say what a token is worth**, each in its
-  collection's first mode. And the contract is the whole of it: what it leaves out is
-  drawn at rest, and where the set differs, the contract counts.
+  keeps what it has there.` Copy reports what the contract leaves out of the set in the
+  same words that `generate --from figma` uses: what could not be compared and what is
+  not carried. It says "Copied" only after the clipboard has accepted the text. It
+  refuses a set whose name can't be turned into an id, and when Figma can't describe a
+  set, it says which set.
+  If the bound set is on a different page from the open one, Paste goes to that page and
+  says that it did. It never makes a second set for a bound contract. If the contract
+  isn't bound to a set and the open page has more than one set with the tool's mark for
+  that contract (Figma copies the mark when someone duplicates a set), Paste draws
+  nothing and says how many there are. It never picks the first one it finds.
+- **Copy and Paste use the names a set was last written with.** The plugin keeps those
+  names with the set (in the note `dsc-names`). They are the setup file's names, from the
+  last sync that wrote to the set, or the tool's defaults (sentence case, a "State"
+  property that rests at "Default") on a set that Paste made. So when a repository's
+  contract is pasted onto its own set, the options in the contract are recognized as the
+  ones the set already has. A set with no note has never been written to by sync or
+  Paste, so its names aren't known. Copy then uses the defaults and says that it did, and
+  Paste changes only the set's look. If the contract would change such a set's
+  properties, variants or options under the default names, Paste draws nothing and
+  explains that the difference may be only in the names.
+- **Paste adds to a set only if the contract knows everything the set has.** A designer
+  can rename a property or an option after the names were stored, and only the last
+  agreed copy (the record sync keeps of what code, the contract and Figma last agreed on)
+  can tell a rename from a new property or option. Paste has no such copy. So if the set
+  has a property or an option that the contract has no name for, and the contract would
+  add one, Paste draws nothing, names both, and points you to `dsc sync`. If the set has
+  nothing the contract doesn't know, one more option in the contract becomes one more
+  option in Figma.
+- **Paste draws a whole contract or nothing.** It refuses, and the window gives the
+  reason, if the text isn't a valid contract, if a token the contract names has no
+  variable in the file, if a picture the contract shows isn't in the file, or if the
+  contract has no props or states that Figma can show and doesn't describe a look (0170).
+  It refuses because a half-drawn set would be read back as values nobody chose.
+- **Without code, a token's value comes from its variable in the file**, read in the
+  first mode of the variable's collection. The contract is also taken as complete: what
+  it leaves out is drawn at its resting value, and wherever the set differs from the
+  contract, the contract's value is used.
 
-Core decides what Paste may do, one round at a time (`pasteRound`). The plugin supplies
-what the file has and carries the operations out, as it does for the CLI.
+The core package decides what Paste may do, one round at a time (`pasteRound`). The
+plugin supplies what the file has and carries out the operations, as it does for the
+CLI.
 
-The live loop presses both buttons, as it plays the designer's other changes. For that
-the bridge carries `press`: which button, and for Copy the set to select first, for
-Paste the text in the box. The plugin runs what the buttons run and answers with what
-the window would say, and for Copy the contract. No command sends it.
+The live loop presses both buttons, just as it makes the other changes a designer would
+make. For that, the bridge carries `press`, which names the button and gives the set to
+select first (for Copy) or the text for the box (for Paste). The plugin runs the same
+code as the buttons and answers with what the window would say and, for Copy, the
+contract. No CLI command sends it.
 
 ## Five commands
 
-| Command | Does |
+| Command | What it does |
 |---|---|
-| `dsc generate [files]` | Writes a contract for each component that has none: its props and states, and its parts and look. A file's component is the export named like the file, then the default export, then the one export named like the file but for its capitals, dashes and underscores (`icon-button.tsx` gives `IconButton`). `file#Export` names another, and `file#Export=Name` gives the component the name it goes by, where its export's name says too little (`src/menu.tsx#Root=MenuRoot`); the contract holds the name after that. With `--from figma [names]` it does so for the component sets on the configured Figma page that have no contract, from Figma alone: it only reads the set, binds the contract to it, proposes its parts from its layers, and writes the last agreed copy with it ([0035](decisions/0035-generate-from-figma.md)). |
-| `dsc status [names]` | Reads all three sides and prints how they compare. Writes nothing. |
-| `dsc sync [names]` | Prints what would change, with the variables it would make. `--apply` writes it. `--allow-delete` lets it remove props, options and states. `--prefer contract`, `--prefer code` or `--prefer figma` settles conflicts for that side ([0034](decisions/0034-prefer-a-side-in-a-conflict.md)). Makes the Figma set when there is none, and draws it. |
-| `dsc check [names]` | For CI: code against contracts only. No Figma, no network. It needs a browser on the machine for the look. |
-| `dsc init <patterns>` | Writes a first `dsc.config.json` in the folder it is run in ([0062](decisions/0062-init-writes-a-first-setup-file.md)). The patterns say where the components are, as `code.components` has it; everything else is the same first values for every system, and `idPrefix` is the folder's name. It guesses nothing from the project, writes over nothing, and prints what the file leaves to a person: how many files the patterns find, and that no stylesheet, no wrapper and no Figma file is named. Code 0 when it wrote, 2 when it did not. |
+| `dsc generate [files]` | Writes a contract for each component that doesn't have one: its props and states, its parts (its named elements) and its look (their visual properties). To find a file's component, it looks first for an export with the same name as the file, then for the default export, then for the only export whose name matches the file's apart from capitals, dashes and underscores (`icon-button.tsx` gives `IconButton`). `file#Export` picks another export. `file#Export=Name` also sets the component's name, for an export whose own name is not descriptive enough (`src/menu.tsx#Root=MenuRoot`), and the contract keeps that name from then on. With `--from figma [names]` it writes a contract for each component set on the configured Figma page that doesn't have one, from Figma alone. It reads the set without changing it, binds the contract to it, proposes the contract's parts from the set's layers, and writes the last agreed copy (the tool's record of what the sides last agreed on) along with the contract (decision record [0035](decisions/0035-generate-from-figma.md)). |
+| `dsc status [names]` | Reads all three sides (the contract, the code and Figma) and prints how they compare. It writes nothing. |
+| `dsc sync [names]` | Prints what would change, including the variables it would create. `--apply` writes the changes. `--allow-delete` lets it remove props, options and states. `--prefer contract`, `--prefer code` or `--prefer figma` settles conflicts in favor of that side ([0034](decisions/0034-prefer-a-side-in-a-conflict.md)). It creates the Figma component set if there is none, and draws it. |
+| `dsc check [names]` | For CI. It compares code with the contracts only, and uses neither Figma nor the network. It needs a browser on the machine to read the look. |
+| `dsc init <patterns>` | Writes a first setup file, `dsc.config.json`, in the folder where you run it ([0062](decisions/0062-init-writes-a-first-setup-file.md)). The patterns tell it where the components are, in the form `code.components` takes. Everything else gets the same starting values for every system, except `idPrefix`, which is the folder's name. It guesses nothing from the project and overwrites nothing. It prints what is left for you to do: how many files the patterns find, and that the file names no stylesheet, no wrapper and no Figma file. It exits with code 0 if it wrote the file, and with 2 if it didn't. |
 
-They end with code 0 when everything agrees. They end with 1 when anything differs, is
-blocked or waits on a person, when there are no contracts yet, or when Figma or the look in
-code should have been read and could not be (also when the plugin connected and then did
-not answer). They end with 2 when the command cannot run: a mistake in the command or the
-setup file. A fact that can't be compared, and anything not carried, does not by itself
-end a run with 1. A run that still has something for `dsc sync --apply` to write does,
-also where no fact differs (a contract paired by hand that does not name the file yet, a
-picture's file that moved): the report says what is to be written, and never "all in
-agreement".
+The commands exit with code 0 when everything agrees. They exit with 1 when anything
+differs, is blocked or is waiting on you, when there are no contracts yet, or when Figma
+or the look in code should have been read and couldn't be (including when the Figma plugin
+connected and then didn't answer). They exit with 2 when the command can't run because of
+a mistake in the command or in the setup file. A fact (a single value) that can't be
+compared doesn't by itself make a run exit with 1, and neither does anything that is not
+carried (something the tool reads but the contract format doesn't cover). A run that still
+has something for `dsc sync --apply` to write does exit with 1, even if no fact differs (a
+contract paired by hand that doesn't name its Figma file yet, or a picture file that
+moved). The report then lists what is to be written and never says "all in agreement".
 
-A run never ends without saying what it changed. Where something throws after a write,
-whatever it is, the error is printed first and then every line of what the run had
-written by then (`Before that error, this run had changed, and it stays changed:`), and
-the command ends with 2. Each write is put on that list as it happens; an edit of a
-props type whose check throws is put back first, and its lines go with it. The list
-holds what is changed, not what was decided: a conflict `--prefer` settled is on it
-only as the writes that followed.
+A run that stops on an error still reports what it changed. If any error is thrown after
+a write, the tool prints the error first and then a line for everything the run had
+written by then
+(`Before that error, this run had changed, and it stays changed:`), and the command exits
+with 2. Each write goes on that list as it happens. If the type check that follows an edit
+to a props type throws, the tool first puts the file back, and the list doesn't include
+that edit. The list contains what was changed, not what was decided: a conflict that
+`--prefer` settled is on it only as the writes that followed.
 
 ## How sync decides
 
-### Sets that never settle (seen on 2026-12-11, on ten components the tool had not read)
+### When Figma can't represent a value
 
-Three kinds of set were reported as `differs`, with "sync writes ... to Figma", in every run: Figma could not hold the value. Each is settled by [0070](decisions/0070-what-figma-cannot-hold.md), and all fifteen sets of the second system then read "0 differ".
+Three kinds of component set were reported as `differs` on every run, with "sync writes ... to Figma", because Figma can't represent the value being written. Each is now settled by decision [0070](decisions/0070-what-figma-cannot-hold.md), and all fifteen sets of the second real design system the tool was run on then reported "0 differ". The three kinds are the first three rows of the table.
 
 | What | What happens now |
 |---|---|
-| A text part (an element with words and no box of its own) that hugs its width and fills its height: a `span` in a flex row that does not say `align-items` | Told to fill its row, a text in Figma takes a fixed width (a probe drawn through the plugin read back 36px for "hug"). Such a part reads height `hug` in code, and it has no limit of lines. The words stand where they stood. |
-| A part out of the layout (`position: absolute`) whose size is all of its box | It reads `fill` only where it is held to both sides along that size, which is how Figma says it. Else it has the size the browser laid it out at. |
-| A component that is not displayed in one of its combinations | Figma's variant stands for it and no difference is counted. "Not carried" says how many combinations are drawn shown. |
-| A font weight the family does not have in Figma, where the family has no weight axis there (`Menlo has no style for weight 300`; a family with one is drawn at the weight, [0265](decisions/0265-a-weight-between-styles.md)) | Still differs in every run, with the line that says so. |
-| A component that gets `children` from React's own types and shows them, though it is meant to show none (a separator) | The new contract gets a `children` text prop (0064) and the set shows the sample text. Taking the prop and its text part out of the contract by hand holds: sync does not bring it back. |
-| A component that renders another tree when it has `children` (a spinner laid over its content) | Mounted with the sample text it showed nothing the reader takes: `the component rendered nothing`, and the set is drawn empty. |
+| A text part (an element that has text and is not a box itself) that hugs its width and fills its height, such as a `span` in a flex row that sets no `align-items` | A text layer in Figma that is set to fill its row takes a fixed width (a test drawn through the plugin read back 36px instead of "hug"). So in code, such a part is read with height `hug` and no line limit. The text stays in the same place. |
+| A part that is out of the flow (`position: absolute`) and takes the full width or height of its box | It is read as `fill` only if it is pinned to both sides along that dimension, which is how Figma represents it. Otherwise it has the size that the browser laid it out at. |
+| A component that isn't displayed in one of its combinations | The variant for that combination is drawn visible in Figma, and the tool counts no difference. The report's "Not carried" section says how many combinations are drawn visible. |
+| A font weight that the family doesn't have in Figma, if the family has no weight axis there (`Menlo has no style for weight 300`). A family that has a weight axis is drawn at that weight ([0265](decisions/0265-a-weight-between-styles.md)). | It still differs on every run, and the report shows that message each time. |
+| A component that gets `children` from React's own types and renders them, although it isn't meant to have any (a separator) | The new contract gets a `children` text prop ([0064](decisions/0064-children-that-react-gives.md)), and the set shows the tool's sample text. If you take the prop and its text part out of the contract by hand, sync doesn't add them back. |
+| A component that renders a different tree when it has `children` (a spinner laid over its content) | Mounted with the sample text, it rendered nothing that the tool's reader could read. The report shows `the component rendered nothing`, and the set is drawn empty. |
 
 ### The interface
 
-The last agreed facts are kept in `contracts/.base/<name>.json`. For each fact:
+The interface is a component's props, options, defaults and states. Sync compares it
+across three sides (the contract, code and Figma), one fact at a time. A fact is one
+value, such as a prop's default. The facts the sides last agreed on are kept in
+`contracts/.base/<name>.json`, the last agreed copy. For each fact:
 
-- Only one side changed since then: it wins, and is written to the others.
-- Two sides changed it the same way: the third follows.
-- Two sides changed it differently: a conflict. It is listed, and nothing is written for
-  that prop (or that state) until the sides agree.
-- A prop removed on one side and changed on another is a conflict too.
-- A removal is held and reported unless `--allow-delete` is given. Nothing is removed from
-  the contract, code or Figma without it.
-- With `--prefer` and a side, a conflict is settled for that side: its value as it is now
-  goes to every side that has another, also where it is not one of the sides that
-  changed. A prop removed on one side and changed on another goes that side's way as a
-  whole. A fact that side has no part in (where code finds the prop, how Figma shows it
-  and what it calls it) follows the prop: it goes with it, and where the prop stays, the
-  side that lost the fact gets it back. Only conflicts: what one side alone changed goes its own way whichever side is
-  named. Where the named side cannot say the fact, the conflict stays. The report says
-  that it was a conflict, between which sides, and for which side it was settled; after
-  the write, what is left says for which side it was settled and what is still to do.
-  A fact that only follows a prop taken as a whole reads `Part of a prop in conflict,
-  settled for code by --prefer`. A settled conflict in the look is always a row of its
-  own, with both sides' values, for exactly the combinations that were in conflict. A
-  row of look values the contract does not have yet says what sync does on each side:
+- If only one side has changed it since then, that side wins, and its value is written to
+  the other sides.
+- If two sides changed it in the same way, the third side gets the same change.
+- If two sides changed it in different ways, that is a conflict. The report lists it, and
+  sync writes nothing for that prop (or that state) until the sides agree.
+- A prop that was removed on one side and changed on another is also a conflict.
+- A removal is held back and reported unless you pass `--allow-delete`. Without that flag,
+  sync removes nothing from the contract, code or Figma.
+- If you pass `--prefer` and name a side, a conflict is settled in that side's favor. The
+  side's current value is written to every side that has a different one, even if the
+  named side isn't one of the sides that changed. A prop that was removed on one side and
+  changed on another is settled as a whole, the way the named side has it. A fact that the
+  named side has no part in (where code finds the prop, how Figma shows the prop and what
+  Figma calls it) follows the prop. If the prop is removed, the fact is removed with it.
+  If the prop stays, the side that lost the fact gets it back. The flag affects only
+  conflicts. A fact that only one side changed is handled the same way as without the
+  flag, whichever side you name. If the tool can't read the fact on the named side, the
+  conflict remains. The report says that the fact was in conflict, between which sides,
+  and which side it was settled for. After sync writes, any row that is left for the fact
+  says which side it was settled for and what still has to be done. A fact that only
+  follows a prop settled as a whole is reported as
+  `Part of a prop in conflict,
+  settled for code by --prefer`. In the look, a settled conflict always gets a separate
+  row, with both sides' values, for exactly the combinations that were in conflict. A row
+  for look values that the contract doesn't have yet says what sync does on each side:
   `look of root: 90 values only in Figma; sync adds them to the contract; in code they
   are added by hand.`
 
-A fact's last agreed value moves only when every side that can read it reads back equal.
-So when code only got a change list, the next sync lists the same change for code again
-and never writes the old value back. While Figma cannot be read, the facts Figma takes part in stay
-where they were, so Figma coming back is not mistaken for a pile of deletions.
+A fact's last agreed value is updated only when every side that can read the fact reads
+back the same value. So if a change to code was only listed for a person to make, the next
+sync lists the same change for code again, and it never writes code's old value back to
+the other sides. While Figma can't be read, the facts that Figma takes part in keep their
+last agreed values, so that the tool doesn't mistake Figma coming back for a batch of
+deletions.
 
-**What sync passed on.** Say Figma gains an option, the contract takes it, and the type
-check refuses the edit in code. The contract now has something only because sync put it
-there, so the last agreed copy notes where it came from. If the designer then removes the
-option again, the contract gives it up too, without `--allow-delete`: no other side ever
-had it. The note is dropped once every side has the value, or once a person changes that
-value in the contract. It is only acted on when the side it came from was read.
+**What sync passed on.** Suppose a designer adds an option in Figma, sync adds it to the
+contract, and the type check rejects the edit in code. The contract now has the option
+only because sync put it there, so the last agreed copy notes which side it came from.
+If the designer then removes the option again, the contract drops it too, without
+`--allow-delete`, because no other side ever had it. The note is removed once every side
+has the value, or once a person changes that value in the contract. Sync acts on the
+note only in a run that read the side the value came from.
 
-**Pairing.** A contract is paired with a set by node id, written into the contract when
-sync creates the set. Sync never adopts a set just because it has the same name: it says
-where the set is and how to pair with it by hand. On a first pairing nothing was ever
-agreed, so nothing is deleted: what one side lacks is added, and different values are
+**Pairing.** A contract is paired with a set by the set's node id, which sync writes into
+the contract when it creates the set. Sync never adopts a set only because it has the same
+name. Instead, the report says where the set is and how to pair the contract with it by
+hand. When a contract and a set are paired for the first time, nothing has been agreed
+yet, so nothing is deleted. Whatever one side lacks is added, and values that differ are
 conflicts.
 
 ### The look
 
-The contract is in the middle. Code and Figma are each compared with it, against what that
-side and the contract last agreed on. The last agreed file keeps one copy of the look per
-side for this, written as rules. For each address where a side differs from the contract:
+For the look (the fields of a component's parts, such as layout, sizes, colors and
+borders), the contract is in the middle. Sync compares code with the contract and Figma
+with the contract, each time against what that side and the contract last agreed on. For
+this, the last agreed copy keeps a separate copy of the look for each side, written as
+rules. For each address (one field of one part, in one combination and state) where a side
+differs from the contract:
 
-- The side moved and the contract did not: the side has news. The contract takes it, and
-  the other side follows.
-- Only the contract moved: the side is behind, and is given the contract's value.
-- Both moved, or the two sides bring different news: a conflict. It is listed, and nothing
-  is written for that address until they agree.
-- The contract has no value there: the sides fill it. When they would fill it differently,
-  that is a conflict.
-- With `--prefer` and a side, a conflict is settled for that side where it has a value
-  there. Code's styles are still changed by a person, but for a token swap that a render
-  proves: settled against code, code gets its line or its swap, and what code has now is taken down as where code stands, so that from then on
-  code is behind and not in conflict again. That holds for the rest of the same run too:
-  once the other side is put back, what code has must not pass for a change code alone
-  made.
+- If the side changed and the contract didn't, the side has a new value. That value is
+  written to the contract, and the other side is then given it too.
+- If only the contract changed, the side is behind and is given the contract's value.
+- If both the side and the contract changed, or if code and Figma each have a new value
+  and the two values differ, that is a conflict. The report lists it, and sync writes
+  nothing for that address until they agree.
+- If the contract has no value at that address, the sides supply it. If they would supply
+  different values, that is a conflict.
+- If you pass `--prefer` and name a side, a conflict is settled in that side's favor,
+  provided the side has a value at that address. A person still changes code's styles,
+  except for an edit that a render proves (described below). So when a conflict is
+  settled against code, code gets either a line that tells a person what to change or the
+  edit, and the value code has now is recorded in code's copy. From then on, code counts
+  as behind and isn't in conflict again. The same applies for the rest of the run: once
+  the other side has been put back, sync must not treat the value code still has as a
+  change that only code made.
 
-A side's copy moves to the contract's value only once that side reads back that value.
-That is why there is one copy per side: code's styles are mostly changed by hand, so
-code can be behind for many runs, and must not pass for a change of its own in any of
-them.
+A side's copy is updated to the contract's value only after that side reads back that
+value. This is why there is a separate copy for each side. Code's styles are mostly
+changed by hand, so code can be behind for many runs, and in each of them
+sync must not treat the value code still has as a change made in code.
 
-- **A change that has no value to change gets one of its own**, under the same proof: a
-  declaration in the rule of that variant or a new rule after it
-  ([0241](decisions/0241-a-line-for-one-variant.md)), a class in the text of classes that
-  only that variant has ([0242](decisions/0242-a-class-for-one-variant.md)), or a line in the object or the
-  template of styles that is for it in a script ([0247](decisions/0247-a-line-in-styles-written-in-a-script.md)). It is tried after
-  what follows, for what that left open. A class a designer took back goes out again.
-  Where such a try moves another value of the same part, it is tried again with that one held as it was
-  ([0244](decisions/0244-what-a-change-brings-with-it-is-held.md)), and what is left by hand says what it would have moved.
-- **Code's styles are edited first by one value for another, where a render proves
-  it** ([0037](decisions/0037-a-token-swapped-by-trying.md) for a token,
-  [0088](decisions/0088-a-plain-value-changed-by-trying.md) for a plain value). Among the
-  changes code has to follow, sync takes those that go from one value to another. A
-  token is looked for as `var(--old)`. A plain value is looked for as the contract has
-  it (`12px`, `#2563eb`, `center`), as a word of its own in the value of a declaration
-  whose property has the first word of the field's name in it, or of a custom property,
-  and only for fields whose property takes the contract's value as it is: a size that
-  hugs or fills, a place, and a value the stylesheet writes another way (`0.75rem`) stay
-  by hand. What is written is made from the contract's value the way a new stylesheet's
-  lines are, so nothing from Figma goes into a stylesheet as it came. Both are looked
-  for in the component's own CSS Modules: a `*.module.css` in its bundle that
-  the component's own file alone imports, where that file exports nothing else (a text,
-  a number or true/false beside it does not count,
-  [0091](decisions/0091-a-number-beside-the-component.md)) and no
-  other imported stylesheet names it. A path the tool cannot resolve to a file (an
-  alias, a package), in a file or in a stylesheet, counts as naming every stylesheet
-  whose file name it ends in, and the line says so. A stylesheet that is not the component's alone
-  styles something the trial does not render: nothing is tried there, and the report
-  says why. A proven swap is written only into the text it was proved on. Each place is tried by itself: the stylesheet with that one token
-  changed, in memory, and the whole component rendered again, every combination and
-  state. A trial passes when everything code reads differently is a value code was
-  asked to change, and is exactly what was asked. One value that moved without being
-  asked, and it fails. The places that pass are tried once more together, and written
-  when that passes too; else only the first. The report says
+- **When code's styles have no value to replace, sync adds one**, and proves it with a
+  render, as it does for the swap in the next item. Sync adds a declaration to the rule
+  for the variant the change applies to, or writes a new rule after it
+  ([0241](decisions/0241-a-line-for-one-variant.md)). It can also add a class to the class
+  string that only that variant has ([0242](decisions/0242-a-class-for-one-variant.md)),
+  or a line to the style object or template that applies to that variant in a script
+  ([0247](decisions/0247-a-line-in-styles-written-in-a-script.md)). Sync tries this after
+  the swap, for the changes the swap didn't make. When a designer undoes a change that was
+  written as a class, the class is removed again. If adding the value also changes another
+  value of the same part, sync tries again with that value kept as it was
+  ([0244](decisions/0244-what-a-change-brings-with-it-is-held.md)). For a change that is
+  still left to make by hand, the report says what else it would have changed.
+- **Sync first tries to edit code's styles by replacing one value with another, and writes
+  the edit only if a render proves it**
+  ([0037](decisions/0037-a-token-swapped-by-trying.md) for a token,
+  [0088](decisions/0088-a-plain-value-changed-by-trying.md) for a plain value). From the
+  changes that code has to make, sync takes those that go from one value to another. It
+  looks for a token as `var(--old)`. It looks for a plain value written as the contract
+  writes it (`12px`, `#2563eb`, `center`). The value has to appear as a whole word in a
+  declaration whose property name contains the first word of the field's name, or in a
+  custom property. Sync does this only for fields whose property accepts the contract's
+  value unchanged. A size that hugs or fills is left to change by hand. A width, height or
+  side in pixels is replaced like any other value
+  ([0241](decisions/0241-a-line-for-one-variant.md)). A value that the stylesheet writes
+  in another form (`0.75rem`) isn't found this way, and sync handles it as described in
+  the item above. The replacement is built
+  from the contract's value in the same way as the lines of a new stylesheet, so no value
+  from Figma goes into a stylesheet exactly as it arrived. Sync looks for both kinds of
+  value in the component's own CSS Modules. A CSS Module is the component's own if it is
+  a `*.module.css` file (or `.module.scss`, `.module.less` or `.module.pcss`) in the
+  component's bundle, the component's file is the only file
+  that imports it, that file exports nothing besides the component (an exported string,
+  number or boolean doesn't count,
+  [0091](decisions/0091-a-number-beside-the-component.md)), and no other imported
+  stylesheet refers to it. A path that the tool can't resolve to a file (an alias, a
+  package), in a source file or in a stylesheet, counts as a reference to every stylesheet
+  whose file name the path ends in, and the report's line for that stylesheet notes this.
+  A stylesheet that doesn't belong to the component alone also styles something the trial
+  doesn't render, so sync tries nothing there, and the report explains why. A proven swap
+  is written only if the file still has the text the swap was proved on. Each place where
+  the old value occurs is tried separately. Sync changes that one place in a copy of the
+  stylesheet in memory and renders the whole component again, in every combination and
+  state. A trial passes if every value that now reads differently in code is one that code
+  was asked to change, and each is exactly the value that was asked for. If even one other
+  value changes, the trial fails. The places that pass are then tried together. If that
+  trial passes too, sync writes all of them. Otherwise it writes only the first. The
+  report then has a line such as
   `src/Button/Button.module.css: now uses --space-1 in place of --space-2 (line 7)`.
-  A run without `--apply` tries too, writes nothing, and says what it would swap; the
-  row for such a value then ends "in code sync changes it in the stylesheet",
-  where it otherwise ends "in code it is changed by hand". With
-  more than eight places for one component, none is tried. `dsc status` and `dsc check`
-  try nothing.
-- **A value can stand in a plain stylesheet, in a script or in a class**
-  ([0173](decisions/0173-a-designers-change-lands-however-code-is-styled.md)). The trial is
-  the one above; more places are found for it (`script-places.ts`). A plain stylesheet
-  counts as the component's own under the same test, and only where no other file has one
-  of its classes in a string. Of a script only the component's own statements count, and
-  files beside it that it alone imports. A place there is a value in a template or an
-  object, a number, or a class whose rule sets the field with the old value. A class can
-  become up to five others, tried in turn. Where the project's build has yet to make the
-  new class, the trial and the rest of the run are given the rule the build is expected to
-  make, and the report asks for a build before the next run.
-- **A place that could not be judged is named.** A trial that moves nothing proves
-  nothing: the old token may stand under a media query, in a state the reader does not
-  force, or in a rule that never wins. Such a place is not swapped, and the report says
-  where it is and why, under "Needs attention":
+  A run without `--apply` runs the trials too. It writes nothing and reports what it would
+  swap, and the row for such a value ends with "in code sync changes it in the stylesheet"
+  instead of "in code it is changed by hand". If a component has more than eight places,
+  sync tries none of them. `dsc status` and `dsc check` run no trials.
+- **The value to replace can also be in a plain stylesheet, in a script or in a class**
+  ([0173](decisions/0173-a-designers-change-lands-however-code-is-styled.md)). The trial
+  is the same as above, but sync looks in more places. A plain
+  stylesheet counts as the component's own under the same test, and only if no other file
+  has one of its class names in a string. In a script, only the component's own statements
+  count, along with files next to it that only the component imports. A place in a script
+  is a value in a template or an object, a number, or a class whose rule sets the field to
+  the old value. For a class, sync tries up to five replacement classes, one after
+  another. If the project's build hasn't generated the new class yet, the trial and the
+  rest of the run use the rule that the build is expected to generate, and the report asks
+  you to run the build before the next run.
+- **The report lists each place that could not be judged.** If changing a place changes
+  nothing that the tool renders, the trial proves nothing, because the old token may be
+  under a media query, in a state that the reader doesn't force, or in a rule that never
+  wins. Sync doesn't swap such a place, and the report gives its location and the reason
+  under "Needs attention":
   `src/Button/Button.module.css still uses --space-2 on line 31: changing it alone changed nothing the tool renders (...), so it was not judged and is left as it is.`
-  The same where there are more than eight places: the lines are named, and that none
-  was tried. A place whose trial moved something nobody asked for is left without a
-  word: it is not the place that was meant.
-- **A contract that names no component in code gets one, where the setup file says how**
-  ([0039](decisions/0039-a-component-from-a-template.md)). It comes from the contract as
-  the run leaves it ([0048](decisions/0048-a-new-component-comes-from-the-contract-the-run-leaves.md)):
-  Figma is read and the first look decided before any code file is made, and the
-  contract takes what that merge gives it. So the component, its stylesheet and the
-  stylesheet's proof all come from one contract, also where a designer added an option
-  or changed a value since the contract was written. Code is read again once the
-  component is there. The React writer fills the system's
-  template: the component's name, the members of its props type, its parameters with
-  the contract's defaults, and one element for each part. Every element carries the
-  component's name and its part's name (`data-scope`, `data-part`), which is how the
-  part is found again whatever a person makes of its tag, and each enum and true/false
-  prop is on the root as `data-<prop>`. The file is made only where none is, and kept
-  only if the project's type check has no new error and the reader reads back exactly
-  the contract's props, options and defaults; else it is taken away again in the same
-  step. The contract then names the file and where each part is found. What the new
-  component shows is where code stands, not something code says: its look is the
-  browser's own, so every value of the contract's look is a line for a person, and
-  none is a conflict. Without `--apply`, and in `dsc status` and `dsc check`, the report
-  says which file sync would write, and the command ends with code 1.
-- **A new component's stylesheet is written from the contract, where the setup file names
-  one, and only what a render reads back exactly is kept**
-  ([0040](decisions/0040-the-look-of-a-new-component.md)). It is a CSS Module beside
-  the component, written by the same writer. Each part has a class of its own on its
-  element. A rule's selector is the part's own path from the root, each class a child
-  of the one before (`.root > .body > .label`), so it reaches no other component. A
-  `when` rule's conditions stand on the root inside `:where()`: a prop as its `data-`
-  attribute with the option as a string, hover, a press and the focus ring as their
-  pseudo-classes, the disabled state as the disabled prop's attribute, and the resting
-  state as none of the states the contract has. `:where()` gives them no weight, so the later
-  rule wins, as in the contract. A token is `var(--name)`, one declaration on a line,
-  so the token swap can edit the file later. The writer writes only fields whose CSS
-  property has the field's own name and takes the contract's value as it is, and three
-  things with them: a flex box with a direction, every box starting as the contract's
-  resting box, and an outline's style with its width. **A part's size is written as the
-  reader reads it** ([0041](decisions/0041-a-parts-hug-and-fill.md)): a length as
-  itself; a fill along the direction of the box above as `flex: 1`, across it as
-  `align-self: stretch`; a hug as nothing, since a bare item hugs; the root's fill and
-  hug as `display: flex` and `inline-flex`. A `when` rule says the whole size (the
-  length or `auto`, and whether the part grows or stretches), because it may be taking
-  any of it back. Which way the box above runs comes from the contract, where the rule
-  gives the size; where that is a row in some combinations and a column in others,
-  nothing is said of hug and fill. **The rest of the look is written too**
-  ([0042](decisions/0042-the-rest-of-a-new-components-look.md)): a part out of the
-  flow as `position: absolute` with its sides, its box as `position: relative`, held to
-  the middle as `50%` with a `translate` back; the order of a box's layers as a
-  `z-index` on each of its parts, written only where the order is not the contract's
-  without it; a text cut off after some lines as the four lines of
-  `-webkit-line-clamp`; gradients and shadows as the contract's text with CSS's colors;
-  a picture as the way to its file from the stylesheet, only where the contract names
-  the file and it is there. The file is made empty of
-  declarations. Then everything is tried in memory: a declaration is kept only if the
-  reader reads back exactly the contract's value in every combination and state where
-  that rule gives it, round after round until nothing more goes. Only then is the file
-  written, with every declaration a render proved, and the report counts the values
-  written and those left `By hand`. **A value the stylesheet itself changed** (it
-  agreed in the bare component and no longer does) is a `By hand` line like any other.
-  The report names it apart, once, when the stylesheet is written: the part, the field,
-  what it read before and what it reads now. It is where code stands, never a change a
-  person made in code, so it travels neither to the contract nor to Figma. There is
-  one declaration for each side and each corner, more than a person would write: that
-  is what lets the token swap take one side alone.
-- **Every other change of code's styles is one line under `By hand`**, said
-  once for all the combinations it holds in:
+  The report does the same when there are more than eight places: it lists the lines and
+  says that none was tried. A place whose trial changed something that wasn't asked for is
+  left alone and isn't reported, because it isn't the place the change was meant for.
+- **A contract that names no component in code gets one, if the setup file
+  (`dsc.config.json`) says how to write it**
+  ([0039](decisions/0039-a-component-from-a-template.md)). The component is written from
+  the contract as it is after the run's merge
+  ([0048](decisions/0048-a-new-component-comes-from-the-contract-the-run-leaves.md)). Sync
+  reads Figma and does a first merge of the look before it creates any code file, and the
+  contract is updated with the result of that merge. The component, its stylesheet and the
+  proof of that stylesheet are therefore all based on the same contract, even if a
+  designer has added an option or changed a value since the contract was written. Sync
+  reads code again once the component exists. The tool's React writer fills in the design
+  system's template with the component's name, the members of its props type, its
+  parameters with the contract's defaults, and one element for each part. Every element
+  carries the component's name and its part's name (`data-scope`, `data-part`), so the
+  tool can find the part again even if someone changes its tag. Each enum and true/false
+  prop is also set on the root element as `data-<prop>`. Sync creates the file only if no
+  file is there already. It keeps the file only if the project's type check reports no new
+  error and the reader reads back exactly the contract's props, options and defaults.
+  Otherwise it deletes the file again in the same step. The contract then records the file
+  and where each part is found. The look that the new component shows is recorded in
+  code's copy and isn't treated as a change made in code, because it is only the browser's
+  default. So every value in the contract's look becomes a line that tells a person what
+  to change, and none becomes a conflict. Without `--apply`, and in `dsc status` and
+  `dsc check`, the report names the file that sync would write, and the command exits with
+  code 1.
+- **A new component's stylesheet is written from the contract, if the setup file names
+  one, and only the declarations that a render reads back exactly are kept**
+  ([0040](decisions/0040-the-look-of-a-new-component.md)). The stylesheet is a CSS Module
+  next to the component, written by the same writer. Each part has its own class on its
+  element. A rule's selector is the part's path from the root, with each class a child of
+  the one before it (`.root > .body > .label`), so the rule can't reach another component.
+  The conditions of a `when` rule (a contract rule that applies in certain combinations
+  and states) are written on the root, inside `:where()`. A prop becomes its `data-`
+  attribute with the option as a string. Hover, press and the focus ring become their
+  pseudo-classes. The disabled state becomes the disabled prop's attribute, and the
+  resting state becomes the absence of every state the contract has. `:where()` adds no
+  specificity, so the later rule wins, as it does in the contract. A token is written as
+  `var(--name)`, with one declaration per line, so that the token swap can edit the file
+  later. The writer writes only the fields whose CSS property has the same name as the
+  field and accepts the contract's value unchanged. Three things are written along with
+  them: a box with a direction is made a flex box, every box starts as the contract's
+  resting box (`box-sizing: border-box` and `border: 0 solid transparent`), and an
+  outline's width comes with an outline style. **A part's size is
+  written the way the reader reads it** ([0041](decisions/0041-a-parts-hug-and-fill.md)).
+  A length is written as that length. Fill along the direction of the parent box is
+  written as `flex: 1`, and fill across it as `align-self: stretch`. Hug is written as
+  nothing, because an item hugs by default. On the root, fill and hug are written as
+  `display: flex` and `inline-flex`. A `when` rule states the whole size (the length or
+  `auto`, and whether the part grows or stretches), because it may have to undo any part
+  of a size set earlier. The direction of the parent box comes from the contract, for the
+  combinations in which the rule sets the size. If the parent is a row in some of them and
+  a column in others, and one prop tells the two apart, the size is written once for each
+  option of that prop ([0204](decisions/0204-a-box-that-turns.md)). Otherwise nothing is
+  written for hug and fill. **The rest of the look is
+  written too** ([0042](decisions/0042-the-rest-of-a-new-components-look.md)). A part that
+  is out of the flow gets `position: absolute` and its sides, and the box it is in gets
+  `position: relative`. If the part is centered along an axis, the side is written as
+  `50%`, with a `translate` back. The order of a box's layers is written as a `z-index` on
+  each of its parts, but only if the order would differ from the contract's without it. A
+  text that is cut off after a number of lines gets the four declarations that
+  `-webkit-line-clamp` needs. Gradients and shadows are written as the contract's text,
+  with the colors in CSS form. A picture is written as the path from the stylesheet to its
+  file, but only if the contract names the file and the file exists. The stylesheet file
+  is first created with no declarations. Then everything is tried in memory. A declaration
+  is kept only if the reader reads back exactly the contract's value in every combination
+  and state where that rule sets it, and the render is repeated until a round removes
+  nothing more. Only then is the file written, with every declaration that a render
+  proved, and the report counts the values written and those left `By hand`. **A value
+  that the stylesheet itself changed** (it matched the contract before the stylesheet was
+  there and no longer does) is a `By hand` line like any other. The report lists these
+  values separately, once, when the stylesheet is written, with the part, the field, the
+  value read before and the value read now. Such a value is recorded in code's copy and is
+  never treated as a change a person made in code, so sync doesn't pass it on to the
+  contract or to Figma. The stylesheet has one declaration for each side and each corner,
+  which is more than a person would write. That is what lets the token swap change one
+  side alone.
+- **Every other change to code's styles is one line under `By hand`**, written once for
+  all the combinations it applies to:
   `src/Button/Button.tsx: change gap of root from {space-2} to {space-1} (every combination)`.
-  Four sides or four corners that change the same way are one line, under `border-width`
-  or `border-radius`. The rows of the report fold the same way.
-- **A new option that code has not shown yet.** When the contract has an option that was
-  never agreed with code (a designer added it, or a person wrote it), what code first
-  shows for it is where code stands, not a change code made. Otherwise the bare look of a
-  new option would win over the one the contract has. The last agreed copy remembers such
-  an option until code has shown it, also across runs with no browser.
-- **What a run drew is where Figma stands.** After drawing, Figma's copy takes what Figma
-  reads back for the addresses just written, also where Figma could not take a value as it
-  is. The difference then shows as a difference, not as a change a designer made.
-- **Two rounds.** `sync --apply` first gives Figma its properties and variants, and draws
-  the look in a round of its own, once they are there. In each round it writes the
-  contract, edits code's props, sends Figma its changes, reads what it changed again and
-  decides again. The last agreed copy is written at the end. When Figma does not take a
-  change, the report says so and nothing more is sent to Figma for that component in the
-  run.
-- **A set paired by hand** agreed to nothing, so every value it has that differs from the
-  contract is a conflict. `--prefer` settles them for one side
-  ([0034](decisions/0034-prefer-a-side-in-a-conflict.md)).
+  Four sides or four corners that change in the same way are one line, under
+  `border-width` or `border-radius`. The rows of the report are combined in the same way.
+- **A new option that code hasn't shown yet.** When the contract has an option that was
+  never agreed with code (a designer added it, or a person wrote it), the first look that
+  code shows for it is recorded in code's copy and isn't treated as a change made in code.
+  Otherwise the unstyled look of a new option would win over the look the contract has for
+  it. The last agreed copy keeps a note of such an option until code has shown it,
+  including across runs that have no browser.
+- **What a run draws is recorded in Figma's copy.** After sync draws, Figma's copy is set
+  to what Figma reads back at the addresses that were just written, even at addresses
+  where Figma couldn't store the value as written. The difference then shows up as a
+  difference and isn't taken for a change that a designer made.
+- **Two rounds.** `sync --apply` first gives Figma its properties and variants. Once they
+  exist, it draws the look in a second round. In each round it writes the contract, edits
+  the props in code, sends Figma its changes, reads back what it changed and decides
+  again. It writes the last agreed copy at the end. If Figma doesn't accept a change, the
+  report says that it wasn't accepted, and sync sends nothing more to Figma for that
+  component during the run.
+- **A set paired by hand** has nothing agreed with the contract yet, so every value in the
+  set that differs from the contract is a conflict. `--prefer` settles these conflicts in
+  favor of one side ([0034](decisions/0034-prefer-a-side-in-a-conflict.md)).
 
 ## What the report says
 
-What is broken comes first: `Needs attention`, then what was written, what differs, what
-would be written, then counts per component of differ, match and can't compare, then the
-facts that could not be compared and why, then what is not carried. The first line says
-whether Figma was read. The values of the tokens have a section of their own, `Tokens`,
-once for the run ([0161](decisions/0161-a-tokens-new-value.md)): what differs, what
-was or would be written, and what has no comparison. Right after the first line, one line for each font the code names that the
-machine does not have (`This machine does not have the font Inter. ...`). After the sections one line counts components: blocked, with
-differences, waiting on you, in agreement. `dsc sync` adds a last line: that nothing was
-written and `--apply` writes it, or that there is nothing to write. Lines for a person
-start with `By hand:` and stand under `Needs attention`, in the dry run as after
-`--apply`. A row that sync cannot settle (code's styles) is under `Needs attention` too,
-never under "dsc sync --apply settles these". The run that makes a new component set says
-to look at it, right under the line for the set, with the counts "0 differ" leaves out
-([0087](decisions/0087-a-new-set-is-to-be-looked-at.md)):
+The report puts what is broken first, under `Needs attention`. After that it lists the
+sets whose facts agree and whose pictures don't
+(`Looks different (the facts agree, and the pictures do not)`), what was written, what
+differs and what would be written, then the counts of differ, match and can't compare per
+component, then how many variants of each set look the same as the component in pictures
+(`Pictures`), then the facts (single values) that could not be compared and why, and last
+what is not carried (what the tool reads but the contract format doesn't
+cover). Token values have a separate section, `Tokens`, once for the whole run (decision
+record [0161](decisions/0161-a-tokens-new-value.md)): what differs, what was or would be
+written, and what could not be compared. The report's first line says whether Figma was
+read. Right after it comes one line for each font that the code names and the machine
+doesn't have (`This machine does not have the font Inter. ...`). After the sections, one
+line counts the components: blocked, with differences, waiting on you, in agreement,
+and looking different. If token values differ, it counts those too.
+`dsc sync` adds a last line, which says either that nothing was written and `--apply`
+writes the changes, or that there is nothing to write. Lines for you to act on start with
+`By hand:` and appear under `Needs attention`, in the dry run and after `--apply`. A row
+that sync can't settle (a change to the code's styles that sync can't make itself) is also
+under `Needs attention`, never under "dsc sync --apply settles these". A run that creates
+a new component set, where some values could not be compared or something is not carried,
+tells you to look at the set, right under the line for that set, and gives the counts
+that "0 differ" leaves out ([0087](decisions/0087-a-new-set-is-to-be-looked-at.md)):
 `Look at it beside the component: 170 values could not be compared and 12 things are not carried (both listed below). "0 differ" does not count them.`
 
-The look says the same thing in many combinations, so it is told once per part and field,
-with where it holds: `size=sm, state=hover`, or how many of all combinations. A look the
-contract does not have yet is one line per part.
+A value in the look (a component's visual properties) is the same in many combinations, so
+the report lists it once for each part (a named element of the component) and each field,
+with the combinations it applies to: `size=sm, state=hover`, or how many of all the
+combinations. A look that the contract doesn't have yet gets one line per part.
 
 ## Named gaps
 
@@ -1414,7 +1723,7 @@ Each of these is reported by name where it occurs. None is dropped silently.
 | A hover, active or focus-visible state taken out in Figma or the contract while code still styles it | in code it is taken out by hand: `By hand: ... take out its :hover styles` once the contract has let it go |
 | A state code no longer styles | can't compare. Code never removes a pointer state; take it out of the contract by hand. |
 | A shadow on a text | not carried, by part |
-| An effect on a text, a border that is not inside | not carried, by layer |
+| An effect on a text, a border on the middle of the frame's edge, a border outside the frame that is not read as an outline (0189) | not carried, by layer |
 | A part whose root is not displayed in a combination (`display: none` on the component's own element) | Figma cannot follow yet, by part: a variant's own frame cannot be hidden in one variant, so it stays shown there. |
 | A drawing or an image that is not displayed, by itself or with a part that holds it | read at the size it has in the nearest mount that shows it (0047). Where no mount shows it: can't compare for its width and height, because it comes with the size it is laid out at, and it is laid out at none. |
 | A size that is a share or a sum (`50%`, `calc(...)`, `min-content`) in code | can't compare, with the value. A percent of a box whose size is set in pixels (itself, or in percent of one that is, up to the component's own element) is the pixels it comes to ([0107](decisions/0107-a-percent-of-a-box-set-in-pixels.md)). So is a width or a side in percent of a box that fills, through every box that fills, up to the width the component is shown at ([0125](decisions/0125-a-percent-of-a-box-that-fills.md)). Of a box that hugs, of one that fills a component with no declared width, and a height in percent of a box that states none, it stays can't compare. |

@@ -47,7 +47,7 @@ const SAID: Record<Marked, string> = { changed: "You changed this", followed: "S
 const MOST = { Atoms: 2, Molecules: 1.25, Organisms: 1, Patterns: 1 };
 /** What the reader's script asks of a browser, and not every one has (packages/cli/src/react/render.ts). */
 const able = typeof Element === "undefined" || "computedStyleMap" in Element.prototype;
-const UNABLE: Standing = { tone: "waits", title: "This browser cannot run the tool", detail: "The tool reads a component with computedStyleMap, which this browser does not have. You can look at all three here. To change something, open this page in Chrome or Edge.", next: [] };
+const UNABLE: Standing = { tone: "waits", title: "This browser cannot run the tool", detail: "The tool reads a component with computedStyleMap, which this browser doesn't support. You can still look at the code, the contract and the Figma set here. To change something, open this page in Chrome or Edge.", next: [] };
 const LOADING: Standing = { tone: "plain", title: "Loading the page", next: [] };
 /** "#badge/conflict/figma": a component, one of its changes, and what was done about it. */
 const addressed = (): [name: string, place: string] | undefined => {
@@ -60,7 +60,7 @@ const addressed = (): [name: string, place: string] | undefined => {
 function Pick({ contract, shown, onShow }: { contract: Contract; shown: Shown; onShow: (next: Shown) => void }) {
   const give = (name: string, value: Value) => onShow({ ...shown, props: { ...shown.props, [name]: value } });
   return (
-    <div className="pick" role="group" aria-label="What both stages show">
+    <div className="pick" role="group" aria-label="What React and Figma show">
       {contract.props.filter((prop) => prop.visual !== false).map((prop) => {
         const value = valueOf(shown, prop);
         if (optionsOf(prop).length) return <Choice key={prop.name} name={prop.name} value={String(value)} options={optionsOf(prop)} onGive={(to) => give(prop.name, to)} />;
@@ -243,7 +243,7 @@ export function App({ first, waiting = false }: { first: First; waiting?: boolea
           return (
             <section key={level} aria-label={level}>
               <h2>{level}<span>{all.length}</span></h2>
-              <ul>{all.map((one) => <li key={one}><button type="button" aria-current={one === name} onClick={() => turnTo(one)}>{one}{waits(one) && <b className="dot changed"><span className="unseen">, something waits</span></b>}</button></li>)}</ul>
+              <ul>{all.map((one) => <li key={one}><button type="button" aria-current={one === name} onClick={() => turnTo(one)}>{one}{waits(one) && <b className="dot changed"><span className="unseen">, has changes</span></b>}</button></li>)}</ul>
             </section>
           );
         })}
@@ -271,7 +271,7 @@ export function App({ first, waiting = false }: { first: First; waiting?: boolea
               </div>
               <div className="ground">
                 <Stage name={name} bundle={desk.bundle} told={told} onAct={(prop, value) => show({ ...shown, props: { ...shown.props, [prop]: value as Value } })} ringed={ringIn("code") && { ...ringIn("code")!, ring: rung!.parts.map((part) => wayTo(contract, part).selectors) }} onProblem={onProblem} />
-                {wrong ? <p className="stale">The last picture that worked.{threw && !desk.broken && ` Now it stops: ${threw}`}</p> : asked.lacks && !every && <p className="over">The component has {asked.lacks}.</p>}
+                {wrong ? <p className="stale">The last version that rendered.{threw && !desk.broken && ` Now it fails: ${threw}`}</p> : asked.lacks && !every && <p className="over">The component has {asked.lacks}.</p>}
               </div>
               <Usage code={usageOf(name, { ...piece.also, ...asked.props }, has)} />
             </section>
@@ -292,8 +292,8 @@ export function App({ first, waiting = false }: { first: First; waiting?: boolea
               ...sources.map((one) => ({ name: one.split("/").at(-1)!, file: one, mark: sideMark([lines[one]!]), body: () => editor(one, one.endsWith(".css") ? "css" : "tsx") })),
               { name: "tokens.css", file: TOKENS, mark: sideMark([lines[TOKENS]!]), body: () => editor(TOKENS, "css") },
             ]} />)}
-            {pane("contract", lacks ?? "What both are held to", <>{tries("contract")}{tries("conflict")}</>, <Tabs label="The contract" jump={jump} tabs={[
-              { name: "In words", mark: marks.contract, body: () => <div className="worded">{!own && <p className="stale">What it said before. The file cannot be read now.</p>}<FactList contract={own ?? good.current[name] ?? contract} shown={shown} moves={own && !desk.broken && !desk.said.unseen ? desk.said.moves : []} was={own && was} by={marks.contract} worth={worth} /></div> },
+            {pane("contract", lacks ?? "What both sides must match", <>{tries("contract")}{tries("conflict")}</>, <Tabs label="The contract" jump={jump} tabs={[
+              { name: "In words", mark: marks.contract, body: () => <div className="worded">{!own && <p className="stale">What the contract contained before. The file can't be read now.</p>}<FactList contract={own ?? good.current[name] ?? contract} shown={shown} moves={own && !desk.broken && !desk.said.unseen ? desk.said.moves : []} was={own && was} by={marks.contract} worth={worth} /></div> },
               { name: file.split("/").at(-1)!, file, mark: marks.contract, body: () => editor(file, "json") },
               { name: "last agreed copy", fixed: true, body: () => <Editor label={`${base}, read only`} value={state.files[base]!} kind="json" readOnly lines={{}} /> },
             ]} />)}

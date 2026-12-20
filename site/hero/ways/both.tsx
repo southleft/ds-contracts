@@ -6,7 +6,7 @@
 import { Editor, Figma, Lines, Terminal, WayStage, run, type CodeLine, type Out, type Script, type Showing, type Term } from './parts'
 
 /** What the scene shows, for whoever does not see it. */
-export const label = 'The contract is paired by hand with the Badge set a designer made. dsc status names the padding where the two differ, and dsc sync --apply --prefer code settles it for code.'
+export const label = 'The contract is paired by hand with the Badge set a designer made. dsc status reports that the two differ in padding, and dsc sync --apply --prefer code settles the difference in favor of code.'
 
 interface S extends Term {
   report: 'before' | 'status' | 'sync' | null

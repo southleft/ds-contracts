@@ -23,7 +23,7 @@ shadow's offsets, its blur and its spread to variables, each by itself.
 3. **In Figma** the offset, blur or spread of the effect is bound to the token's variable, and read back
    as it. A variable is made where there is none, as for any other length.
 4. **A contract that exists keeps its plain lengths** where that is what the token is worth: both are true
-   of code ([0211](0211-where-two-words-are-as-true.md)). Make the contract again, or write the token in
+   of code ([0211](0211-two-words-for-one-look.md)). Make the contract again, or write the token in
    by hand, and sync binds it.
 5. A new component's stylesheet, and a change sync writes to one, say `var(--focus-ring-size)`.
 

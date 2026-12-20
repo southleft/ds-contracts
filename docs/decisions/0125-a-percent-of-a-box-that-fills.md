@@ -15,7 +15,7 @@ browser has four. The line was in the report, under "Can't compare".
 
 0107 left this out because the pixels "change with the width the component is
 shown at". But a component that fills is shown at a declared width on both
-sides ([0050](0050-shown-at-a-declared-width.md)): the contract has that width,
+sides ([0050](0050-a-width-for-a-component-that-fills.md)): the contract has that width,
 the set is drawn at it, and a look counts only where code was rendered at it.
 At that width the bar is 164.7px in the browser, every time.
 

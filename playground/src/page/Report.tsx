@@ -20,16 +20,16 @@ export const About = () => (
   <div className="about">
     <section>
       <h2>What runs here</h2>
-      <p>The tool itself, in your browser: the code that <code>dsc status</code> and <code>dsc sync</code> run, unchanged. It reads the component with the TypeScript compiler, bundles it, renders every combination in a hidden frame, compares the three, and writes. Nothing you type leaves this page, and nothing is kept when you close it.</p>
+      <p>The tool itself, in your browser: the code that <code>dsc status</code> and <code>dsc sync</code> run, unchanged. It reads the component with the TypeScript compiler, bundles it, renders every combination in a hidden frame, compares the code, the contract and the set, and writes the changes. Nothing you type leaves this page, and nothing is kept when you close it.</p>
     </section>
     <section>
-      <h2>What is different from the tool at work</h2>
+      <h2>How this page differs from the installed tool</h2>
       <ul>
-        <li>Figma is a stand-in: the simulator the tool's own tests use. It holds what we believe Figma does, and it is not a check of Figma.</li>
-        <li>The tool renders in a Chrome, Chromium or Edge that it starts. Here it renders in the browser you have open, at that browser's zoom. Hover, press and focus are set by rewriting the stylesheet's rules.</li>
-        <li>In the set you can change the fields in the panel, its properties and its options. You cannot add, delete, move or rename a layer, add a property, or change a variable's value. A token's value can be changed in <code>tokens.css</code>, and sync gives it to the variable.</li>
-        <li>There are twenty components, each with a contract and a set of its own, and the three agree at the start. A component made of others holds them as instances of their sets. A change to Button is Button's own: it is synced on Button's page, and every set that holds a Button follows.</li>
-        <li> <code>dsc generate</code>, <code>dsc init</code>, <code>dsc check</code>, <code>dsc sync</code> without <code>--apply</code>, a first draw, and starting from a set in Figma are not on this page.</li>
+        <li>Figma here is a stand-in: the simulator that the tool's own tests use. It does what we believe Figma does, and running it doesn't test Figma itself.</li>
+        <li>The installed tool starts Chrome, Chromium or Edge and renders in it. Here it renders in the browser you have open, at that browser's zoom. Hover, press and focus are set by rewriting the stylesheet's rules.</li>
+        <li>In the set you can change the fields in the panel, its properties and its options. You cannot add, delete, move or rename a layer, add a property, or change a variable's value. A token's value can be changed in <code>tokens.css</code>, and sync writes it to the variable.</li>
+        <li>There are twenty components, each with its own contract and set, and all three agree at the start. A component made of other components contains them as instances of their sets. A change to Button belongs to Button: you sync it on Button's page, and every set that contains a Button is updated.</li>
+        <li> <code>dsc generate</code>, <code>dsc init</code>, <code>dsc check</code>, <code>dsc sync</code> without <code>--apply</code>, drawing a set for the first time, and starting from a set in Figma are not on this page.</li>
         <li>A match here is a match on this page's samples. It proves nothing about your system.</li>
       </ul>
     </section>

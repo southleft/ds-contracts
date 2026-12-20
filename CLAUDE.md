@@ -1023,12 +1023,13 @@ Run the CLI from a folder that has a `dsc.config.json`, for example
   the write named no side of; the stand-in does the same). Left to the last agreed
   copy alone, the contract read "at rest" there (0019) and differed from Figma's 0px
   in every later run. Seen on 2026-12-10 on the first real sets drawn.
-- The plugin keeps ten notes in the Figma file, as plugin data: `dsc` on a set it made,
+- The plugin keeps eleven notes in the Figma file, as plugin data: `dsc` on a set it made,
   `dsc-names` on a set sync or Paste wrote to (the names it was written under),
   `dsc-pending` on a variant it made and has not drawn yet ("blank" while it is still the
   gray placeholder, whose gray and corners go before it is drawn), `dsc-part` on a layer it made
   or wrote to, `dsc-icon` on a drawing it made from an SVG and on the shapes in it that
-  take the text color, `dsc-ring` on the frame it draws an outline as, `dsc-place`
+  take the text color, `dsc-drawn` on a drawing it made (the markup it was made from),
+  `dsc-ring` on the frame it draws an outline as, `dsc-place`
   on a layer whose distance to a side came from a variable, `dsc-shade` on the rectangle
   it draws a frame's shadows on, `dsc-mask` on the rectangle it clips a frame with where
   the frame also has an outline, `dsc-grade` on a frame with a gradient it wrote to run

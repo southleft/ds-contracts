@@ -30,7 +30,7 @@ person who did that got two things.
 **A part shown by a true/false prop that the contract draws as a variant is
 read in each combination's own mount.** Where the prop is off the element is
 not there, so the part is not displayed there
-([0084](0084-an-element-that-is-not-there.md)), on both sides. The part is
+([0084](0084-an-element-only-some-options-show.md)), on both sides. The part is
 also no longer one that is "held only" nearer the rest at the edge of a reach
 ([0056](0056-how-far-a-contract-reaches.md)): the prop is in the combination.
 

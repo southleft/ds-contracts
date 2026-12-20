@@ -81,8 +81,8 @@ const CONTRACT: [number, string][] = [
  * says "Badge: 10 differ" after the pick in Figma and after the change in code alike.
  */
 const TITLES = {
-  figma: 'Carried to the contract and Figma',
-  code: 'Carried to the contract and code',
+  figma: 'Synced to the contract and Figma',
+  code: 'Synced to the contract and code',
   syncing: 'Syncing',
   differsFigma: '10 values differ: changed in Figma',
   differsCode: '10 values differ: changed in code',

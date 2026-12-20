@@ -596,7 +596,8 @@ Not seen, and named in [design.md](design.md):
   written and you have not read it. A first build exists and is not in the stack: it
   was never run in Figma, nobody has read it, and it does one thing its record says it
   does not. It was set aside on 2026-12-08, on the branch `set-aside/0052-first-build`.
-  Nothing on this page shows it. Where it stands is in [handoff.md](handoff.md).
+  Nothing on this page shows it. Where it stands is in the maintainers' handoff, which is
+  kept out of the public repository, as that branch is.
 - **What a new component cannot know.** Which element it should be (a button, a link),
   its events and its children. A person adds them. A drawing in the contract gets no
   element, and is named.

@@ -225,7 +225,7 @@ function Component({ piece, data, tones, live, phone, side, onSide, fonts }: { p
     } catch {
       const code = section.current?.querySelector(".code code");
       if (code) getSelection()?.selectAllChildren(code);
-      setCopied("Not copied: it is selected");
+      setCopied("Not copied. The contract is selected instead.");
     }
     setTimeout(() => setCopied(undefined), 2500);
   };
@@ -244,7 +244,7 @@ function Component({ piece, data, tones, live, phone, side, onSide, fonts }: { p
             <details className="gl-status">
               <summary>{status}<CaretRight className="icon" aria-hidden="true" /></summary>
               <figure className="printed">
-                <figcaption>It prints</figcaption>
+                <figcaption>Output</figcaption>
                 <pre><code>{notes.map((line, i) => <span key={i} style={{ "--in": `${/^ */.exec(line)![0].length + 2}ch` } as CSSProperties}>{line || " "}</span>)}</code></pre>
               </figure>
             </details>
@@ -280,7 +280,7 @@ function Component({ piece, data, tones, live, phone, side, onSide, fonts }: { p
           {problem && <p className="gl-problem">{problem}</p>}
         </figure>
         <figure className="gl-side gl-figma" inert={live && phone && side === "code"}>
-          <figcaption>The Figma set, as the stand-in draws it</figcaption>
+          <figcaption>The Figma set, drawn by a stand-in for Figma</figcaption>
           <div
             className="gl-ground" ref={ground}
             onScroll={({ currentTarget: { scrollLeft } }) => {
@@ -356,9 +356,9 @@ export function Gallery({ data }: { data: GalleryData }) {
   return (
     <Sets.Provider value={sets}>
       <ul className="gl-legend">
-        <li className="gl-code">React, live. Point at one, press it, tab to it.</li>
-        <li className="gl-figma">The Figma set, as the stand-in draws it from the contract. Not a picture of Figma.</li>
-        <li className="gl-counts"><span><b>dsc status</b> <a href="../format/#13-facts-what-is-compared">{"differ, match, can't compare"}</a>{'. "0 differ" is not a look. It says both sides agree on what the tool reads.'}</span></li>
+        <li className="gl-code">React, live. Hover over a variant, press it, or tab to it.</li>
+        <li className="gl-figma">The Figma set, drawn from the contract by a stand-in for Figma (the simulator that the tool's tests use). It is not a screenshot of Figma.</li>
+        <li className="gl-counts"><span><b>dsc status</b> <a href="../format/#13-facts-what-is-compared">{"differ, match, can't compare"}</a>{'. "0 differ" does not mean the set looks right. It means both sides agree on everything the tool reads.'}</span></li>
       </ul>
       <nav className="gl-pieces" aria-label="The components">
         <ul>

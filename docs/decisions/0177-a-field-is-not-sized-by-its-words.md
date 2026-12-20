@@ -8,7 +8,7 @@
 
 `typed`. A text area is as high as its rows and as wide as its columns, and an input is as wide
 as its size says, whatever words are in them. Since a placeholder is a part
-([0166](0166-the-words-in-a-field.md)), a field has something in it, so it was read as a box
+([0166](0166-the-words-a-field-shows.md)), a field has something in it, so it was read as a box
 that is as large as what is in it. The first system's text area was 40px high in Figma, its
 least height, where the browser has 100px: 40 of its 48 variants looked wrong.
 

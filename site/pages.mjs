@@ -5,22 +5,22 @@ export { GITHUB, NAV } from "./header.mjs";
 /** What the trailer's first picture shows, for a page shared somewhere. Its address, its poster and its caption are the README's. */
 export const POSTER_ALT = "The trailer's poster: DS Contracts. Change the code, the contract or the Figma set. The other two follow.";
 /**
- * Where each part of the trailer begins, by the second, in the words its narration opens with.
+ * Where each part of the trailer begins, by the second, and what that part shows.
  * They hold for the file named here, which the README links: another cut gets no list until it has its own.
  */
 export const PARTS = {
   file: "trailer-v2.mp4",
   at: [
-    [0, "Every component lives twice"],
-    [13, "One small file between them"],
-    [28, "Change one, and the other two follow"],
-    [37.5, "Beside tools that go one way"],
-    [49, "A designer changes it in Figma"],
+    [0, "The same component in code and in Figma"],
+    [13, "The contract file"],
+    [28, "What sync does"],
+    [37.5, "Next to tools that go one way"],
+    [49, "A designer changes a value in Figma"],
     [63, "A developer changes it in code"],
-    [74, "The same thing changed on both sides"],
-    [85, "A real system, read cold"],
+    [74, "The same value changed on both sides"],
+    [85, "A real design system, run for the first time"],
     [107, "No AI model in any step"],
-    [118.5, "Design systems it had never read"],
+    [118.5, "More design systems it had not seen"],
   ],
 };
 
@@ -66,7 +66,7 @@ export const DESIGN = "docs/design.md";
 export const CUTS = [
   { from: "What it is for", url: "how-it-works/", title: "How it works", nav: "Overview" },
   { from: "Decisions the owner has made", url: "how-it-works/settled/", group: NOTES },
-  { from: "One shape: facts", url: "how-it-works/facts/", group: "What a contract holds", nav: "Facts" },
+  { from: "Facts", url: "how-it-works/facts/", group: "What a contract holds", nav: "Facts" },
   { from: "The contract file", url: "how-it-works/contract/", group: "What a contract holds" },
   { from: "The look", url: "how-it-works/look/", group: "What a contract holds" },
   { from: "The setup file", url: "how-it-works/setup/", group: "Reading and writing" },
@@ -93,11 +93,11 @@ export const GROUPS = ["", "What a contract holds", "Reading and writing", "Runn
 
 /** Where a walk leads, and why one would go there. A third entry is the link's words, where they are not the page's title. */
 export const NEXT = [
-  ["limits/", "What is kept in step, what stays in code, and how to get a good result."],
-  ["how-it-works/sync/", "What happens when two sides change, and when nothing is written."],
+  ["limits/", "What is kept in sync, what stays in code, and how to get a good result."],
+  ["how-it-works/sync/", "What happens when code and Figma both change, and when nothing gets written."],
   ["format/", "What each line of a contract means."],
-  ["playground/", "Change one side of a component and see the other two follow."],
-  ["contributing/#report-a-set-that-does-not-look-like-its-component", "What to send when the report does not explain it.", "A set still looks wrong"],
+  ["playground/", "Change the code, the contract or the Figma set and watch the other two update."],
+  ["contributing/#report-a-set-that-does-not-look-like-its-component", "What to send us when the report doesn't explain why.", "A set still looks wrong"],
 ];
 
 /** Every file here is a decision record. Off the site unless SITE_DECISIONS=1. */
@@ -107,19 +107,11 @@ export const DECISIONS = "docs/decisions";
 export const INTERNAL = /^docs\/(handoff\.md|demo-stage-[^/]*\.md)$/;
 
 /**
- * Links in the decision records that already lead nowhere. Each is shown as plain text, so
- * the build can fail on any new one. Take a line out when its record is put right.
+ * Links in the decision records that already lead nowhere, as [the record's file, the link]. Each is
+ * shown as plain text, so the build can fail on any new one. None is known now: the eight there were
+ * led to the right records on 2026-12-19.
  */
-export const KNOWN_DEAD = [
-  ["docs/decisions/0124-a-part-a-variant-shows-and-a-text-with-no-words.md", "0084-an-element-that-is-not-there.md"],
-  ["docs/decisions/0125-a-percent-of-a-box-that-fills.md", "0050-shown-at-a-declared-width.md"],
-  ["docs/decisions/0156-a-drawing-given-another-size.md", "0139-which-drawing-a-part-is.md"],
-  ["docs/decisions/0174-placed-against-a-box-further-up.md", "0103-the-place-the-browser-gave-it.md"],
-  ["docs/decisions/0177-a-field-is-not-sized-by-its-words.md", "0166-the-words-in-a-field.md"],
-  ["docs/decisions/0237-a-row-whose-only-item-is-hidden.md", "0211-where-two-words-are-as-true.md"],
-  ["docs/decisions/0243-a-color-token-in-a-shadow.md", "0211-where-two-words-are-as-true.md"],
-  ["docs/decisions/0249-a-length-token-in-a-shadow.md", "0211-where-two-words-are-as-true.md"],
-];
+export const KNOWN_DEAD = [];
 
 /**
  * Words of the repository the site shows otherwise: [file, words, what stands there instead].
@@ -129,6 +121,6 @@ export const KNOWN_DEAD = [
 export const HELD = [
   ["docs/design.md", `gets no line: what is left of it is listed under "Known limits"\n`, "gets no line\n", "lists"],
   ["docs/design.md", `\nSee "Named gaps" and "Known limits".\n`, "\n", "lists"],
-  ["README.md", "what it carries, and its known limits.", "and what it carries.", "lists"],
+  ["README.md", "what it syncs, and its known limits.", "and what it syncs.", "lists"],
   ["CONTRIBUTING.md", ` under "Known limits the tool does not report"`, "", "lists"],
 ];

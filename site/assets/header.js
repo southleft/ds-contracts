@@ -114,11 +114,11 @@
       });
     if (!hits.length) {
       const main = index.filter((entry) => entry.m);
-      found.textContent = `Nothing has ${words.length > 1 ? `all of "${words.join('", "')}"` : `"${words[0]}"`}. Searched: the text of all ${new Set(index.map((entry) => entry.t)).size} pages. ${words.length > 1 ? "Try fewer words, or one" : "Try another word, or one"} of these pages:`;
+      found.textContent = `Nothing matches ${words.length > 1 ? `all of "${words.join('", "')}"` : `"${words[0]}"`}. The search covers the text of all ${new Set(index.map((entry) => entry.t)).size} pages. ${words.length > 1 ? "Try fewer words, or go to one" : "Try another word, or go to one"} of these pages:`;
       for (const entry of main) show(entry, entry.t);
       return;
     }
-    found.textContent = hits.length > 20 ? `The first 20 of ${hits.length} places.` : `${hits.length} ${hits.length === 1 ? "place" : "places"}.`;
+    found.textContent = hits.length > 20 ? `The first 20 of ${hits.length} results.` : `${hits.length} ${hits.length === 1 ? "result" : "results"}.`;
     for (const [, entry] of hits.slice(0, 20)) show(entry, entry.h || entry.t, entry.h ? entry.t : "", snippet(entry.x, words));
   };
 

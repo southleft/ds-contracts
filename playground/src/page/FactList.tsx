@@ -73,7 +73,7 @@ export function FactList({ contract, shown, moves, was, by, worth }: Props) {
     if (row) box.scrollTop = row.offsetTop - box.clientHeight / 3;
   }, [marked, contract.props.length]);
   return (
-    <div className="facts" ref={list} tabIndex={0} role="region" aria-label={`What the contract says of this ${contract.name}`}>
+    <div className="facts" ref={list} tabIndex={0} role="region" aria-label={`What the contract records for this ${contract.name}`}>
       <dl>
         {contract.props.filter((prop) => prop.visual !== false).map((prop) => <PropRow key={prop.name} prop={prop} shown={shown} moves={moves} was={was?.props.find((one) => one.name === prop.name)} by={by} />)}
       </dl>

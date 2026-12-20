@@ -22,7 +22,7 @@ export function Bar({ standing: { tone, title, detail, next }, sides, busy, rest
   // A button that was pressed is gone with what it did. What came of it takes the focus, so that the keyboard is not sent back to the top.
   const then = (does: () => void) => () => { does(); told.current!.focus({ preventScroll: true }); };
   return (
-    <section className={`bar ${tone}${rests ? " rests" : ""}`} aria-label="Where the three stand" aria-busy={busy}>
+    <section className={`bar ${tone}${rests ? " rests" : ""}`} aria-label="Status of code, contract and Figma" aria-busy={busy}>
       <div className="told" role="status" tabIndex={-1} ref={told}>
         <Mark on={sides} />
         <p className="title">{title}</p>

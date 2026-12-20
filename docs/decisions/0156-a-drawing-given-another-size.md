@@ -12,7 +12,7 @@ was written before any code for it.
 After the fifteen fixes went into `main` (2026-12-13) the sets they changed were
 looked at as pictures. The first system's spinner has a small form, 16 pixels wide,
 which code draws as another drawing than the large one
-([0139](0139-which-drawing-a-part-is.md)): a ring with a line 16 wide, on a canvas
+([0139](0139-a-drawing-for-each-combination.md)): a ring with a line 16 wide, on a canvas
 100 wide.
 
     <svg viewBox="0 0 100 100"> <circle r="42" stroke-width="16px" .../> </svg>

@@ -9,6 +9,21 @@ const icon = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 /**
+ * What a page says of itself where it is shared or searched. The same lines on every page, also on the
+ * playground's, which is the playground's own build and gets them from the site's build.
+ */
+export const shared = ({ url, title, description, absolute = false }, site) => `<meta property="og:type" content="website">
+<meta property="og:site_name" content="DS Contracts">
+<meta property="og:title" content="${escape(title)}">
+<meta property="og:description" content="${escape(description)}">
+<meta property="og:image" content="${escape(site.trailer.poster)}">
+<meta property="og:image:width" content="1920">
+<meta property="og:image:height" content="1080">
+<meta property="og:image:alt" content="${escape(POSTER_ALT)}">
+<meta name="twitter:card" content="summary_large_image">
+${site.address && !absolute ? `<meta property="og:url" content="${escape(site.address + url)}">\n<link rel="canonical" href="${escape(site.address + url)}">\n` : ""}`;
+
+/**
  * `site` has what is the same on every page: `nav`, `version` (a stylesheet's or script's
  * hash), `address` (empty until the site has one) and `early` (the theme's script).
  * `absolute` is for a page that is shown at any address, as the 404 is.
@@ -25,16 +40,7 @@ export function page({ url, title, description, section, body, absolute = false 
 <title>${escape(full)}</title>
 <meta name="description" content="${escape(description)}">
 <meta name="color-scheme" content="light dark">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="DS Contracts">
-<meta property="og:title" content="${escape(title)}">
-<meta property="og:description" content="${escape(description)}">
-<meta property="og:image" content="${escape(site.trailer.poster)}">
-<meta property="og:image:width" content="1920">
-<meta property="og:image:height" content="1080">
-<meta property="og:image:alt" content="${escape(POSTER_ALT)}">
-<meta name="twitter:card" content="summary_large_image">
-${site.address && !absolute ? `<meta property="og:url" content="${escape(site.address + url)}">\n<link rel="canonical" href="${escape(site.address + url)}">\n` : ""}<link rel="icon" href="${escape(icon)}">
+${shared({ url, title, description, absolute }, site)}<link rel="icon" href="${escape(icon)}">
 ${site.early}
 <link rel="preload" href="${link("assets/fonts/geist.woff2")}" as="font" type="font/woff2" crossorigin>
 ${["tokens.css", "header.css", "style.css"].map((name) => `<link rel="stylesheet" href="${asset(name)}">`).join("\n")}
@@ -47,7 +53,7 @@ ${header({ link, nav: site.nav, current: url === "" && !absolute ? "home" : sect
 ${body}
 </main>
 <footer class="bottom">
-<p>A draft candidate, under the <a href="${GITHUB}/blob/main/LICENSE">MIT license</a>.</p>
+<p>A candidate format and a beta tool, under the <a href="${GITHUB}/blob/main/LICENSE">MIT license</a>.</p>
 <ul><li><a href="${link("limits/")}">What it covers</a></li><li><a href="${link("contributing/")}">Contributing</a></li><li><a href="${link("")}#trailer">Trailer</a></li><li><a href="${GITHUB}">GitHub</a></li></ul>
 </footer>
 </body>
@@ -74,7 +80,7 @@ export function article({ url, html, headings, groups = [], before, after }) {
     ? fold("side", "In this section", groups.map(({ name, pages }) => `${name ? `<p>${escape(name)}</p>` : ""}<ul>${pages.map((p) => item(url, p, p.nav)).join("")}</ul>`).join(""), here ? (here.nav ?? here.title) : "")
     : "";
   const way = (p, label) => (p ? `<a href="${relative(url, p.url)}"><span>${label}</span> ${escape(p.title)}</a>` : "<span></span>");
-  const pager = before || after ? `<nav class="pager" aria-label="Pages before and after">${way(before, "Before:")}${way(after, "Next:")}</nav>` : "";
+  const pager = before || after ? `<nav class="pager" aria-label="Previous and next page">${way(before, "Previous:")}${way(after, "Next:")}</nav>` : "";
   return `<div class="layout${side ? " with-side" : ""}${toc ? " with-toc" : ""}">
 ${side}${toc}
 <article class="prose">

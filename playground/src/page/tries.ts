@@ -103,7 +103,7 @@ export const TRIES: Record<string, Try[]> = {
   ],
   Toast: [
     { slug: "corners", side: "code", label: "Tighten the corners", to: "radius-sm", make: text(css("Toast"), ["border: 1px solid var(--color-neutral-border);\n  border-radius: var(--radius-md)", "border: 1px solid var(--color-neutral-border);\n  border-radius: var(--radius-sm)"]) },
-    { slug: "upright", side: "code", label: "Stand the description upright", to: "font-style", make: text(css("Toast"), ["  font-style: italic;\n", ""]) },
+    { slug: "upright", side: "code", label: "Remove the italic from the description", to: "font-style", make: text(css("Toast"), ["  font-style: italic;\n", ""]) },
     { slug: "darken", side: "contract", label: "Darken the description", to: "color-text", make: text(contract("Toast"), ["{color-text-muted}", "{color-text}"]) },
     { slug: "round", side: "figma", label: "Round the corners fully", to: "radius-full", make: bind("Toast", [], CORNERS, "radius-full") },
     { slug: "rename", side: "figma", label: "Rename Danger to Error", to: "Tone", show: { tone: "danger" }, make: renameOption("Toast", "Tone", "Danger", "Error") },
@@ -124,7 +124,7 @@ export const TRIES: Record<string, Try[]> = {
   Switch: [
     { slug: "corners", side: "code", label: "Square the track and the knob", to: "radius-sm", make: text(css("Switch"), ["var(--radius-full)", "var(--radius-sm)"]) },
     { slug: "off", side: "contract", label: "Lighten the track when it is off", to: "neutral-border", show: { checked: false }, make: text(contract("Switch"), ['"{color-action-disabled-fg}"', '"{color-neutral-border}"']) },
-    { slug: "on", side: "figma", label: "Make on green", to: "success-fg", show: { checked: true }, make: both(bind("Switch", [], ["fill"], "color-success-fg", { Checked: "True", State: "Default" }), bind("Switch", [], ["fill"], "color-success-fg", { Checked: "True", State: "Focus visible" })) },
+    { slug: "on", side: "figma", label: "Make the track green when it is on", to: "success-fg", show: { checked: true }, make: both(bind("Switch", [], ["fill"], "color-success-fg", { Checked: "True", State: "Default" }), bind("Switch", [], ["fill"], "color-success-fg", { Checked: "True", State: "Focus visible" })) },
   ],
   Tag: [
     { slug: "corners", side: "code", label: "Square the corners", to: "radius-md", make: text(css("Tag"), ["border-radius: var(--radius-full)", "border-radius: var(--radius-md)"]) },

@@ -68,5 +68,5 @@ than the first. Each one the agent held against the library's own tables is what
 table says. 17 props have no one option to see, and the report says which way for each.
 Held against the kit, code's seen default is the option the kit's designer marked as the
 default on every set that marks one for a prop both sides have (`surface ✦` on six,
-`soft ✦` on one). The numbers and what is broken first are in `docs/handoff.md`, "A
-default that is seen".
+`soft ✦` on one). The numbers and what is broken first are in the maintainers' handoff
+(`docs/handoff.md`, kept out of the public repository), under "A default that is seen".

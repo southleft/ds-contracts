@@ -12,7 +12,7 @@ export const FACTS = [
   ["size", "A prop", "<code>size</code> in code, the Size property in Figma."],
   ["pad", "A value", 'The token <code class="tok">space-3</code> in the stylesheet, the variable <code class="tok">space-3</code> in Figma.'],
   ["fill", "A color", "The token <code>color-neutral-bg</code>, the same on both sides."],
-  ["sm", "A variant", "<code>when</code> holds only what changes from the resting look."],
+  ["sm", "A variant", "<code>when</code> lists only what the small size changes from the default."],
 ];
 /** The one shown before a script runs, and where the picture comes to rest. */
 export const REST = "pad";
@@ -122,7 +122,7 @@ ${inside}
     end: "1 component: all in agreement",
     worth: { 2: px("space-2"), 3: px("space-3") },
   };
-  return `<div class="facts"><div class="tabs" role="group" aria-label="What the picture points at">${FACTS.map(([fact, name]) => `<button type="button" class="tab" data-f="${fact}" aria-pressed="${fact === REST}">${name}</button>`).join("")}</div>
+  return `<div class="facts"><div class="tabs" role="group" aria-label="What to highlight in the three panes">${FACTS.map(([fact, name]) => `<button type="button" class="tab" data-f="${fact}" aria-pressed="${fact === REST}">${name}</button>`).join("")}</div>
 <p class="said" id="said">${rest[2]}</p></div>
 <div class="trio" data-on="${REST}">
 ${side("code", "React component", `${file("src/Badge/Badge.tsx")}

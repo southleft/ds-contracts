@@ -1,34 +1,34 @@
 # DS Contracts
 
-**One small file that keeps a React component and its Figma component set in step.**
+**Keep a React component and its Figma component set in sync with one JSON file.**
 
-A design system component lives twice: once in code, once in Figma. Each side changes,
-and nothing tells the other. A contract is a JSON file that sits between the two and
-says what they have in common: the props, the states, the parts, and what each part
-looks like in every variant.
+If your design system has the same components in React and in Figma, you maintain each one
+twice, and changes usually move from one to the other by hand. A contract is a JSON file that
+describes what a React component and its Figma component set have in common: the props, the
+states, the parts (such as a label and an icon), and how each part looks in every variant.
 
 [![Watch the DS Contracts trailer (2 minutes 30 seconds)](https://ds-contracts-trailer.pages.dev/poster-v2.jpg)](https://ds-contracts-trailer.pages.dev/trailer-v2.mp4)
 
 *The trailer, 2 minutes 30 seconds, with sound and captions.*
 
-**[Read the docs](https://dscontracts.pages.dev)** · **[Try the playground](https://dscontracts.pages.dev/playground/)**: a component, its contract and its Figma set side by side in your browser, nothing to install.
+**[Read the docs](https://dscontracts.pages.dev)** · **[Try the playground](https://dscontracts.pages.dev/playground/)**: a component, its contract and its Figma set side by side in your browser, with nothing to install.
 
 ```mermaid
 flowchart LR
   code["React component"] <--> contract["Contract (JSON)"] <--> figma["Figma component set"]
 ```
 
-Change any one of the three and run `dsc sync`. The other two follow, for everything
-both sides can express. What they cannot both express is named in the report and left
-alone.
+Change the code, the contract or the Figma set, then run `dsc sync --apply`, and the tool
+updates the other two. It does this for what both React and Figma can represent: props,
+variants, states, layout and look. Anything else is left alone.
 
-This repository holds:
+This repository contains two things:
 
 - **The contract format**, as a draft candidate specification: [docs/spec.md](docs/spec.md).
-- **One implementation of it**: `dsc`, a command line tool, and a Figma plugin, in public beta.
+- **One implementation of it**: `dsc`, a command-line tool, and a Figma plugin. Both are in public beta.
 
-The format is a candidate. It is not a standard, and it will change. The tool is young:
-see [what it covers](#what-it-covers) before you point it at a library you care about.
+The format is a candidate, not a standard, and it will change. The tool is new, so read
+[what it covers](#what-it-covers) before you run it on a library you care about.
 
 [Start](#three-ways-to-start) ·
 [The format](docs/spec.md) ·
@@ -38,39 +38,46 @@ see [what it covers](#what-it-covers) before you point it at a library you care 
 
 ## What it changes for your team
 
-A design system team keeps its two libraries alike by hand. A designer redlines a change, an
-engineer copies it from a screenshot, and now and then someone audits both to find what
-slipped. With a contract between them, that work becomes a report and one command.
+Keeping a Figma library and a code library in sync is mostly manual work. Typically a
+designer hands off a change as a redline or a screenshot, an engineer rebuilds it, and from
+time to time someone audits both libraries to find what was missed. With a contract for each
+component, `dsc status` lists the differences and `dsc sync --apply` writes the ones it can.
 
-- **A designer changes a padding or a color in Figma.** `dsc sync --apply` writes it into
-  the contract and into the component's own stylesheet, where a render in the browser shows
-  that nothing else moves. It reaches code as a diff to review, not a redline to copy. Where
-  it cannot be written safely, as for a style that comes from a library, the report says
-  what to change by hand.
-- **An engineer adds a variant or a prop.** The contract gets it, and the Figma set gets
-  the new variants, drawn as the component renders them, bound to the system's variables.
-- **A pull request changes how a component looks.** `dsc check` in CI compares code with
-  the contracts and fails where they no longer agree, naming the value, the part and the
-  variants. Design hears of it before it ships.
-- **You take over a library that has drifted.** `dsc status` lists every value where Figma
-  and code disagree, part by part and variant by variant. Where the values agree, it lays a
-  picture of each Figma variant beside the browser's and names the sets that still look
-  wrong.
+- **A designer changes a padding or a color in Figma.** `dsc sync --apply` writes the new
+  value into the contract. It also writes it into the component's stylesheet, after rendering
+  the component in a browser to check that nothing else changes, so the engineer gets a diff
+  to review. If the tool can't make the change safely, for example because the style comes
+  from a library, the report tells you what to change by hand.
+- **An engineer adds a variant or a prop.** `dsc sync --apply` adds it to the contract and
+  draws the new variants in the Figma component set. Each variant is drawn the way the
+  component renders in a browser, and values that come from tokens are bound to Figma
+  variables.
+- **A pull request changes how a component looks.** `dsc check` runs in CI. It compares the
+  code with the contracts and fails when they no longer match, and it reports the value,
+  the part and the variants affected. Reviewers see what changed before it ships.
+- **You take over a library that has drifted.** `dsc status` lists every value where the
+  Figma set and the code disagree, part by part and variant by variant. For components whose
+  values all match, it also compares a picture of each Figma variant with the rendered
+  component and lists the sets that still look different.
 
-Designers keep working in Figma and engineers in code. The contract is a small JSON file in
-the repository, read in review like any other.
+Designers keep working in Figma and engineers in code. The contract is a JSON file in your
+repository, so a change to it goes through review like any other change.
 
-Before this beta, the tool was set up from an empty folder, with the beta guide alone, on
-more than fifty open source design systems, styled every common way: plain CSS, CSS
-Modules, Sass, Tailwind, styled-components, Emotion, vanilla-extract and Panda. Each taught
-it something, and every set it drew was checked as a picture beside the browser. Yours may
-still find something new. The report names it.
+Before this beta, the tool was run on more than fifty open-source design systems, which
+between them use the common ways of styling React components: plain CSS, CSS Modules, Sass,
+Tailwind, styled-components, Emotion, vanilla-extract and Panda. Each one was set up from an
+empty folder using only the beta guide. Those runs led to many fixes, and every component set
+the tool drew was compared, as a picture, with the component rendered in a browser. Your
+system may still turn up something new. The report usually says what the tool could not
+handle, and its "Pictures" line lists the sets that still look different from their
+components.
 
 ## What it looks like
 
 This is part of the contract the tool writes for the Badge in
-[`fixtures/ui`](fixtures/ui/src/Badge). A name in braces is one of the system's own
-tokens, and `when` holds only what changes from the resting look.
+[`fixtures/ui`](fixtures/ui/src/Badge). A name in braces, such as `{space-3}`, is one of
+the design system's tokens, and `when` lists only what a variant or a state changes from
+the default.
 
 ```json
 {
@@ -103,8 +110,8 @@ tokens, and `when` holds only what changes from the resting look.
 }
 ```
 
-Change the Badge's padding in its stylesheet from one token to another, and the report
-says so, side by side:
+If you change the Badge's padding in its stylesheet from one token to another, the report
+shows what the contract has and what the code has now:
 
 ```text
 Differs (dsc sync --apply settles these)
@@ -116,53 +123,54 @@ Facts
   Badge: 10 differ, 1065 match, 1 can't compare
 ```
 
-Two lines, ten values: each line holds for all five tones. `dsc sync --apply` then
-writes the contract and redraws those variants in Figma. A change a designer makes in
-Figma is reported the same way. It goes into the contract, and into the stylesheet
-where the tool can show that nothing else moves. Elsewhere it is a line that says what
-to change by hand.
+The report shows two lines but counts ten values. The Badge also has a `tone` prop with five
+options, which the excerpt above leaves out, and each line applies to all five.
+`dsc sync --apply` then updates the contract and those variants in Figma. A change that a
+designer makes in Figma is reported the same way, and sync writes it to the contract and,
+where it can, to the stylesheet.
 
 ## What it does
 
-- **Reads a React component**: its props, their options and defaults from the types,
-  and its look from a render of every combination of its options in every state.
+- **Reads a React component.** Its props, their options and their defaults come from the
+  TypeScript types. How it looks comes from rendering every combination of its options, in
+  every state.
 - **Reads a Figma component set** through the plugin: its properties, its variants and
-  the layers of each.
-- **Compares** both with the contract, fact by fact. A fact is one value at one
-  address, such as the gap of the root in the small primary variant under hover. Each
-  is a match, differs, or can't compare.
-- **Merges** changes three ways against the last copy the sides agreed on. A change on
-  one side travels to the others. Two different changes to one fact are a conflict,
-  and nothing is written for it until a person names the side that wins.
-- **Draws and updates component sets** in Figma from a contract: variants, properties,
-  layers, auto layout, fills, borders, radii, shadows, text, and a variable for each
+  the layers of each variant.
+- **Compares** both with the contract, one fact at a time. A fact is a single value at a
+  single address, such as the gap of the root part in the small primary variant on hover.
+  The report counts each fact as match, differs or can't compare.
+- **Merges changes** from the code, the contract and Figma, against the last version that all
+  three agreed on. A change made in one of them is applied to the other two. If two of them
+  change the same fact in different ways, that is a conflict, and nothing is written for it
+  until you say which one wins.
+- **Draws and updates component sets in Figma** from a contract: variants, properties,
+  layers, auto layout, fills, borders, radii, shadows and text, with a variable for each
   token.
-- **Writes a first component and stylesheet** from a contract read from Figma, from a
-  template of your own.
-- **Is deterministic.** No model takes part in reading, comparing or writing. The same
-  input gives the same bytes. What the tool knows about your system is declared in
-  `dsc.config.json` or in the contracts, never guessed.
-- **Never regenerates a contract.** Changes are merged in fact by fact, so what you
-  wrote by hand stays.
+- **Writes a first version of a component and its stylesheet** from a contract that was read
+  from Figma, using a template you provide.
+- **Is deterministic.** No AI model is involved in reading, comparing or writing, and the same
+  input always produces the same bytes. The tool doesn't guess anything about your system:
+  what it needs to know is declared in `dsc.config.json` or in the contracts.
+- **Never regenerates a contract.** Changes are merged in one fact at a time, so anything
+  you wrote by hand is kept.
 
-Five commands:
+There are five commands:
 
 | Command | What it does |
 |---|---|
-| `dsc init <patterns>` | Writes a first `dsc.config.json`. The patterns say where the components are. |
-| `dsc generate [files]` | Writes a contract for each component that has none. With `--from figma [names]`, for the component sets on the Figma page. |
-| `dsc status [names]` | Compares contracts, code and Figma. Writes nothing. |
-| `dsc sync [names]` | Shows what would change. `--apply` writes it. `--prefer contract\|code\|figma` settles conflicts for that side. `--allow-delete` lets it remove props, options and states. |
-| `dsc check [names]` | Compares code with the contracts only. For CI. |
+| `dsc init <patterns>` | Creates `dsc.config.json`. The patterns tell it where your components are. |
+| `dsc generate [files]` | Writes a contract for each component that doesn't have one. With `--from figma [names]`, it does the same for the component sets on the Figma page. |
+| `dsc status [names]` | Compares the contracts, the code and Figma. Writes nothing. |
+| `dsc sync [names]` | Shows what would change. `--apply` writes the changes. `--prefer contract\|code\|figma` resolves conflicts in favor of that side. `--allow-delete` lets it remove props, options and states. |
+| `dsc check [names]` | Compares the code with the contracts only. Meant for CI. |
 
-`status`, `sync` and `check` end with code 0 when everything agrees, 1 when anything
-differs, is blocked or waits on you, and 2 for a mistake in the command or the setup
-file.
+`status`, `sync` and `check` exit with code 0 when everything agrees, 1 when something
+differs, is blocked or needs a decision from you, and 2 when there is a mistake in the
+command or in `dsc.config.json`.
 
 ## Install
 
-You need Node 20.19 or newer, pnpm, Chrome, Chromium or Edge, and the Figma desktop
-app.
+You need Node 20.19 or newer, pnpm, the Figma desktop app, and Chrome, Chromium or Edge.
 There is no npm package or Figma Community plugin yet, so you build both from this
 repository.
 
@@ -173,30 +181,32 @@ pnpm install
 pnpm pack:beta
 ```
 
-That makes `beta/`, with the CLI as a package (`dsc-cli-0.1.0.tgz`) and the plugin as a
-folder (`plugin/`). Then, in your own project:
+This creates a `beta/` folder with the CLI as a package (`dsc-cli-0.1.0.tgz`) and the
+plugin as a folder (`plugin/`). Then, in your own project:
 
 ```bash
 npm install -D /path/to/ds-contracts/beta/dsc-cli-0.1.0.tgz
 ```
 
-In Figma, with your file open: Plugins, Development, Import plugin from manifest, and
-pick `beta/plugin/manifest.json`. Run it from the same menu (DS Contracts) and leave
-its window open. The CLI and the plugin talk on your own machine, on port 9410.
-Nothing is sent anywhere else.
+In Figma, open your file and choose Plugins > Development > Import plugin from manifest,
+then pick `beta/plugin/manifest.json`. Run the plugin from the same menu, where it is listed
+as DS Contracts, and leave its window open. The CLI and the plugin talk to each other on
+your own machine, over port 9410. Nothing is sent anywhere else.
 
-Use a Figma file made for the try, or a duplicate of your library. The tool writes to
-the file named in your setup file and to no other.
+Use a new Figma file for testing, or a duplicate of your library. The tool writes only to
+the Figma file named in `dsc.config.json`.
 
 ## Three ways to start
 
-Pick the one that matches what you have. If you have neither yet, start from the starter:
-the playground's twenty React components with their contracts committed (`starter/`), ready to draw into a
-Figma file of your own. Its page: [docs/start-from-the-starter.md](docs/start-from-the-starter.md).
+Pick the one that matches what you have. If you have neither, use the starter: twenty React
+components, the same ones the playground shows, with their contracts already written
+(`starter/`) and ready to be drawn into your own Figma file. See
+[docs/start-from-the-starter.md](docs/start-from-the-starter.md).
 
 ### You have code and no Figma library
 
-Contracts are written from your components, and the sets are drawn from the contracts.
+The tool writes a contract for each component, then draws the Figma component sets from
+the contracts.
 
 ```bash
 npx dsc init "src/components/*/*.tsx"      # then fill in dsc.config.json
@@ -210,9 +220,9 @@ Full page: [docs/start-from-code.md](docs/start-from-code.md).
 
 ### You have a Figma library and no code
 
-Contracts are read from your sets, and a first component and stylesheet are written
-from each contract. This is the youngest path: what comes out is a first draft with no
-behavior.
+The tool reads a contract from each component set, then writes a first version of the React
+component and its stylesheet from that contract. This is the newest path, and what it
+writes is a first draft with no behavior.
 
 ```bash
 npx dsc init "src/*/*.tsx"                 # then fill in dsc.config.json, with code.create
@@ -226,10 +236,10 @@ Full page: [docs/start-from-figma.md](docs/start-from-figma.md).
 
 ### You have both, and they roughly match
 
-A contract is written from a component and paired by hand with the set that exists.
-You declare what belongs to one side only, then name the side that wins where they
-differ. This is the most work by hand, and `sync --apply` writes to your library: do
-it on a duplicate first.
+The tool writes a contract from the component, and you pair it by hand with the Figma set
+that already exists. You then declare anything that belongs to only one side, and choose
+which side wins where the two differ. This path takes the most manual work, and
+`sync --apply` writes to your library, so try it on a duplicate first.
 
 ```bash
 npx dsc init "src/components/*/*.tsx"      # then fill in dsc.config.json
@@ -244,78 +254,83 @@ Full page: [docs/start-from-both.md](docs/start-from-both.md).
 
 ## What it covers
 
-React and TypeScript on the code side, Figma on the design side, and the parts of a
-component that both can express. What the tool sees and leaves out is named in the
-report.
+DS Contracts works with React and TypeScript on the code side and Figma on the design side.
+It syncs what both can represent, as listed below. Most of what it reads but can't sync
+appears in the report, under "Not carried" or "Can't compare".
 
-| | Kept in step |
+| | Kept in sync |
 |---|---|
-| **Interface** | Options, true/false props and text props, with their defaults |
-| **States** | Hover, active, focus-visible and disabled. A selected, loading or invalid look comes along as the prop that sets it |
+| **Interface** | Props that take one of a fixed list of values (options), true/false props and text props, with their defaults |
+| **States** | Hover, active, focus-visible and disabled. A selected, loading or invalid look is handled through the prop that sets it |
 | **Layout** | Rows, rows that wrap, columns and grids: size, gap, padding, alignment and order |
 | **Look** | Color, type, borders, corners, shadows, gradients, pictures and icons |
-| **Nested components** | A Button inside a Card is an instance of the Button's set, with the variant your code gives it. Made in Figma first, the new component imports and uses your Button |
-| **Icons and slots** | A prop that takes a component is a layer in Figma that can be switched off and swapped |
-| **Tokens** | Matched by name, with a Figma variable made where one is missing. A new value goes from either side to the other, in light and in dark |
+| **Nested components** | A Button inside a Card becomes an instance of the Button's component set, with the variant your code gives it. In the other direction, a component that the tool writes from a Figma set imports and uses your Button |
+| **Icons and slots** | A prop that takes a component becomes a layer in Figma that can be turned off or swapped |
+| **Tokens** | Matched by name. Where a token has no Figma variable, the tool creates one. A new value can go from either side to the other, in light and dark modes |
 
-**Stays in code:** transitions, animations and media queries. A component is read at
-rest, in each state, at a width you declare.
+**Stays in code:** transitions, animations and media queries. The tool reads a component as
+it looks at rest and in each state. A component that fills its container is read at a width
+you set.
 
-**Your code stays yours.** When a change in Figma wins, the tool writes it into your
-code only where a render shows that nothing else moves: a value in the component's own
-stylesheet or script, or one utility class for another. For a style that comes from a
-library or a theme, the report says what to change by hand. Variables you already have
-in Figma are never renamed or deleted.
+When a change in Figma wins, the tool writes it into your code only if a render confirms
+that nothing else changes. It can change a value in the component's own stylesheet or
+script, swap one utility class for another, or add a declaration or a class where there is
+no value to change. If the style comes from a library or a theme, the report says what to
+change by hand. The tool never renames or deletes variables you already have in Figma.
 
 **To get a good result:**
 
-- **Read the "Pictures" line of the report.** Once a component's values agree, the tool
-  also lays a picture of every variant in Figma beside the browser's, and names each set
-  that still looks different. "Not carried" and "Can't compare" usually say why.
-- **Pick components that render on their own.** Each is mounted in a headless browser,
-  outside your app. A theme or a provider can be given. A router, a store or data
-  cannot yet.
-- **Name your states if scripts set them.** A library that marks hover as
-  `[data-hovered]` needs those attributes in the setup file (`code.states`). Without
-  them its states are missing, and the report does not say so.
-- **Use one Figma file for each system,** and keep it open and in view while a set is
-  drawn.
-- **Start with a few components.** The tests run on four small ones of ours, so your
-  first run is the real test of your system.
+- **Read the "Pictures" line of the report.** Once a component's values all agree, the tool
+  also compares a picture of every Figma variant with the component in a browser, and lists
+  each set that still looks different. The "Not carried" and "Can't compare" sections
+  usually explain why.
+- **Pick components that render on their own.** The tool mounts each component in a headless
+  browser, outside your app. You can give it a theme or a provider to wrap them in. It can't
+  yet provide a router, a store or data.
+- **Declare your state attributes if scripts set them.** A library that marks hover with an
+  attribute such as `[data-hovered]` needs those attributes listed in `dsc.config.json`
+  (`code.states`). Without them the tool misses those states, and the report doesn't warn
+  you.
+- **Use one Figma file for each design system,** and keep it open and in view while the tool
+  draws a set.
+- **Start with a few components.** The project's own tests run on four small components, so
+  a problem that is specific to your system only shows up when you run the tool on it.
 
 ## Where things are
 
 | Path | What it is |
 |---|---|
-| [docs/spec.md](docs/spec.md) | The contract format, apart from the tool. Draft candidate. |
+| [docs/spec.md](docs/spec.md) | The contract format, described independently of the tool. A draft candidate. |
 | [docs/beta-guide.md](docs/beta-guide.md) | A first hour with the tool, step by step. |
-| [docs/design.md](docs/design.md) | How the tool works, what it carries, and its known limits. |
-| [docs/decisions/](docs/decisions/) | Numbered records of each decision. |
+| [docs/design.md](docs/design.md) | How the tool works, what it syncs, and its known limits. |
+| [docs/decisions/](docs/decisions/) | A numbered record of each decision. |
 | `packages/core` | The format, facts, compare, merge and planning. Pure TypeScript. |
-| `packages/cli` | The `dsc` command, the React reader and writer, the bridge to the plugin. |
+| `packages/cli` | The `dsc` command, the React reader and writer, and the bridge to the plugin. |
 | `packages/plugin` | The Figma plugin. |
 | `starter` | The playground's twenty components and their contracts, to clone and use. |
-| `fixtures/ui`, `fixtures/ui-tailwind` | Four small components the tests run on. |
+| `fixtures/ui`, `fixtures/ui-tailwind` | The four small components the tests run on. |
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests, the rules a change has
-to keep, and how to report a set that does not look like its component. Issues, ideas and
-pull requests are open to anybody. [GOVERNANCE.md](GOVERNANCE.md) says how decisions are
-made, [docs/proposing-changes.md](docs/proposing-changes.md) how to propose a change to
-the format, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) how we treat each other.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the tests, the rules a change has
+to follow, and how to report a component set that doesn't look like its component. Anyone
+can open an issue, suggest an idea or send a pull request. [GOVERNANCE.md](GOVERNANCE.md)
+describes how decisions are made, [docs/proposing-changes.md](docs/proposing-changes.md)
+how to propose a change to the format, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) how we
+treat each other.
 
 ## How it compares
 
-DS Contracts works on whole components, in both directions, and keeps working after the
-first draw. It sits beside the tools a team already has.
+DS Contracts syncs components in both directions (their props, variants, states, layout
+and look) and keeps syncing them after the first run. It is meant to work alongside the
+tools a team already has.
 
 | If you use | It | DS Contracts adds |
 |---|---|---|
-| Figma Code Connect | Links a Figma component to its code, so Dev Mode shows a real snippet | A comparison of what the two look like, value by value, and a change carried from one to the other |
-| Tokens Studio, Style Dictionary | Keeps token values in one place and turns them into code and Figma variables | The components that use the tokens: their props, variants, states, layout and parts |
-| Chromatic, Percy and other visual tests | Compares a component with its own earlier screenshots | A comparison with its Figma set, and the change carried to the side that did not make it |
+| Figma Code Connect | Links a Figma component to its code, so Dev Mode shows a real snippet | A value-by-value comparison of how the two look, and a way to move a change from one to the other |
+| Tokens Studio, Style Dictionary | Keeps token values in one place and turns them into code and Figma variables | The components that use those tokens: their props, variants, states, layout and parts |
+| Chromatic, Percy and other visual tests | Compares a component with its own earlier screenshots | A comparison with its Figma set, and a way to apply the change to the other side |
 
 ## License
 
-[MIT](LICENSE): the contract format, the CLI and the plugin.
+[MIT](LICENSE). It covers the contract format, the CLI and the plugin.

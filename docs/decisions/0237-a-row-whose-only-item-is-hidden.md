@@ -11,7 +11,7 @@ then 0 high. A person makes `hideLabel` a variant in the contract, as the report
 syncs. The set keeps the row 24px high in every variant with no label: an empty band over the field.
 The facts agreed. Only the pictures said it.
 
-The contract says "hug" for the row. Since [0211](0211-where-two-words-are-as-true.md) code answers
+The contract says "hug" for the row. Since [0211](0211-two-words-for-one-look.md) code answers
 such a row with two words, its height and "hug", and the contract's stands. For the browser they are
 one. For Figma they are not: a frame that hugs nothing keeps the size it had.
 

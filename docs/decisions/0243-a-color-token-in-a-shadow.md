@@ -22,7 +22,7 @@ color of a shadow to a variable.
 3. **In Figma** the color of the effect is bound to the token's variable, and read back as it. A variable is made where
    there is none, as for any other color.
 4. **A contract that exists keeps its plain color** where that is what the token is worth: both words are true
-   of code ([0211](0211-where-two-words-are-as-true.md)). Put the token into the contract by hand, or make
+   of code ([0211](0211-two-words-for-one-look.md)). Put the token into the contract by hand, or make
    the contract again, and sync binds it.
 5. A new component's stylesheet, and a change sync writes to one (0241), say `var(--color-brand)`.
 

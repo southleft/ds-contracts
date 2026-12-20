@@ -1,60 +1,73 @@
 # Start from both
 
-You have React components and a Figma library that roughly match. Neither was made from
-the other. This page takes you from an empty terminal to one component paired with its
-existing set, a report you can read, and a first sync that settles what the two sides
-say differently.
+You have React components and a Figma library that roughly match, and neither was built
+from the other. This page takes you from an empty terminal to one component paired with
+its existing component set, a report you know how to read, and a first sync that settles
+the differences between the two sides.
 
-Other starts: [only code](start-from-code.md), or
+You can also start with [only code](start-from-code.md), or with
 [only a Figma library](start-from-figma.md).
 
 ## What does not work yet
 
-Read this first. This is the hardest start, and the one with the most work by hand.
+Read this list first. This is the hardest way to start, and the one with the most
+manual work.
 
-- **Pairing is by hand.** The tool never pairs a component with a set because they have
-  the same name. You write the set's id into the contract. Then you say, prop by prop
-  and part by part, what belongs to one side only.
-- **A first pairing agrees on nothing.** Every value the two sides say differently is a
-  conflict, and nothing is written for it until you name the side that wins. Expect a
-  long first report.
-- **`sync --apply` writes to your library.** It adds to a paired set what code has and
-  the set lacks: properties, variants, layers, variables. It removes nothing. Pair
-  against a duplicate of your library file first, and read every `Figma:` line of a dry
-  run before you add `--apply`.
-- **Everything multiplies.** The look is compared over every combination of options and
-  states. Props of both sides multiply unless the contract keeps a prop on one side.
-  The limit is 6,000 combinations for a component.
-- **The root has to be the set's own layer.** A set whose variants wrap the component in
-  another frame does not line up with the component's own element.
-- **Not carried:** Figma's own slots that hold more than one thing, instances of components that have no
-  contract in the folder, states beyond hover, active, focus-visible and disabled, transitions, and most parts moved or scaled in their
-  place.
-- **Two systems in one Figma file can meet on a variable's name.** A variable is found
-  by name alone.
-- **Your styles stay yours.** A value that Figma wins is written to code where it stands
-  in the component's own stylesheet, script or utility classes, and a render shows that
-  nothing else moves. A value from a library or a theme is a `By hand` line.
-- **Nothing is on npm.** You build the CLI and the plugin from this repository.
+- **You pair each component by hand.** The tool never pairs a component with a set just
+  because they have the same name. You write the set's id into the contract, the JSON
+  file that describes what the component and its set share. Then you go through the
+  props and the parts (the component's named elements) one by one and declare what
+  belongs to one side only.
+- **On a first pairing, every value that differs is a conflict.** The tool writes
+  nothing for such a value until you say which side wins. Expect a long first report.
+- **`sync --apply` writes to your library.** It adds to a paired set whatever code has
+  and the set lacks: properties, variants, layers and variables. It doesn't remove
+  anything. Pair against a duplicate of your library file first, and read every `Figma:`
+  line of a dry run before you add `--apply`.
+- **The number of combinations grows fast.** The tool compares the look (a component's
+  layout, color, type, borders and so on) in every combination of options and states.
+  Every prop on either side multiplies the number of combinations, unless the contract
+  keeps the prop on one side. The limit is 6,000 combinations per component.
+- **The component's root is the variant's own layer unless you name another.** If the
+  variants in your set wrap the component in another frame, the set doesn't line up with
+  the component's root element until you write the path to the component's layer as
+  `bindings.figma.layer` on the root part. The tool never writes it for you.
+- **Not carried** (the tool doesn't take these from one side to the other): Figma's
+  native slots that hold more than one item, instances of components that have no
+  contract in the same folder (other than those that show one color, which are read as
+  drawings), states other than hover, active, focus-visible and disabled (in Figma,
+  another option of a state property is read as a true/false prop instead), transitions,
+  and most parts that are moved or scaled in place.
+- **Variable names can collide when two systems share a Figma file.** When the tool
+  writes a token to Figma, it uses any variable in the file with the token's name and
+  type, so two systems that have a token of the same name share one variable.
+- **The tool only edits code it can check.** When a value from Figma wins, the tool
+  writes it to code only if the value is set in the component's own stylesheet, script
+  or utility classes, and a render shows that nothing else changes. A value from a
+  library or a theme becomes a `By hand` line in the report, for you to change yourself.
+- **Nothing is on npm.** You build the CLI and the plugin from the
+  [DS Contracts repository](https://github.com/southleft/ds-contracts).
 
 ## What you need
 
-- Node 20.19 or newer, and pnpm to build this repository.
-- Chrome, Chromium or Edge. The tool renders your components in one, headless.
+- Node 20.19 or newer, and pnpm to build the repository.
+- Chrome, Chromium or Edge. The tool renders your components in one of them, in headless
+  mode.
 - The Figma desktop app, and a duplicate of your library file that you can edit.
-- Your project: React components in TypeScript, one a file, with their props typed.
-  Each has to render alone, outside your app. A theme or a provider can be given.
+- Your project: React components in TypeScript, one per file, with typed props. Each
+  component has to render on its own, outside your app. You can give the tool a theme or
+  a provider to wrap them in.
 
 ## 1. Build and install
 
-In a clone of this repository:
+In a clone of the repository:
 
 ```bash
 pnpm install
 pnpm pack:beta
 ```
 
-The second command ends with `made beta/: …`. The folder `beta/` now holds
+The second command ends by printing `made beta/: …`. The `beta/` folder now contains
 `dsc-cli-0.1.0.tgz` (the CLI) and `plugin/` (the Figma plugin).
 
 In your project:
@@ -63,48 +76,50 @@ In your project:
 npm install -D /path/to/ds-contracts/beta/dsc-cli-0.1.0.tgz
 ```
 
-In Figma, with the duplicate of your library open: Plugins, Development, Import plugin
-from manifest, and pick `beta/plugin/manifest.json`. Then run it: Plugins, Development,
-DS Contracts. Leave its window open. It says "Waiting for dsc". The plugin answers for
-the file it was started in, and only there.
+In Figma, with the duplicate of your library open, choose Plugins > Development > Import
+plugin from manifest and pick `beta/plugin/manifest.json`. Then run the plugin from
+Plugins > Development > DS Contracts, and leave its window open. The window shows
+"Waiting for dsc". The plugin works only with the file you started it in.
 
-## 2. Say where things are
+## 2. Create the setup file
 
 ```bash
 npx dsc init "src/components/*/*.tsx"
 ```
 
-The command writes `dsc.config.json` and lists what the file does not say yet. Open it.
-For this start the `figma` keys matter most: they say how your library names things, so
-that the tool does not expect its own names.
+The command writes the setup file, `dsc.config.json`, and lists what is still missing
+from it. Open the file. When you start from both, the `figma` keys matter most. They
+describe how your library names things, so that the tool looks for your names and not
+its own.
 
 | Key | What to write |
 |---|---|
 | `figma.file` | The link to the duplicate of your library. |
-| `figma.page` | A page for sets the tool draws itself. Paired sets stay where they are. |
-| `figma.labelCase` | How a name in code becomes a label in Figma. `sentence`: `fullWidth` is "Full width". `title`: "Full Width". `same`: the label is the name, letter for letter. Pick what most of your library does. |
-| `figma.stateProperty` | The name of the variant property your sets keep their states in, exactly as written. |
-| `figma.stateDefault` | The label of that property's resting option. |
-| `figma.stateLabels` | Your labels for the states where `labelCase` does not give them: `{ "active": "Pressed", "disabled": "Disable" }`. |
-| `figma.variables` | Which variable stands for which token, where the variable's code syntax in Figma does not name the token. A star stands for the rest of the name: `{ "Spacing/*": "space-*", "Colors/Neutral/*": "gray-*" }`. |
-| `figma.fonts` | The family Figma draws for one it does not have: `{ "-apple-system": "Inter" }`. |
-| `figma.collection` | The variable collection new variables are made in. Leave it out and the tool makes no variable in your library. |
-| `code.styles` | The stylesheets every component needs: tokens, a reset, a built CSS file. |
-| `code.ignore` | Patterns for files the first pattern finds that are no components: stories, tests, index files. |
-| `code.wrapper` | The theme or provider your components need around them: `"src/theme.tsx#Theme"`. |
-| `code.disabledProp` | The true/false prop that disables your components, where it is not `disabled`. |
-| `code.attributes` | Props no set needs: HTML attributes, class names, props that hand a CSS property through. Named here, a prop is left out of every contract. |
-| `code.props` | Props a package declares that the set should have. A component that takes a library's props type as it is gets none of them until they are named here: `["tone", "size"]`. The report names them. |
-| `code.modes` | Your further looks, such as dark, by the name of the mode in Figma and how your code shows it: `{ "Dark": ".dark" }`. Each token then has its own value in each. |
-| `code.width` | The width to show a component at when it is as wide as what holds it, such as `"320px"`. |
+| `figma.page` | A page for the sets that the tool draws itself. Paired sets stay where they are. |
+| `figma.labelCase` | How a name in code becomes a label in Figma. With `sentence`, `fullWidth` becomes "Full width". With `title`, it becomes "Full Width". With `same`, the label is the name, letter for letter. Pick the one that matches most of your library. |
+| `figma.stateProperty` | The name of the variant property that holds the states in your sets, exactly as it is written in Figma. |
+| `figma.stateDefault` | The label of that property's option for the resting state. |
+| `figma.stateLabels` | Your labels for the states, if they aren't the ones `labelCase` produces: `{ "active": "Pressed", "disabled": "Disable" }`. |
+| `figma.variables` | Which variable goes with which token, for variables whose code syntax in Figma doesn't name the token. An asterisk stands for the rest of the name: `{ "Spacing/*": "space-*", "Colors/Neutral/*": "gray-*" }`. |
+| `figma.fonts` | The font family Figma should use in place of one it doesn't have: `{ "-apple-system": "Inter" }`. |
+| `figma.collection` | The variable collection in which the tool creates new variables. If you leave it out, the tool creates no variables in your library. |
+| `code.styles` | The stylesheets that every component needs: tokens, a reset, a built CSS file. |
+| `code.ignore` | Patterns for files that match your components pattern but aren't components: stories, tests, index files. |
+| `code.wrapper` | The theme or provider that your components need around them: `"src/theme.tsx#Theme"`. |
+| `code.disabledProp` | The true/false prop that disables your components, if it isn't called `disabled`. |
+| `code.attributes` | Props that no set needs: HTML attributes, class names, props that pass a CSS property through. A prop listed here is left out of every contract. |
+| `code.props` | Props that a package declares and that the set should have. If a component uses a library's props type as it is, none of those props are read until you list them here: `["tone", "size"]`. The report lists the props it left out. |
+| `code.modes` | Your additional modes, such as dark: the name of each mode in Figma and how your code turns it on, as in `{ "Dark": ".dark" }`. Each token then has a separate value for each mode. |
+| `code.width` | The width to show a component at when it fills its container, such as `"320px"`. |
 
-Do not set `code.create` here. With it, sync wants to write a new component for every
-contract that names none.
+Don't set `code.create` here. If it is set, sync tries to write a new component for
+every contract that doesn't name one.
 
-A variable and a token meet in one of three ways: the variable's code syntax in Figma
-says `var(--space-2)`; or `figma.variables` names the token; or the variable's own name
-gives it, with `-` for each `/`. A value Figma holds as a variable that code has no
-token for is compared by what the variable is worth, and the report says so:
+The tool matches a variable to a token in one of three ways: by the variable's code
+syntax in Figma (`var(--space-2)`), by an entry in `figma.variables`, or by the
+variable's own name with each `/` and each space replaced by `-`. If a value in Figma
+is bound to a variable that code has no token for, the tool compares the value the
+variable resolves to, and the report has a line for it:
 
 ```
 Figma: 14 values that Figma holds as a variable code has no token for (…) are compared by what the variable is worth there
@@ -112,21 +127,22 @@ Figma: 14 values that Figma holds as a variable code has no token for (…) are 
 
 ## 3. Write a contract from code
 
-Start with one small component that has a set in your library: two or three props, none
-with more than ten options. A badge is a good first, unless it comes in twenty colors.
+Start with one small component that has a set in your library, with two or three props
+and no more than ten options on any of them. A badge is a good first choice, unless it
+comes in twenty colors.
 
 ```bash
 npx dsc generate src/components/Badge/Badge.tsx
 ```
 
-It writes `contracts/badge.contract.json` from the component: its props, its states,
-its parts and its look. The contract's name is the component's. To give it the name
-your set has, say so: `Badge.tsx#Badge=Tag`. A name is letters and digits, a letter
-first.
+This writes `contracts/badge.contract.json` from the component: its props, states, parts
+and look. The contract gets the component's name. To give it your set's name instead,
+add the export and that name after the file, as in `Badge.tsx#Badge=Tag` for a set
+named Tag. A name can contain only letters and digits, and has to start with a letter.
 
-Check the count of combinations before you go on. If the report says the component
-has too many, name props under `code.attributes`, delete the contract and its copy in
-`contracts/.base/`, and generate again.
+Check the number of combinations before you go on. If the report says the component has
+too many, list some of its props under `code.attributes`, delete the contract and its
+copy in `contracts/.base/`, and generate the contract again.
 
 ## 4. Pair it with its set
 
@@ -134,14 +150,14 @@ has too many, name props under `code.attributes`, delete the contract and its co
 npx dsc status Badge
 ```
 
-Where your library has a set with exactly the contract's name, the report says where it
-is and what to write:
+If your library has a set with exactly the contract's name, the report tells you where
+the set is and what to add to the contract:
 
 ```
 Figma already has a set named "Badge" (page "Components", node 12:34). To pair with it, add "nodeId": "12:34" under bindings.figma in contracts/badge.contract.json. Until then nothing is written to Figma for it.
 ```
 
-Do that. The top of the contract then reads:
+Add it as the message says. The top of the contract then looks like this:
 
 ```json
 "bindings": {
@@ -150,18 +166,18 @@ Do that. The top of the contract then reads:
 },
 ```
 
-Sync adds the file's key beside it at the first write.
+The first time sync writes, it adds the Figma file's key next to the node id.
 
-**A set with another name** (a space, a mark, another word) gets no such line. Its id
-comes from reading the library once, into a folder of its own, as
-[start from Figma](start-from-figma.md) does in its steps 1 to 3: `dsc generate --from
-figma` writes a contract for each set on a page, and each has the set's `nodeId`. That
-reading is worth having anyway. It shows, for every set, its properties with their
-labels and the names of its layers, which is what the next steps ask of you. Keep that
-folder apart from your project and write nothing from it.
+**A set with a different name** (one that differs by a space, a symbol or a word) gets
+no such line in the report. To find its id, read the library once into another folder,
+as in steps 1 to 3 of [start from Figma](start-from-figma.md): `dsc generate --from
+figma` writes a contract for each set on a page, and each has the set's `nodeId`. This
+is worth doing anyway, because those contracts show each set's properties with their
+labels and the names of its layers, which you need in the next steps. Keep that folder
+separate from your project, and don't let sync write anything from it.
 
-Leave out `nodeId`, and sync will draw a new set for the component on `figma.page`,
-beside your library's own.
+If you leave `nodeId` out for a set like this, sync draws a new set for the component on
+the page named in `figma.page`, in addition to the set your library already has.
 
 ## 5. Read the first report
 
@@ -169,15 +185,15 @@ beside your library's own.
 npx dsc status Badge
 ```
 
-Read it from the top. Nothing is written by `status`.
+Read it from the top. `status` doesn't write anything.
 
-1. **The first line.** `Figma: connected to "…"` names the file that answered. If it
-   says `Figma was not read: the plugin is open on another file`, every count below is
-   of the contract against code alone. Bring the right file's tab into view, run the
-   plugin there, and run the command again.
-2. **"Needs attention".** What stops this component: a conflict, a set that is gone, too
-   many combinations, a line `By hand`. A conflict of a first pairing starts with the
-   value each side has:
+1. **The first line.** `Figma: connected to "…"` shows which Figma file was read. If the
+   line says `Figma was not read: the plugin is open on another file`, every count below
+   it compares the contract with code only. Bring the right file's tab into view, run
+   the plugin there, and run the command again.
+2. **"Needs attention".** What is holding this component up: a conflict, a set that no
+   longer exists, too many combinations, a `By hand` line. On a first pairing, a
+   conflict starts with the value each side has:
 
    ```
    padding-right of root (size=2): the contract has "6px", Figma has "5.6px"
@@ -186,37 +202,40 @@ Read it from the top. Nothing is written by `status`.
    and ends with `say different things and have not agreed on it before. Nothing is
    written for it until they agree.`
 
-3. **"Facts".** One line a component: `Badge: 212 differ, 1480 match, 96 can't compare`
-   (numbers as an example). Count values from this line. A line under "Needs attention"
-   can stand for one combination or for thousands.
-4. **"Can't compare".** What a side could not say as one plain value, with the reason.
-5. **"Not carried".** What the tool saw on a side and a contract does not hold. A layer
-   of the set that no part stands for is here:
+3. **"Facts".** One line per component:
+   `Badge: 212 differ, 1480 match, 96 can't compare` (the numbers are an example). Use
+   this line to count values, because a single line under "Needs attention" can cover
+   one combination or thousands.
+4. **"Can't compare".** Values that the tool couldn't read from one side as a single
+   plain value, each with the reason.
+5. **"Not carried".** Things the tool saw on one side that the contract doesn't include.
+   A layer of the set that no part corresponds to is listed here:
 
    ```
    Figma: layer "checkbox-container" has no part in the contract
    ```
 
-The command ends with code 1 while anything differs.
+The command exits with code 1 as long as anything differs.
 
-Sort what differs into three heaps before you change anything:
+Before you change anything, sort the differences into three groups:
 
-- **Names.** The same thing under two names: a property, an option, a layer.
-- **One side only.** A prop, an option or a part that one side has and the other has
-  no use for.
-- **Real differences.** A padding, a color, a radius that the two sides do say
-  differently. These are the reason you are doing this.
+- **Names.** The same thing has a different name on each side: a property, an option, a
+  layer.
+- **One side only.** A prop, an option or a part that one side has and the other doesn't
+  need.
+- **Real differences.** A padding, a color or a radius that really is different on the
+  two sides. These are the reason you're doing this.
 
-Steps 6 and 7 clear the first two heaps by declaring them in the contract. Step 8
-settles the third.
+In steps 6 and 7 you clear the first two groups by declaring them in the contract. In
+step 8 you settle the third.
 
 ## 6. Declare the props
 
-Open the contract. Each change below is one you make by hand; the tool writes none of
-them by itself. Run `npx dsc status Badge` after each.
+Open the contract. The tool makes none of the changes below, so you write each of them
+by hand. Run `npx dsc status Badge` after each change.
 
-**The same prop under another label.** The contract expects the label that `labelCase`
-gives. Where your set says something else, write it:
+**The same prop under a different label.** The contract expects the label that
+`labelCase` produces. If your set uses a different label, write it in the contract:
 
 ```json
 { "name": "variant", "type": { "enum": ["solid", "soft", "outline"] }, "default": "soft",
@@ -226,55 +245,57 @@ gives. Where your set says something else, write it:
   } }
 ```
 
-`property` is the property's name in the set, with any mark or emoji it has. `values` gives a label to each option
-whose label in the set is not the one `labelCase` gives. Until you do this, the two are
-read as two props: one missing in Figma and one found only there.
+`property` is the property's name in the set, including any symbol or emoji in it.
+`values` lists the set's label for each option whose label isn't the one `labelCase`
+produces. Until you do this, the tool reads code's prop and the set's property as two
+props: one that is missing in Figma and one that exists only there.
 
-**The words of a text.** A contract made from code rests at words the tool made up
-(`"default": "children"`), and the set has words of its own. No `--prefer` settles
-that one. Write the set's words as the prop's `default`.
+**The default text of a text prop.** In a contract generated from code, the prop's
+default is sample text that the tool made up (`"default": "children"`), and your set has
+its own text. `--prefer` doesn't settle this difference, whichever side you name. Write
+the set's text as the prop's `default`.
 
-**A prop only code has.** Keep it in code:
+**A prop that only code has.** Keep it in code:
 
 ```json
 { "name": "asChild", "type": "boolean", "default": false, "only": "code",
   "bindings": { "code": { "prop": "asChild" } } }
 ```
 
-Figma is never given it, and no variant is made for it. If a prop is of no use to any
-set, name it under `code.attributes` in the setup file instead.
+The tool then never adds the prop to Figma and makes no variant for it. If no set has
+any use for a prop, list it under `code.attributes` in the setup file instead.
 
-**A property only the set has.** Add it to the contract and keep it in Figma:
+**A property that only the set has.** Add it to the contract and keep it in Figma:
 
 ```json
 { "name": "iconStart", "type": "boolean", "default": false, "only": "figma",
   "bindings": { "figma": { "kind": "BOOLEAN", "property": "iconStart" } } }
 ```
 
-The report then says, under "Not carried":
+The report then shows this line under "Not carried":
 
 ```
 iconStart: the contract keeps this prop in Figma alone, so code is not given it
 ```
 
-**Options only one side has.** Keep them there, by name:
+**Options that only one side has.** Keep them on that side by listing their names:
 
 ```json
 "only": { "code": ["purple", "cyan"], "figma": ["brand"] }
 ```
 
-The option the prop rests at has to be on both sides.
+The prop's default option has to exist on both sides.
 
-**A true/false prop your set draws as a variant.** Write `"kind": "VARIANT"` under its
-`bindings.figma`.
+**A true/false prop that is a variant property in your set.** Add `"kind": "VARIANT"`
+under the prop's `bindings.figma`.
 
 ## 7. Declare the parts
 
-The contract's parts came from the component's elements. Each is looked for in the set
-as a layer with the part's name, under its parent part's layer.
+The contract's parts came from the component's elements. For each part, the tool looks
+in the set for a layer with the part's name, under the layer of the part's parent.
 
-**A layer with another name, or deeper down.** Name it. With a `/` it is a path down
-from the parent part's layer:
+**A layer with a different name, or deeper in the tree.** Write the layer's name in the
+contract. A name with a `/` in it is a path down from the parent part's layer:
 
 ```json
 "label": {
@@ -283,25 +304,26 @@ from the parent part's layer:
 }
 ```
 
-A part that has no `bindings` in the contract gets them with the `figma` line alone.
+If a part has no `bindings` in the contract, add that key with only the `figma` line in
+it.
 
-**A part only code has** (a wrapper element, a focus ring drawn with `::after`). Keep
-it in code, with every part under it:
+**A part that only code has** (a wrapper element, a focus ring drawn with `::before`).
+Keep it in code. Every part under it stays in code too:
 
 ```json
 "before": { "only": "code", "styles": { … }, "bindings": { "code": { "selector": "::before" } } }
 ```
 
-The report says:
+The report then shows:
 
 ```
 Figma: before: the contract keeps this part in code alone, so Figma is not given it
 ```
 
-Without that line in the contract, sync makes a layer for the part in your set.
+If you don't keep the part in code, sync creates a layer for it in your set.
 
-**A layer only the set has** needs nothing. It stays in the set, and "Not carried"
-names it.
+**A layer that only the set has** needs no change. It stays in the set, and the report
+lists it under "Not carried".
 
 **Too many combinations.** If the report says
 
@@ -309,25 +331,26 @@ names it.
 it has 20736 combinations of options and states (in code …, in Figma …), and the limit is 6000
 ```
 
-keep more props on one side, or write a reach at the top of the contract, after
+keep more props on one side, or add a reach at the top of the contract, after
 `"name"`:
 
 ```json
 "reach": 2,
 ```
 
-The contract then holds the combinations with at most two props away from rest. The
-others are not compared and not written. Nothing is added to a set that has
-combinations beyond the reach.
+The contract then covers only the combinations in which at most two props are away from
+rest (set to something other than their default). The other combinations aren't
+compared or written. If your set already has combinations beyond the reach, the tool
+adds nothing to it.
 
 ## 8. Settle what is left, and sync
 
-What is left under "Needs attention" should now be real differences. For each, one
-side is right. Decide which, for the whole component:
+What is left under "Needs attention" should now be real differences. For each of them,
+one side is right. Decide which side that is, for the whole component:
 
-- **Code is right.** The set will be changed to what code says.
-- **Figma is right.** The contract takes the set's values. In code, each is a `By hand`
-  line, or a value the tool changes in the component's own files.
+- **Code is right.** Sync changes the set to match code.
+- **Figma is right.** Sync writes the set's values to the contract. In code, each one is
+  either a value the tool changes in the component's own files or a `By hand` line.
 
 Run without `--apply` first:
 
@@ -347,10 +370,10 @@ Would write
 Nothing was written. Run dsc sync --apply to write these changes.
 ```
 
-If a line adds a property, a variant or a layer you did not expect, or a prop to your
-component (`src/…: add prop …`), go back to steps 6 and 7: something is still
-undeclared. If a line says a family `is not a font this
-Figma file can use`, name it under `figma.fonts`.
+If a line adds a property, a variant or a layer that you didn't expect, or adds a prop
+to your component (`src/…: add prop …`), go back to steps 6 and 7, because something
+is still undeclared. If a line says that a font family `is not a font this
+Figma file can use`, add it to `figma.fonts` with a family Figma can draw in its place.
 
 Bring the Figma window to the front. Then:
 
@@ -358,49 +381,55 @@ Bring the Figma window to the front. Then:
 npx dsc sync Badge --apply --prefer code
 ```
 
-or `--prefer figma`. The report says `settled conflicts over N values for code
-(--prefer code)` and what it wrote. What the sides now agree on is recorded in
-`contracts/.base/badge.json`. Commit that file with the contract.
+Use `--prefer figma` instead if Figma is right. The report says `settled conflicts over
+N values for code (--prefer code)` and lists what it wrote. What the two sides now agree
+on is recorded in `contracts/.base/badge.json`. Commit that file with the contract.
 
-Where the two sides are each right in places, settle in two passes: change the values
-that should lose on their own side first (in the stylesheet, or in Figma), then run
-with `--prefer` for the rest.
+If each side is right about some of the values, settle them in two passes. First change
+the values that should lose, on the side that has them (in the stylesheet, or in Figma).
+Then run with `--prefer` for the rest.
 
 ```bash
 npx dsc status Badge
 ```
 
-`1 component: all in agreement` and code 0 say the two sides agree on everything the
-tool reads. From here on a change on either side is one sync away from the other, as in
-[start from code](start-from-code.md), steps 6 to 8.
+`1 component: all in agreement` and exit code 0 mean that the two sides agree on
+everything the tool reads. From now on, a change on either side reaches the other with
+one sync, as in steps 6 to 8 of [start from code](start-from-code.md).
 
-Then the next component. The setup file is done; steps 3 to 8 repeat.
+Then do the next component. The setup file is finished, so you repeat only steps 3 to 8.
 
 ## 9. Look at the set
 
-Open the set beside the component in a browser, on the same background, variant by
-variant. "0 differ" does not count what stands under "Not carried" and "Can't compare",
-and it does not look at anything a part kept on one side shows. The "Pictures" section
-does look: it compares a picture of each variant with the browser's, and names a set that
-looks different, also because of a part kept on one side.
+Put the set in Figma next to the component in a browser, on the same background, and
+compare them one variant at a time. "0 differ" doesn't count anything listed under
+"Not carried" or "Can't compare", and it doesn't look at anything shown by a part that
+is kept on one side. The picture check looks at those. Once the values agree, the tool
+compares a picture of each variant with the browser's picture of the component.
+"Pictures" counts the variants that look the same, and a set that looks different is
+listed under "Looks
+different (the facts agree, and the pictures do not)", even when the cause is a part
+kept on one side.
 
 ## When a set does not look like its component
 
 1. **Read the top of the report.** `Figma was not read` and `Figma could not read it:
-   Unable to establish connection to Figma after 10 seconds` both mean the counts are
-   not about Figma. Bring the file's tab, and the page the set is on, into view.
+   Unable to establish connection to Figma after 10 seconds` both mean that the counts
+   don't include Figma. Bring the file's tab, and the page the set is on, into view.
 2. **Read "Not carried" and "Can't compare" for the component.** A layer with no part,
-   an instance, an effect or a blend mode named there is outside the comparison. The
-   two sides can differ there with "0 differ".
-3. **Look for a part kept on one side.** What `"only": "code"` or `"only": "figma"`
-   keeps apart is not compared. That is what you asked for, and it is where the
-   difference is.
-4. **Check the reach.** A variant that is wrong only with several props away from rest
-   may be beyond what the contract holds.
-5. **Check the variables.** `the variable for {muted} is worth #6b7280 there and code's
-   token #f5f5f5` under "Not carried" says a variable and a token of one name have
-   drifted apart. The tool changes neither.
-6. **Check the setup.** A missing `code.wrapper` or `code.styles` makes code look bare,
-   and then code "wins" with the wrong look.
-7. If none of that explains it, it is a fault in the tool. Report it:
-   [CONTRIBUTING.md](../CONTRIBUTING.md) says what to send.
+   an instance, an effect or a blend mode listed there is left out of the comparison.
+   The two sides can differ in those places while the report shows "0 differ".
+3. **Look for a part kept on one side.** Anything that `"only": "code"` or
+   `"only": "figma"` keeps on one side isn't compared. That is what you asked for, and
+   it can be where the difference is.
+4. **Check the reach.** A variant that is wrong only when several props are away from
+   rest may be beyond the combinations the contract covers.
+5. **Check the variables.** `{muted}: code has #f5f5f5, Figma has #6b7280` under
+   "Tokens" means that a token and its variable have different values. If the two sides
+   have not agreed on it before, nothing is written for it until you settle it with
+   `--prefer code` or `--prefer figma`.
+6. **Check the setup.** If `code.wrapper` or `code.styles` is missing, the component
+   renders without its wrapper or without those stylesheets, and the look read from code
+   is wrong. If code wins, sync writes that wrong look to the set.
+7. If none of that explains it, it is a bug in the tool. Report it:
+   [CONTRIBUTING.md](../CONTRIBUTING.md) explains what to send.
