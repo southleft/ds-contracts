@@ -1288,7 +1288,7 @@ describe("the look loop, against a stand-in for Figma", () => {
       ["a basis along a column", down, [["div", "flex-basis: 40px; height: 10px;"]], [[0, "height", "40px"]]],
       ["a basis in percent", flex, [["div", "flex-basis: 40%; height: 10px;"]], [[0, "width", "can't: its flex-basis is 40%"]]],
       // Rule 6: a stated length reads as stated where the layout shows it after the element's own minimum and maximum.
-      ["a minimum above the length", flex, [["div", "width: 100px; min-width: 150px; height: 10px;"]], [[0, "width", "100px"], [0, "min-width", "150px"]]],
+      ["a minimum above the length", flex, [["div", "width: 100px; min-width: 150px; height: 10px;"]], [[0, "width", "150px"], [0, "min-width", "150px"]]],
       ["a maximum under the basis", flex, [["div", "flex: 0 0 100px; max-width: 80px; height: 10px;"]], [[0, "width", "100px"], [0, "max-width", "80px"]]],
       // Rule 7: where it does not, fill where the item fills alone, the rule of 0043 where several fill, else can't compare with the true reason.
       ["grows alone past its length", flex, [["div", "width: 50px; flex-grow: 1; height: 10px;"]], [[0, "width", "fill"]]],

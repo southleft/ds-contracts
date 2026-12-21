@@ -68,6 +68,11 @@ other work. The workflow is as it was, with its one retry.
 These limits are sized from runs in which the table ran twice and tests went on past their limits. The first run on GitHub with this
 change is their proof.
 
+It passed twice on 2026-12-21, in the private repository and then in the public one: 938 tests at their first try each time, in 29
+minutes. The table took 303 and 318 seconds, and the two tests of `look.test.ts` 119 and 132, and 101 and 70. All three were over
+their old limits in both runs, with no gutter in their way and no test still at work beside them: on three cores they are that slow
+by their own weight. No test passed half the limit it has now.
+
 ## Costs
 
 One line in `renderJob`, one in `read`, a row of the table, and a test that starts Chrome with scroll bars always shown (on a Mac;

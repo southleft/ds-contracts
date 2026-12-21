@@ -31,8 +31,11 @@ export interface Config {
     slots: Record<string, string>;
     /** Props to read though the component takes them from React's types or from a package (0113). */
     props: string[];
-    /** What an attribute is mounted with, by the prop's name (0092): a text, or the path of a picture file, given as the picture. Each is an attribute too. */
-    samples: Record<string, string>;
+    /** What an attribute is mounted with, by the prop's name (0092): a text, or the path of a picture file, given as the picture. Each is an attribute too.
+     * Also a number, true or false, or `file#export`: what a file of the project exports (0413). `file:prop` for one component's alone. */
+    samples: Record<string, string | number | boolean>;
+    /** What a component is mounted inside, by its file (0413): a tab in its tabs. Within the wrapper. */
+    parents: Record<string, { file: string; exportName: string }>;
     /** The attributes a script sets on an element in place of a state the browser knows (0144), by that state: hover, active, focus, focus-visible. */
     states: Record<string, string>;
     /** The start of an address a script asks for, to the folder of the project whose files the app serves there (0368). */
@@ -75,6 +78,12 @@ const CASES: LabelCase[] = ["sentence", "title", "same"];
 type Bag = Record<string, unknown>;
 const bag = (value: unknown): Bag => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Bag) : {});
 
+/** `file#export`: what a script of the project exports, given as a prop's value or as what goes around a component (0413). */
+export const exported = (value: unknown): { file: string; exportName: string } | undefined => {
+  const [, file, exportName] = /^([^#]+\.[cm]?[jt]sx?)#([A-Za-z_$][\w$]*)$/.exec(typeof value === "string" ? value : "") ?? [];
+  return file ? { file: file.replace(/\\/g, "/"), exportName: exportName! } : undefined;
+};
+
 export function loadConfig(root: string): Config {
   const file = path.join(root, CONFIG_FILE);
   if (!existsSync(file)) throw new Error(`no ${CONFIG_FILE} in ${root}. Run dsc from the folder that has one.`);
@@ -103,12 +112,12 @@ export function loadConfig(root: string): Config {
     for (const key of Object.keys(given)) if (!known.includes(key)) errors.push(`${under}${key}: not a key the setup file has ${under ? `under "${under.slice(0, -1)}"` : "at its top"}. The keys there are: ${known.join(", ")}`);
   };
   only(raw, ["config", "idPrefix", "contracts", "code", "figma"], "");
-  only(code, ["components", "ignore", "tsconfig", "disabledProp", "styles", "browser", "create", "width", "wrapper", "attributes", "slots", "props", "samples", "states", "serve", "modes", "define", "svg", "plugins", "classes", "sheet"], "code.");
+  only(code, ["components", "ignore", "tsconfig", "disabledProp", "styles", "browser", "create", "width", "wrapper", "parents", "attributes", "slots", "props", "samples", "states", "serve", "modes", "define", "svg", "plugins", "classes", "sheet"], "code.");
   const outside = (file: string) => path.isAbsolute(file) || path.relative(root, path.resolve(root, file)).startsWith("..") || !statSync(path.resolve(root, file), { throwIfNoEntry: false })?.isFile();
   if (code.plugins !== undefined && outside(text(code.plugins, "code.plugins"))) errors.push(`code.plugins: ${String(code.plugins)} is not a file in the setup file's folder. It is the script that exports your build's plugins`);
   const forms = code.classes === undefined ? [] : [code.classes].flat();
   if (forms.some((one) => !/^\S*\{(name|property)\}\S*\{value\}\S*$/.test(String(one))) || forms.length > 2) errors.push('code.classes: must hold {name} and {value}, such as "{name}-[{value}]", or be a list of that and a form with {property}, such as "[{property}:{value}]"');
-  const samples = bag(code.samples) as Record<string, string>;
+  const samples = bag(code.samples) as Record<string, string | number | boolean>;
   const slots = bag(code.slots) as Record<string, string>;
   if (Object.values(slots).some((value) => typeof value !== "string" || !value)) errors.push("code.slots: must be a table from a prop's name to the id of the contract it is shown with");
   const states = bag(code.states) as Record<string, string>;
@@ -120,7 +129,10 @@ export function loadConfig(root: string): Config {
     if (mode === FIRST_MODE) errors.push(`code.modes: "${FIRST_MODE}" is the name the last agreed values have for the first mode, the look at rest. Name the further modes only`);
     if (typeof how !== "string" || !/^(\.[\w-]+|\[[\w-]+(=(["']?)[\w-]+\3)?\]|\(prefers-color-scheme: *dark\))$/.test(how)) errors.push(`code.modes: "${mode}" must name a class (.dark), an attribute ([data-theme=dark]) or (prefers-color-scheme: dark)`);
   }
-  if (Object.values(samples).some((value) => typeof value !== "string")) errors.push("code.samples: must be a table from a prop's name to the text it is mounted with, or to the path of a picture");
+  if (Object.values(samples).some((value) => !["string", "number", "boolean"].includes(typeof value))) errors.push("code.samples: must be a table from a prop's name to the text it is mounted with, or to the path of a picture, a number, true or false. A list, an object or a function stands in a file of yours, named with what it exports, such as src/samples.tsx#columns");
+  for (const [name, value] of Object.entries(samples)) if (exported(value) && outside(exported(value)!.file)) errors.push(`code.samples: ${name}: ${exported(value)!.file} is not a file in the setup file's folder`);
+  const parents = bag(code.parents);
+  for (const [file, value] of Object.entries(parents)) if (outside(file) || !exported(value) || outside(exported(value)!.file)) errors.push(`code.parents: "${file}" must be a component's file, and its value a file and the name it exports the component under that goes around it, such as src/samples.tsx#InTabs`);
   // Text, and nothing made into text: a list with one width in it would read as that width.
   if (code.width !== undefined && !(typeof code.width === "string" && /^(\d+(\.\d+)?px|\{[\w-]+\})$/.test(code.width))) errors.push("code.width: must be pixels (such as 320px) or a token (such as {space-80})");
   // A component of the project, by its file and its name: what the system needs around every component (a theme, a provider).
@@ -201,6 +213,7 @@ export function loadConfig(root: string): Config {
       props: list(code.props, "code.props", false),
       slots,
       samples,
+      parents: Object.fromEntries(Object.entries(parents).map(([file, value]) => [file, exported(value)!])),
       states,
       serve,
       modes,

@@ -219,6 +219,8 @@ export function report(result: Result, mode: Mode): string[] {
   out.push(...[...new Set(result.items.flatMap((item) => item.lacks ?? []))].sort().map(said));
   // And files its scripts asked for as it ran (0367): the reader's page gives none.
   out.push(...result.items.flatMap((item) => (item.asked?.length ? [`${item.name}: its scripts asked for ${item.asked.length === 1 ? "a file" : `${item.asked.length} files`} as it ran (${item.asked[0]}${item.asked.length > 1 ? ", …" : ""}). The reader's page gives none, so what they bring is in neither its look nor its set.`] : [])));
+  // And what it draws elsewhere in the page beside what it shows in place (0412): a menu under its button.
+  out.push(...result.items.flatMap((item) => (item.beside ? [`${item.name}: it also shows something elsewhere in the page (a menu, a tooltip), and that is not read. Where that part is a component of its own, give it a contract, with what it stands inside named in code.parents.`] : [])));
   // And so is a component that is made of other elements with no words for a text that is none by default (0108): the set is not that look.
   out.push(...result.items.flatMap((item) => (item.mute ?? []).map((prop) => `${item.name}: with no words for ${prop}, its default in code, it renders other elements than with words. The set is its look with words.`)));
   // And a prop that, left out, looks like none of its options (0120): the contract has no word for that, and rests at one of them.

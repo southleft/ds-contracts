@@ -923,7 +923,8 @@ function sizedBy(node: RawNode, field: string, whole: boolean, up?: RawNode): Go
     const inner = s["box-sizing"] === "border-box" ? sides.reduce((sum, side) => sum + (pxOf(s[`padding-${side}`] ?? "") ?? 0) + (pxOf(s[`border-${side}-width`] ?? "") ?? 0), 0) : 0;
     const least = Math.max(inner, pxOf(s[`min-${field}`] ?? "") ?? 0);
     if (!item && typeof length === "number" && length < least) return got(px(least));
-    if (item?.laid === undefined || Math.abs(item.laid - item.held!) <= 0.5) return got(px(length));
+    // So is one along a flex box whose basis is less than its least size (0416): a layer in Figma stands at that size too.
+    if (item?.laid === undefined || Math.abs(item.laid - item.held!) <= 0.5) return got(px(typeof length === "number" ? Math.max(length, least) : length));
     if (!item.grows) return no(`it states ${px(length)} and is laid out at ${px(item.laid)}: ${item.laid < item.held! ? "it shrinks in its box, which a layer in Figma does not" : "what is in it keeps it larger than that"}`);
   } else if (text !== "auto" && !SNUG.test(text)) {
     // A part out of the layout fills in Figma only where it is held to both sides (0070). One that is all of its box and is not held so has

@@ -436,6 +436,86 @@ describe("dsc", () => {
     expect([second.code, existsSync(path.join(dir, "contracts/needy.contract.json"))]).toEqual([0, true]);
   });
 
+  it("says a component that shows nothing has no look, and never that all agree (0411)", async () => {
+    const shut = (shows: string) => `export function Shut({ tone = "calm", open }: { tone?: "calm" | "loud"; open?: string }) {\n  return ${shows} ? <p style={{ margin: 0, color: tone === "calm" ? "#111111" : "#ff0000" }}>one</p> : null;\n}\n`;
+    const dir = scratch({ "src/Shut/Shut.tsx": shut("open === 'yes'") });
+    const setup = JSON.parse(file(dir, "dsc.config.json"));
+    const told = (samples: unknown) => writeFileSync(path.join(dir, "dsc.config.json"), JSON.stringify({ ...setup, code: { ...setup.code, attributes: ["open"], samples } }));
+    told({});
+    const none = await run(dir, "generate src/Shut/Shut.tsx");
+    expect([none.code, existsSync(path.join(dir, "contracts/shut.contract.json"))]).toEqual([1, false]);
+    expect(none.text).toContain("Shut: no contract is written for it: it shows nothing the way it is mounted.");
+    told({ "src/Shut/Shut.tsx:open": "yes" });
+    expect((await run(dir, "generate src/Shut/Shut.tsx")).text).toContain("all in agreement");
+    // One that has a contract and shows nothing any more waits on a person.
+    writeFileSync(path.join(dir, "src/Shut/Shut.tsx"), shut("open === 'no'"));
+    const later = await run(dir, "status");
+    expect(later.code).toBe(1);
+    expect(later.text).toContain("How it looks in code was not read: it shows nothing the way it is mounted.");
+    expect(later.text).not.toContain("all in agreement");
+  });
+
+  it("reads what a component draws elsewhere in the page, also where an effect brings it (0412)", async () => {
+    const dir = scratch({ "src/Over/Over.tsx": `import { Fragment, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+export function Over({ tone = "calm" }: { tone?: "calm" | "loud" }) {
+  const [at, setAt] = useState<HTMLElement | null>(null);
+  useEffect(() => void setAt(document.body.appendChild(document.createElement("section"))), []);
+  return at && createPortal(<Fragment><span /><div style={{ padding: tone === "calm" ? 8 : 16, width: 200 }}>words</div></Fragment>, at);
+}
+` });
+    const made = await run(dir, "generate src/Over/Over.tsx");
+    expect(made.text).toContain("all in agreement");
+    const contract = JSON.parse(file(dir, "contracts/over.contract.json"));
+    expect(JSON.stringify(contract.anatomy)).toContain('"padding-top":"8px"');
+    expect(JSON.stringify(contract)).toContain('"padding-top":"16px"');
+    expect(made.text).not.toContain("elsewhere in the page");
+    // Beside something in place, what stands elsewhere is named and not read.
+    writeFileSync(path.join(dir, "src/Over/Over.tsx"), `import { createPortal } from "react-dom";
+export function Over({ tone = "calm" }: { tone?: "calm" | "loud" }) {
+  return <div style={{ padding: tone === "calm" ? 8 : 16, width: 200 }}>words{createPortal(<p>more</p>, document.body)}</div>;
+}
+`);
+    expect((await run(dir, "status")).text).toContain("Over: it also shows something elsewhere in the page (a menu, a tooltip), and that is not read.");
+  });
+
+  it("reads a popup its script put off the page, and with no ring from the focus it took (0415)", async () => {
+    const dir = scratch({ "src/Pop/Pop.tsx": `import { useEffect, useRef } from "react";
+export function Pop({ tone = "calm" }: { tone?: "calm" | "loud" }) {
+  const at = useRef<HTMLDivElement>(null);
+  useEffect(() => at.current?.focus(), []);
+  return <div ref={at} tabIndex={0} className="pop" style={{ position: "absolute", top: 0, left: 0, transform: "translate(0, -200vh)", padding: tone === "calm" ? 8 : 16 }}>words</div>;
+}
+`, "src/pop.css": ".pop:focus { background: rgb(255, 0, 0); }\n" });
+    const setup = JSON.parse(file(dir, "dsc.config.json"));
+    writeFileSync(path.join(dir, "dsc.config.json"), JSON.stringify({ ...setup, code: { ...setup.code, styles: [setup.code.styles, "src/pop.css"].flat() } }));
+    expect((await run(dir, "generate src/Pop/Pop.tsx")).text).toContain("all in agreement");
+    const contract = JSON.parse(file(dir, "contracts/pop.contract.json"));
+    expect(contract.anatomy.root.styles).not.toHaveProperty("display");
+    expect(contract.anatomy.root.styles).toMatchObject({ "padding-top": "8px" });
+    expect(contract.anatomy.root.styles).not.toHaveProperty("background-color");
+  });
+
+  it("gives a component data from a file of the project, and a part what it stands inside (0413)", async () => {
+    const dir = scratch({
+      "src/samples.tsx": `import type { ReactNode } from "react";\nimport { Room } from "./Part/room";\nexport const rows = [{ id: 1, name: "First" }];\nexport const inRoom = ({ children }: { children?: ReactNode }) => <Room.Provider value={{ pad: 12 }}>{children}</Room.Provider>;\nexport { inRoom as InRoom };\n`,
+      "src/List/List.tsx": `export function List({ rows, max }: { rows: { id: number; name: string }[]; max: () => void }) {\n  return <ul style={{ margin: 0, padding: rows.length * 4 }}>{rows.map((row) => <li key={row.id}>{row.name}</li>)}</ul>;\n}\n`,
+      "src/Part/room.ts": `import { createContext } from "react";\nexport const Room = createContext<{ pad: number } | undefined>(undefined);\n`,
+      "src/Part/Part.tsx": `import { useContext } from "react";\nimport { Room } from "./room";\nexport function Part({ tone = "calm" }: { tone?: "calm" | "loud" }) {\n  return <p data-tone={tone} style={{ margin: 0, padding: useContext(Room)!.pad }}>one</p>;\n}\n`,
+    });
+    const without = await run(dir, "generate src/List/List.tsx src/Part/Part.tsx");
+    expect(without.text).toMatch(/List: no contract is written for it: .*rows \(an object or mixed type\), max/);
+    const setup = JSON.parse(file(dir, "dsc.config.json"));
+    const told = (more: object) => writeFileSync(path.join(dir, "dsc.config.json"), JSON.stringify({ ...setup, code: { ...setup.code, ...more } }));
+    told({ samples: { rows: "src/samples.tsx#rows" }, parents: { "src/Part/Part.tsx": "src/samples.tsx#InRoom" } });
+    expect((await run(dir, "generate src/List/List.tsx src/Part/Part.tsx")).text).toContain("all in agreement");
+    expect(file(dir, "contracts/list.contract.json").replace(/\s/g, "")).toContain('"padding-top":"4px"');
+    expect(file(dir, "contracts/part.contract.json").replace(/\s/g, "")).toContain('"padding-top":"12px"');
+    told({ samples: { rows: "src/gone.tsx#rows" }, parents: { "src/Part/Part.tsx": "InRoom" } });
+    const wrong = await run(dir, "status");
+    expect([wrong.code, wrong.text]).toEqual([2, expect.stringMatching(/code\.samples: rows: src\/gone\.tsx is not a file[\s\S]*code\.parents: "src\/Part\/Part\.tsx" must be a component's file/)]);
+  });
+
   it("mounts a component with the value the setup file gives an attribute, a picture file as the picture itself, and gives it to no component that does not declare it (0092)", async () => {
     const part = (name: string, props: string, body: string) => ({ [`src/${name}/${name}.module.css`]: ".root { display: block; width: 40px; height: 40px; }\n", [`src/${name}/${name}.tsx`]: `import styles from "./${name}.module.css";\nexport function ${name}(${props}) {\n  return ${body};\n}\n` });
     const dir = scratch({
@@ -455,7 +535,7 @@ describe("dsc", () => {
     const lost = (name: string) => (made.text.slice(made.text.indexOf("Not carried")).split(`\n  ${name}\n`)[1] ?? "").split(/\n {2}(?! )/)[0]!;
     expect([made.code, contract(dir, "face").anatomy!.root.styles!["background-image"], lost("Face").includes(NONE), lost("Plain").includes(NONE)]).toEqual([0, `url(src/face.png#${hash}) cover`, false, true]);
     expect(lost("Face")).toContain("src: an attribute (code.attributes in the setup file), which only code can express");
-    withSamples({ src: 1 });
+    withSamples({ src: ["a"] });
     const stopped = await run(dir, "status");
     expect([stopped.code, stopped.text]).toEqual([2, expect.stringContaining("code.samples: must be a table from a prop's name to the text it is mounted with")]);
   });
@@ -522,7 +602,7 @@ describe("dsc", () => {
     const stopped = await run(dir, "status");
     expect(stopped.code).toBe(2);
     expect(stopped.text).toContain("naming: not a key the setup file has at its top. The keys there are: config, idPrefix, contracts, code, figma");
-    expect(stopped.text).toContain('code.style: not a key the setup file has under "code". The keys there are: components, ignore, tsconfig, disabledProp, styles, browser, create, width, wrapper, attributes');
+    expect(stopped.text).toContain('code.style: not a key the setup file has under "code". The keys there are: components, ignore, tsconfig, disabledProp, styles, browser, create, width, wrapper, parents, attributes');
     // The width a component that fills is first shown at is pixels or a token (0050).
     expect(stopped.text).toContain("code.width: must be pixels (such as 320px) or a token (such as {space-80})");
     expect(stopped.text).toContain('figma.stateLabel: not a key the setup file has under "figma". The keys there are: file, page, collection, variables, fonts, labelCase, stateProperty, stateDefault, stateLabels');

@@ -1366,6 +1366,13 @@ Run the CLI from a folder that has a `dsc.config.json`, for example
   then slow too (0410). On GitHub's three cores a heavy test was seen to take five times as long as alone on the maintainer's Mac. A test
   that names no limit has 120 seconds (`vitest.config.ts`). The heavy ones have their own (the last argument of `it`), with the numbers
   it comes from in a comment: size a new one from the times in a run's log on GitHub, not from a run here.
+- A component none of whose mounts has an element is unbuilt, as one that does not render (0411; `NOTHING` in `sync.ts`). What it draws in a
+  portal is put into its empty box by React's own tree (0412; `dscHome` in `MOUNT` in `render.ts`); beside something in place it is only
+  named (`beside`). `code.samples` takes `file#export`, and `code.parents` names what a part is mounted inside (0413; `exported` in `config.ts`).
+- A table, and a grid whose rows are `subgrid`, is told as a column of rows of cells before anything is measured, and kept only where nothing
+  moves (0414; `roleOf` in the page of `render.ts`). `rowspan` fits no row and stays can't compare.
+- An element out of the layout that stands wholly off the page is put back where it is the component's own or its parent's (0415), and the
+  focus a script took is taken off before a state is forced: it was in the last mount alone.
 - A drawing a stylesheet shows once, fitted (`contain`, `cover`) in the middle, is a `::picture` drawing as any other shown once
   (0332; one condition beside 0135's in `render.ts`): Figma takes no SVG as a fill. Any other picture fitted there stays a fill.
 - A value can stand in a plain stylesheet, a script or a utility class (0173;

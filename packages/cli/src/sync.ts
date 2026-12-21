@@ -68,6 +68,7 @@ export interface Item {
   lacks?: string[];
   asked?: string[];
   fetched?: string[];
+  beside?: boolean;
   /** The text props that are no words by default with which code renders other elements than with none (0108). */
   mute?: string[];
   /** How its variants look beside it, where the facts agree (0162): how many were held, and the combinations that look different. Or why none was. */
@@ -280,8 +281,10 @@ function jobOf(config: Config, work: Work, at = work.contract!): RenderJob {
   const contracts = othersOf(config, work).contracts;
   const slots = Object.fromEntries(work.code!.props.flatMap((prop) => ((other) => (other?.bindings.code ? [[prop.name, { id: other.id, props: Object.fromEntries(other.props.flatMap((one) => (typeof one.default === "string" && one.default !== "" && keptOn(one) !== "figma" ? [[one.bindings?.code?.prop ?? one.name, one.default]] : []))), ...(prop.bare ? { bare: true as const } : {}) }]] : []))(contracts.get(prop.slot ?? ""))));
   const others = named.length && (anew || Object.keys(slots).length || parts.some((one) => one.part.component !== undefined)) ? { others: named, ...(Object.keys(slots).length ? { slots } : {}) } : {};
-  const given = Object.entries(config.code.samples).filter(([name]) => work.code!.notCarried.some((prop) => prop.name === name));
-  return { key: work.contract!.id, file: work.contract!.bindings.code!.file, exportName: work.code!.exportName, cases: withWidths(planOf(config, work, at), at), ...(given.length ? { given: Object.fromEntries(given) } : {}), boxed: anew || parts.some((one) => /^(margin|areas)([:.]|$)/.test(stepOf(one.name) ?? "")), words, cuts: anew || parts.some((one) => one.part.svg?.includes(" data-cut=")), ...others };
+  const from = work.contract!.bindings.code!.file;
+  const given = work.code!.notCarried.flatMap(({ name }) => [`${from}:${name}`, name].filter((key) => key in config.code.samples).slice(0, 1).map((key) => [name, config.code.samples[key]!] as const));
+  const parent = config.code.parents[from];
+  return { key: work.contract!.id, file: work.contract!.bindings.code!.file, exportName: work.code!.exportName, cases: withWidths(planOf(config, work, at), at), ...(given.length ? { given: Object.fromEntries(given) } : {}), ...(parent ? { parent } : {}), boxed: anew || parts.some((one) => /^(margin|areas)([:.]|$)/.test(stepOf(one.name) ?? "")), words, cuts: anew || parts.some((one) => one.part.svg?.includes(" data-cut=")), ...others };
 }
 const renderOptions = ({ root, code }: Config) => ({ root, styles: code.styles, built: code.built, define: code.define, states: code.states, serve: code.serve, modes: code.modes, ...(code.svg ? { svg: code.svg } : {}), ...(code.browser === undefined ? {} : { browser: code.browser }), ...(code.wrapper ? { wrapper: code.wrapper } : {}), ...(code.plugins ? { plugins: code.plugins } : {}) });
 
@@ -303,6 +306,8 @@ async function holdSets(config: Config, link: FigmaLink, render: Render, works: 
   }
 }
 
+const NOTHING = "it shows nothing the way it is mounted. A component that is closed until something opens it needs what opens it (code.samples in the setup file), or the component it is a part of around it (code.parents)";
+
 /** Renders every component that was read, in one browser, and keeps what comes back for the look. `decided`: at the widths its last look leaves it with. */
 async function readLooks(config: Config, render: Render, works: Work[], decided = false): Promise<void> {
   const jobs: RenderJob[] = [];
@@ -321,8 +326,13 @@ async function readLooks(config: Config, render: Render, works: Work[], decided 
   const rendered = jobs.length ? await render(renderOptions(config), jobs) : new Map();
   for (const work of works) {
     const got = rendered.get(work.contract!.id);
-    if (got && "look" in got) [work.raw, work.sheets, work.scripts, work.lacks, work.mute, work.asked, work.fetched] = [got.look, got.sheets, got.scripts, got.look.missing, wordless(got.look), got.look.asked, got.look.fetched];
+    if (got && "look" in got) [work.raw, work.sheets, work.scripts, work.lacks, work.mute, work.asked, work.fetched, work.beside] = [got.look, got.sheets, got.scripts, got.look.missing, wordless(got.look), got.look.asked, got.look.fetched, got.look.beside];
     else if (got) [work.noLook, work.unbuilt] = [got.error, got.own === true];
+    // One that shows nothing in any mount has no look to agree on (0411): said like one that does not render, and no contract is made of it.
+    if (work.raw && !work.raw.mounts.some((mount) => mount.root)) {
+      const threw = work.raw.mounts.find((mount) => mount.error !== undefined)?.error;
+      [work.raw, work.noLook, work.unbuilt] = [null, threw === undefined ? NOTHING : `${work.code!.exportName} could not be rendered: ${plain(threw)}`, true];
+    }
   }
   // A new contract keeps the children React gives only where a render shows the text (0064). Where none does, it is rendered again without it.
   const mute = works.filter((work) => work.lent && !(work.raw && showsText(work.raw, CONTENT)));
@@ -832,7 +842,8 @@ async function pass(config: Config, options: Options, connect: Connect, reader: 
   // With the props that multiply its mounts, so that a person can pick the ones to cut (0110).
   const many = (work: Work) => (work.code?.props ?? []).flatMap((prop) => (prop.type === "enum" ? [`${prop.name} (${prop.options!.length})`] : prop.type === "boolean" ? [prop.name] : [])).join(", ");
   // The props code requires and the tool does not give, which can stop a render (0284).
-  const needed = (work: Work) => ((list) => (list.length ? ` Code requires props the tool does not give it: ${list.map((item) => `${item.name} (${item.reason})`).join(", ")}.` : ""))((work.code?.notCarried ?? []).filter((item) => item.required));
+  const sampled = (work: Work, name: string) => name in config.code.samples || `${work.contract!.bindings.code!.file}:${name}` in config.code.samples;
+  const needed = (work: Work) => ((list) => (list.length ? ` Code requires props the tool does not give it: ${list.map((item) => `${item.name} (${item.reason})`).join(", ")}.` : ""))((work.code?.notCarried ?? []).filter((item) => item.required && !sampled(work, item.name)));
   const unbuilt = (list: Work[]) => list.forEach((work) => work.fresh && work.unbuilt && !work.written && (work.blocked = `no contract is written for it: ${work.noLook}.${needed(work)} Put that right and run dsc generate again.${/mounts to read/.test(work.noLook ?? "") ? ` Its props with options, and its true/false props: ${many(work)}.` : ""}`));
   unbuilt(ready());
 

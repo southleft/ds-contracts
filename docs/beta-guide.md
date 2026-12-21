@@ -260,6 +260,29 @@ If the value is the path of a picture file in your project, the component is giv
 that picture. Any other value is passed as text. Every component that has the prop
 gets the value.
 
+**Give a component its data.** A table needs rows and a menu needs items. If `generate`
+says that a component could not be rendered, and names props that take a list, an object
+or a function, write a file that exports values for them and name each one:
+
+```json
+"samples": {
+  "columns": "src/samples.tsx#columns",
+  "src/Dialog/Dialog.tsx:open": true
+}
+```
+
+Put the component's file and a colon before the prop's name to give the value to that
+component only. A component that shows nothing until it's opened needs its open prop set
+this way.
+
+**Put a part inside its parent.** A menu item or a tab often works only inside the menu
+or the tabs. Write a small component that puts its `children` inside the parent, and
+name it for the part's file:
+
+```json
+"parents": { "src/Menu/MenuItem.tsx": "src/samples.tsx#InMenu" }
+```
+
 **A component that shows no content** (a separator, a spacer) can still get a
 `children` text property, because React lets any element take children. Delete that
 prop from the contract, along with the text part that shows it (a part is a named piece

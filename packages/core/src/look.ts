@@ -530,7 +530,9 @@ export interface RenderJob {
   exportName: string;
   cases: RenderCase[];
   /** What every mount is given besides its own props: the setup's values for the attributes the component declares (0092). */
-  given?: Record<string, string>;
+  given?: Record<string, string | number | boolean>;
+  /** The component every mount is put inside, within the setup's wrapper: what a part of a larger component needs around it (0413). */
+  parent?: { file: string; exportName: string };
   /** An item with a margin across its row is given as standing in a box of its own (0141): for a new contract, and for one that has a part for such a box. */
   boxed?: boolean;
   /** The words a field shows are given (0166): for a new contract, and for one that has a part for them. */
@@ -636,6 +638,8 @@ export interface RawLook {
   asked?: string[];
   /** Of `missing`, the families whose every @font-face takes them from the web (0374). */
   fetched?: string[];
+  /** It draws something elsewhere in the page beside what it shows in place (0412), which is not read. */
+  beside?: boolean;
   /** For a job with pictures: how many pixels of each mount are far from its picture. */
   far?: number[];
 }

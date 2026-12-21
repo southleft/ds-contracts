@@ -120,6 +120,15 @@ it("finds words that are missing, or dots in their place, where they are in anot
   expect("look" in got ? got.look.far!.map((count) => count > 20) : got.error).toEqual([false, true, true]);
 });
 
+it("finds words the browser's picture has no ink for and Figma's has (0415)", async () => {
+  const dir = flag();
+  mkdirSync(path.join(dir, "src/Blank"));
+  writeFileSync(path.join(dir, "src/Blank/Blank.tsx"), `export function Blank({ tone = "red" }: { tone?: "red" }) {\n  return <div data-tone={tone} style={{ width: 120, height: 24, background: "#f00", color: "#f00", font: "14px/24px Arial" }}>Label</div>;\n}\n`);
+  const pictures = [picture([[0, 0, 120, 24, RED], [3, 8, 30, 8, WHITE]], {}, 120, 24), picture([[0, 0, 120, 24, RED]], {}, 120, 24)];
+  const got = (await renderLooks({ root: dir, styles: [] }, [{ key: "blank", file: "src/Blank/Blank.tsx", exportName: "Blank", lettered: true, cases: pictures.map((): RenderCase => ({ values: { tone: "red" }, state: "default", props: { tone: "red" } })), pictures }])).get("blank")!;
+  expect("look" in got ? got.look.far!.map((count) => count > 20) : got.error).toEqual([true, false]);
+});
+
 it("holds an icon font's glyph as a picture, not as words in another font (0389)", async () => {
   const dir = flag();
   mkdirSync(path.join(dir, "src/Icon"));

@@ -45,8 +45,8 @@ const ALONE = `(wide, high, stood) => {
     for (let at = own; at && (at === own || typeof at.type !== "string"); at = at.return) if (at.key === key) return true;
   };
   hosts.forEach((host, index) => stood[index].forEach(([slot, side, size]) => [...host.querySelectorAll("*")].filter((el) => within(el, "dsc-slot-" + slot)).forEach((el) => (el.style.setProperty("box-sizing", "border-box", "important"), el.style.setProperty(side, size + "px", "important")))));
-  // What covers the window covers its host, which is as large as the set (0228).
-  hosts.forEach((host, index) => host.firstElementChild && getComputedStyle(host.firstElementChild).position === "fixed" && (host.style.cssText += ";transform:translate(0);width:" + wide[index] + "px;height:" + high[index] + "px"));
+  // What covers the window covers its host, which is as large as the set (0228). What a script places on the page stands in it too (0415).
+  hosts.forEach((host, index) => host.firstElementChild && ((s) => s.position === "fixed" || (s.position === "absolute" && [s.top, s.left].includes("0px")))(getComputedStyle(host.firstElementChild)) && (host.style.cssText += ";transform:translate(0);width:" + wide[index] + "px;height:" + high[index] + "px"));
   for (const el of document.querySelectorAll("[data-dsc] *")) if (getComputedStyle(el).outlineStyle === "auto") el.style.setProperty("outline", "none", "important");
   const blocks = [...document.querySelectorAll("[data-dsc-at]")], whole = blocks.map((el) => Math.ceil(el.getBoundingClientRect().height));
   blocks.forEach((el, index) => (el.style.height = whole[index] + "px"));
@@ -157,6 +157,8 @@ const HOLD = `async (web, figma, box, width, height, lettered) => {
   for (const word of lettered ? box?.words ?? [] : []) {
     const mine = inked(softs[0], word, 0, there);
     if (mine && inked(theirs, word, word[2] * ${WORDS} + 2, there / 2) * 2 < mine) count += word[2] * word[3];
+    // And one the browser's picture has no ink for, where Figma's has (0415): that picture is not of the component.
+    if (!mine && inked(theirs, word, 0, there)) count += word[2] * word[3];
   }
   // An icon font's glyph is another icon where some of its pixels are far apart, however small the mark (0391): a tick where code has a dash.
   const plain = box?.glyphs.length && soft(await draw(figma.png, ${ROOM} + Math.round(figma.x * wide), ${ROOM} + Math.round(figma.y * high), wide, high), 0);
@@ -184,6 +186,8 @@ export async function holdPictures(page: Page, evaluate: Evaluate, pictures: Fig
   const boxes = await evaluate<({ x: number; y: number; width: number; height: number } | null)[]>(`(${ALONE})(${JSON.stringify(pictures.map((one) => one.width))}, ${JSON.stringify(pictures.map((one) => one.height))}, ${JSON.stringify(pictures.map((one) => one.stood ?? []))})`);
   // On a Mac a browser thickens letters as it paints them, and Figma does not (0190).
   await evaluate(`void (document.head.appendChild(document.createElement("style")).textContent = "* { -webkit-font-smoothing: antialiased !important; }")`);
+  // What a script gave the focus as it opened (a menu, a dialog) is one mount's alone, and would show its ring there (0415).
+  await evaluate("void document.activeElement?.blur()");
   const far: number[] = [];
   for (const [index, figma] of pictures.entries()) {
     const box = boxes[index];

@@ -11,6 +11,7 @@ import { build } from "esbuild";
 import type { BuildFailure, Plugin } from "esbuild";
 import { BEYOND, CSS_PROPS, LINED, LINES, MARKER, OVER, PICTURE_LIMIT, PIECES, SPUN, STATED, textOf } from "@dsc/core";
 import type { RawLook, RawMount, RawNode, RenderCase, RenderJob } from "@dsc/core";
+import { exported } from "../config";
 import { holdPictures } from "./pictures";
 import { SHEET } from "./swap";
 
@@ -175,7 +176,7 @@ window.mount = (index, props) => {
   try {
     // A prop that takes a component (0168) is given one where it is on, under a key that says which prop it came through, and is left out where it is off.
     const fill = (name, [One, given, bare]) => ((made) => (bare ? made : made()))((more) => createElement(One, { ...given, ...more, key: "dsc-slot-" + name }));
-    const filled = Object.entries(props).flatMap(([name, value]) => (!window.dscSlots[name] ? [[name, value]] : value ? [[name, fill(name, window.dscSlots[name])]] : []));
+    const filled = Object.entries({ ...window.dscGiven, ...props }).flatMap(([name, value]) => (!window.dscSlots[name] ? [[name, value]] : value ? [[name, fill(name, window.dscSlots[name])]] : []));
     const [at, shown] = [document.querySelector('[data-dsc-at="' + index + '"]'), createElement(Component, Object.fromEntries(filled))];
     flushSync(() => createRoot(at, { onUncaughtError: caught }).render(Wrapper ? createElement(Wrapper, null, createElement("div", { "data-dsc": index }, shown)) : shown));
     // A wrapper may add the same global styles for every mount (0292): the last copy of a style element stays, so the page does not grow with
@@ -193,7 +194,35 @@ window.mount = (index, props) => {
   }
   return threw;
 };
-window.dscOwn = Component;`;
+window.dscOwn = Component;
+// What a component draws elsewhere in the page (a portal: a dialog on the page's body) is put into its own box (0412), where that box is empty.
+// It is told by React's own tree, and only what the component made counts. Of several elements the first that holds something is it.
+window.dscHome = () => {
+  let left = 0;
+  for (const at of document.querySelectorAll("[data-dsc-at]")) {
+    const box = at.hasAttribute("data-dsc") ? at : at.querySelector("[data-dsc]");
+    if (!box) continue;
+    const under = (fiber, own, inside, found) => {
+      for (let one = fiber; one; one = one.sibling) {
+        const mine = own || one.elementType === Component || one.type === Component;
+        // An element's own content is its own, but for a portal in it (React's tags: 5 is an element, 4 a portal).
+        if (mine && !inside && one.tag === 5) found.push(one.stateNode);
+        under(one.child, mine, one.tag === 5 || (inside && one.tag !== 4), found);
+      }
+      return found;
+    };
+    const made = under(at[Object.keys(at).find((key) => key.startsWith("__reactContainer$"))]?.stateNode.current.child, false, false, []);
+    // Beside what it shows in place, what stands elsewhere is not read, and the report says so. What is kept for a screen reader is nothing to see.
+    if (box.firstElementChild) {
+      if (made.some((el) => !box.contains(el) && el.offsetWidth > 1 && el.offsetHeight > 1)) window.dscBeside = true;
+      continue;
+    }
+    const one = made.find((el) => el.childNodes.length) ?? made[0];
+    if (one) box.appendChild(one);
+    else left++;
+  }
+  return left;
+};`;
 
 /** The tokens the page has now: every custom property that holds at a mount's box a color, a length, a number or a font family, with a marker of its kind. */
 const TOKENS = `() => {
@@ -694,7 +723,8 @@ const LOOK = `(() => {
     // A clip along the whole box, with its corners, is one (0217).
     if (styles["clip-path"] === "border-box") Object.assign(styles, { "clip-path": "none", overflow: "hidden" });
     // And what is moved out of the layout wholly off the page, to its left or above it (0381): kept for a screen reader.
-    if (!which && /^(absolute|fixed)$/.test(style.position) && ((box) => box.width * box.height > 0 && (box.right <= 0 || box.bottom <= 0))(el.getBoundingClientRect())) styles.display = "none";
+    // Not the component's own element: where a script puts a popup says nothing of its look.
+    if (!which && !el.parentElement.hasAttribute("data-dsc") && /^(absolute|fixed)$/.test(style.position) && ((box) => box.width * box.height > 0 && (box.right <= 0 || box.bottom <= 0))(el.getBoundingClientRect())) styles.display = "none";
     // And what lies wholly outside a box that clips it (0104): a fill moved out of its track.
     for (let up = el.parentElement, own = el.getBoundingClientRect(); !which && up && !up.hasAttribute("data-dsc") && own.width * own.height > 0; up = up.parentElement) {
       const [box, clips] = [up.getBoundingClientRect(), getComputedStyle(up)];
@@ -962,6 +992,48 @@ const LOOK = `(() => {
     el.style.cssText += ";display:" + (way === "inline-block" ? "inline-flex" : "flex") + "!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:" + along + "!important";
     for (const one of kids.filter((kid) => raised(kid))) one.style.cssText += ";top:auto!important;bottom:auto!important";
     if (![el, ...kids].every((one, i) => edges(one, i).every((at, k) => Math.abs(at - before[i][k]) <= 0.5))) [el, ...kids].forEach((one, i) => (was[i] === null ? one.removeAttribute("style") : one.setAttribute("style", was[i])));
+  }
+  // A table is a column of rows, each a row of cells as wide as they are laid out (0414), and so is a grid whose rows take its columns
+  // (subgrid): told so, and kept where nothing moves.
+  const roleOf = (el, s = getComputedStyle(el)) => ({ "table": "table", "inline-table": "table", "table-row": "row", "table-cell": "cell", "table-caption": "caption", "table-column": "none", "table-column-group": "none" })[s.display]
+    ?? (/^table-/.test(s.display) ? "rows" : s.display === "grid" && s.gridTemplateColumns.startsWith("subgrid") ? ([...el.children].filter(flows).some((one) => roleOf(one)) ? "rows" : "row") : undefined);
+  const tell = (el, told) => Object.entries(told).forEach(([name, value]) => el.style.setProperty(name, value, "important"));
+  for (const top of document.querySelectorAll("[data-dsc] *")) {
+    const s = getComputedStyle(top), kids = [...top.children].filter(flows), lined = s.display === "grid" && !roleOf(top) && kids.length > 0 && kids.every((one) => /^rows?$/.test(roleOf(one)));
+    if (!lined && (!roleOf(top) || /none|caption/.test(roleOf(top)) || s.display === "grid" || /table|row/.test(roleOf(top.parentElement)))) continue;
+    const found = [], collect = (el, role) => (found.push([el, role]), /table|row/.test(role) && [...el.children].filter(flows).forEach((one) => collect(one, role === "row" ? "cell" : (roleOf(one) ?? "other"))));
+    collect(top, lined ? "table" : roleOf(top));
+    if (found.some(([, role]) => role === "other")) continue;
+    const words = (el) => ((range) => [range.selectNodeContents(el), range.getBoundingClientRect()][1])(document.createRange()).top;
+    const edges = (el) => ((r) => [r.left, r.top, r.right, r.bottom])(el.getBoundingClientRect()), wide = (el, side) => parseFloat(getComputedStyle(el).getPropertyValue("border-" + side + "-width"));
+    const all = [top, ...top.querySelectorAll("*")].filter((el) => getComputedStyle(el).display !== "none" && !found.some(([one, role]) => role === "none" && one.contains(el)));
+    const [was, before, high] = [all.map((el) => el.getAttribute("style")), all.map(edges), new Map(found.map(([el]) => [el, words(el)]))];
+    const merged = !lined && s.borderCollapse === "collapse", [across, down] = merged ? ["0px", "0px"] : [s.borderSpacing.split(" ")[0], s.borderSpacing.split(" ").at(-1)];
+    const zero = (what) => Object.fromEntries(SIDES.map((side) => [what.replace("*", side), "0px"]));
+    // A table that holds its cells with no row between them is that row.
+    const inRow = (el, role) => role === "row" || (role === "table" && [...el.children].filter(flows).every((one) => roleOf(one) === "cell"));
+    const rows = found.filter(([el, role]) => inRow(el, role)).map(([el]) => [...el.children].filter(flows));
+    // Where borders collapse, one that two cells share is drawn once: by the cell above it and the one before it. One of a row's own gives way to its cells'.
+    const shared = !merged ? [] : [...rows.flatMap((row, i) => row.flatMap((el, j) => [...(i && rows[i - 1].some((up) => wide(up, "bottom"))  ? [[el, "top"]] : []), ...(j && wide(row[j - 1], "right") ? [[el, "left"]] : [])])),
+      ...found.filter(([, role]) => /table|row/.test(role)).flatMap(([el]) => SIDES.filter((side) => rows.flat().some((cell) => el.contains(cell) && wide(cell, side))).map((side) => [el, side]))];
+    const told = found.map(([el, role]) => {
+      const own = getComputedStyle(el), loose = el === top && !lined && String(el.computedStyleMap().get("width")) === "auto" ? { width: "fit-content" } : {};
+      if (role === "none") return [el, { display: "none" }];
+      if (role === "caption") return [el, { display: "block" }];
+      if (role === "cell") return [el, { ...(own.display === "table-cell" ? { display: "block", height: "auto", ...zero("margin-*") } : {}), ...(el === top ? loose : rows.some((row) => row.length === 1 && row[0] === el) ? { width: "auto", flex: "1 1 0" } : { width: el.getBoundingClientRect().width + "px", "box-sizing": "border-box", "max-width": "none", flex: "none" }) }];
+      const gap = lined ? {} : { "column-gap": across, "row-gap": down };
+      const bare = lined || role === "table" ? {} : { ...zero("margin-*"), ...zero("padding-*"), ...(merged ? {} : zero("border-*-width")), height: "auto", ...(el === top ? loose : { width: "auto" }) };
+      const room = lined || role !== "table" ? {} : { ...loose, ...Object.fromEntries(SIDES.map((side, k) => ["padding-" + side, (merged ? 0 : parseFloat(own.getPropertyValue("padding-" + side)) + parseFloat(k % 2 ? across : down)) + "px"])) };
+      return [el, { display: own.display === "inline-table" ? "inline-flex" : "flex", "flex-direction": inRow(el, role) ? "row" : "column", "flex-wrap": "nowrap", "align-items": "stretch", "justify-content": "normal", ...gap, ...bare, ...room }];
+    });
+    const heights = new Map(found.map(([el]) => [el, el.getBoundingClientRect().height]));
+    told.forEach(([el, how]) => tell(el, how));
+    shared.forEach(([el, side]) => tell(el, { ["border-" + side + "-width"]: "0px" }));
+    for (const [el, role] of found) if ((role === "row" || el === top) && role !== "none" && heights.get(el) - el.getBoundingClientRect().height > 0.5) tell(el, { height: heights.get(el) + "px", "box-sizing": "border-box" });
+    // What a cell places in its middle or at its foot is one thing there: a word or a box.
+    for (const [el, role] of found) if (role === "cell" && Math.abs(words(el) - high.get(el)) > 0.5 && [...el.childNodes].filter((one) => one.nodeType === 1 || one.data?.trim()).length === 1) tell(el, { display: "flex", "flex-direction": "column", "justify-content": getComputedStyle(el).verticalAlign === "bottom" ? "flex-end" : "center" });
+    if (!all.every((el, i) => edges(el).every((at, k) => Math.abs(at - before[i][k]) <= (merged ? 1 : 0.5)))) all.forEach((el, i) => (was[i] === null ? el.removeAttribute("style") : el.setAttribute("style", was[i])));
+    else for (const [el, role] of found) if (role === "none") el.remove();
   }
   // Before anything is measured: a grid placed by lines is told its areas (0321).
   for (const grid of document.querySelectorAll("[data-dsc] *")) lineAreas(grid);
@@ -1360,7 +1432,7 @@ const LOOK = `(() => {
   const faces = (rules) => [...rules].flatMap((rule) => (rule.cssRules ? faces(rule.cssRules) : rule instanceof CSSFontFaceRule ? [rule.style] : []));
   const declared = [...document.styleSheets].flatMap((sheet) => { try { return faces(sheet.cssRules); } catch { return []; } });
   const fetched = missing.filter((first) => ((all) => all.length && all.every((face) => ((urls) => urls.length && urls.every((one) => /^(https?:)?\\/\\//.test(one)))([...face.getPropertyValue("src").matchAll(/url\\(\\s*["']?([^"')]+)/g)].map((one) => one[1]))))(declared.filter((face) => face.getPropertyValue("font-family").replace(/["']/g, "").trim().toLowerCase() === first.replace(/["']/g, "").toLowerCase())));
-  return { tokens, roots, pictures, missing, fetched };
+  return { tokens, roots, pictures, missing, fetched, beside: !!window.dscBeside };
 })()`;
 
 /** Where Chrome, Chromium and Edge usually are, in the order they are tried. */
@@ -1458,7 +1530,7 @@ export const plain = (message: string): string => (message.includes("tag name pr
 /** When this run began. */
 const STARTED = Date.now();
 /** `paths`: the picture files of the bundle, by the hash of their bytes, each with its path from the project's folder. */
-type Built = { js: string; css: string; paths: Map<string, string>; sheets: string[]; scripts: string[]; wrapped: boolean; given: Record<string, string> };
+type Built = { js: string; css: string; paths: Map<string, string>; sheets: string[]; scripts: string[]; wrapped: boolean; given: Record<string, string | number | boolean> };
 const sha1 = (bytes: Uint8Array): string => createHash("sha1").update(bytes).digest("hex");
 
 /** Whether a case leaves out a text that a property shows (0236). */
@@ -1494,7 +1566,12 @@ const seeing = (step: Plugin, tried: (file: string) => string | undefined): Plug
 /** One script and one stylesheet for a component, made in memory. The script leaves `mount(index, props)` in the page. */
 async function bundle(options: RenderOptions, job: RenderJob, steps: Plugin[], inputs?: Set<string>): Promise<Built | { error: string; own?: true }> {
   const from = (file: string) => JSON.stringify(`./${file}`);
-  const around = options.wrapper ? `import { ${options.wrapper.exportName} as Wrapper } from ${from(options.wrapper.file)};` : "const Wrapper = null;";
+  // What goes around the component (0413) stands within what goes around every component.
+  const outer = [options.wrapper, job.parent].flatMap((one) => (one ? [one] : []));
+  const around = [...outer.map((one, n) => `import { ${one.exportName} as Around${n} } from ${from(one.file)};`),
+    `const Wrapper = ${outer.length ? `(props) => ${outer.reduceRight((within, _, n) => `createElement(Around${n}, null, ${within})`, "props.children")}` : "null"};`].join("\n");
+  // A value that is what a file of the project exports (0413) is given by the bundle, and is no script of the component's.
+  const samples = Object.entries(job.given ?? {}).flatMap(([name, value]) => ((one) => (one ? [{ name, ...one }] : []))(exported(value)));
   const entry = [...options.styles.map((file) => `import ${from(file)};`), `import { ${job.exportName} as Component } from ${from(job.file)};`, around, MOUNT].join("\n");
   const root = path.resolve(options.root);
   const slashed = (file: string) => file.split(path.sep).join("/");
@@ -1503,7 +1580,7 @@ async function bundle(options: RenderOptions, job: RenderJob, steps: Plugin[], i
   const fills = Object.entries(job.slots ?? {});
   const there = (job.others ?? []).filter((one) => inputs?.has(one.file) || fills.some(([, { id }]) => id === one.id));
   const nested = there.map((one, n) => `import { ${one.exportName} as Other${n} } from ${from(one.file)};`).join("\n");
-  const contents = [entry, nested, `window.dscOthers = [${there.map((one, n) => `[${JSON.stringify(one.id)}, Other${n}]`).join(", ")}];`,
+  const contents = [entry, nested, ...samples.map((one, n) => `import { ${one.exportName} as Sample${n} } from ${from(one.file)};`), `window.dscGiven = {${samples.map((one, n) => `${JSON.stringify(one.name)}: Sample${n}`).join(", ")}};`, `window.dscOthers = [${there.map((one, n) => `[${JSON.stringify(one.id)}, Other${n}]`).join(", ")}];`,
     `window.dscSlots = {${fills.map(([name, { id, props, bare }]) => `${JSON.stringify(name)}: [Other${there.findIndex((one) => one.id === id)}, ${JSON.stringify(props)}, ${!!bare}]`).join(", ")}};`].join("\n");
   const other = { ...options.texts, ...options.sheets?.[job.key] };
   try {
@@ -1558,14 +1635,15 @@ async function bundle(options: RenderOptions, job: RenderJob, steps: Plugin[], i
     const sheets = Object.keys(metafile.inputs).filter((file) => SHEET.test(file) && !options.styles.includes(slashed(file)) && !file.startsWith("..") && !file.includes("node_modules")).map(slashed);
     const paths = new Map(files.map((file) => [sha1(readFileSync(path.resolve(root, file))), slashed(file)]));
     // A value the setup gives an attribute (0092): the path of a picture file in the folder is the picture, in the page as its bytes like any other.
-    const given = Object.fromEntries(Object.entries(job.given ?? {}).map(([name, value]) => {
+    const given = Object.fromEntries(Object.entries(job.given ?? {}).filter(([, value]) => !exported(value)).map(([name, value]) => {
+      if (typeof value !== "string") return [name, value];
       const [kind, file] = [path.extname(value).slice(1).toLowerCase(), path.resolve(root, value)];
       if (!PICTURES.includes(`.${kind}`) || path.relative(root, file).startsWith("..") || !statSync(file, { throwIfNoEntry: false })?.isFile()) return [name, value];
       const bytes = readFileSync(file);
       paths.set(sha1(bytes), slashed(value));
       return [name, `data:image/${kind === "svg" ? "svg+xml" : kind === "jpg" ? "jpeg" : kind};base64,${bytes.toString("base64")}`];
     }));
-    return { js: text(".js"), css: text(".css"), paths, sheets, scripts: scripts.map(slashed), wrapped: !!options.wrapper, given };
+    return { js: text(".js"), css: text(".css"), paths, sheets, scripts: scripts.map(slashed).filter((file) => file === job.file || ![...samples, job.parent].some((one) => one?.file === file)), wrapped: outer.length > 0, given };
   } catch (error) {
     // The file the bundler stopped at is named with its line where it is another than the component's (0126).
     const { text = (error as Error).message, location: at } = (error as BuildFailure).errors?.[0] ?? {};
@@ -1639,6 +1717,15 @@ async function renderJob(chrome: Chrome, job: RenderJob, built: Built, marks: Re
     const asks = `window.dscAsked = new Set(); window.dscFiles = ${JSON.stringify(files)}; const dscGive = (one) => window.dscFiles[one] ?? (window.dscAsked.add(one), undefined); const dscFetch = window.fetch.bind(window); window.fetch = (what, ...rest) => dscFetch(dscGive(String(what?.url ?? what)) ?? what, ...rest); const dscOpen = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (method, url, ...rest) { return dscOpen.call(this, method, dscGive(String(url)) ?? url, ...rest); }; ${UNUSE}`;
     const threw = await evaluate<(string | null)[]>(`${soon}\n${asks}\n${built.js}\n;${JSON.stringify(job.cases.map((c) => ({ ...built.given, ...c.props })))}.map((props, index) => window.mount(index, props))`);
     if (threw.length && threw.every((message) => message !== null)) throw new PageError(threw[0]!);
+    // What was drawn elsewhere can come a few frames after the mount (0412). A popup a script places by its trigger, and that has none
+    // here, stands off the page: it is put back, and so is a parent (0413), or its part is in no picture (0415).
+    await evaluate("new Promise((done) => { let frames = 0; const step = () => (window.dscHome() && ++frames < 10 ? requestAnimationFrame(step) : done()); step(); })");
+    await evaluate(`for (const box of document.querySelectorAll("[data-dsc]")) for (let up = box.firstElementChild; up && !up.hasAttribute("data-dsc-at"); up = up.parentElement) {
+      if (!/^(absolute|fixed)$/.test(getComputedStyle(up).position) || !((at) => at.width * at.height > 0 && (at.right <= 0 || at.bottom <= 0))(up.getBoundingClientRect())) continue;
+      for (const [name, value] of [["transform", "none"], ["translate", "none"], ...(up.contains(box) ? [["position", "static"]] : [])]) up.style.setProperty(name, value, "important");
+    }`);
+    // The focus a script takes as it opens (a dialog, a menu) is in one mount alone: the state is forced where it is asked (0415).
+    await evaluate("void document.activeElement?.blur()");
     const forced = job.cases.flatMap((c, index) => (FORCED.has(c.state) && threw[index] === null ? [[index, FORCED.get(c.state)] as const] : []));
     if (forced.length) {
       await page("DOM.enable");
@@ -1715,7 +1802,7 @@ async function renderJob(chrome: Chrome, job: RenderJob, built: Built, marks: Re
       })()`);
       if (how.startsWith("(")) await screen("light");
     }
-    const { tokens, pictures: shown, missing, fetched, asked } = await evaluate<{ tokens: RawLook["tokens"]; pictures: string[]; missing: string[]; fetched: string[]; asked: string[] }>(`${fonts}.then(() => { window.dscBoxed = ${!!job.boxed}; window.dscFocus = ${JSON.stringify(job.cases.flatMap((one, index) => (one.state === "focus-visible" ? [String(index)] : [])))}; window.dscWords = ${!!job.words}; window.dscCuts = ${!!job.cuts}; window.dscBare = ${JSON.stringify(job.cases.flatMap((one, index) => (one.without === undefined && !lacks(one) ? [] : [String(index)])))}; window.dscLike = ${JSON.stringify(likes(job.cases))}; window.dscRest = ${JSON.stringify(rests(job.cases))}; window.dscGoes = ${JSON.stringify(job.cases.flatMap((one, index) => (lacks(one) ? [String(index)] : [])))}; const look = ${LOOK}; window.dscRoots = look.roots; return { ...look, roots: [], asked: [...window.dscAsked].filter((one) => !/^(data|blob):/.test(one)).sort() }; })`);
+    const { tokens, pictures: shown, missing, fetched, asked, beside } = await evaluate<{ tokens: RawLook["tokens"]; pictures: string[]; missing: string[]; fetched: string[]; asked: string[]; beside: boolean }>(`${fonts}.then(() => { window.dscBoxed = ${!!job.boxed}; window.dscFocus = ${JSON.stringify(job.cases.flatMap((one, index) => (one.state === "focus-visible" ? [String(index)] : [])))}; window.dscWords = ${!!job.words}; window.dscCuts = ${!!job.cuts}; window.dscBare = ${JSON.stringify(job.cases.flatMap((one, index) => (one.without === undefined && !lacks(one) ? [] : [String(index)])))}; window.dscLike = ${JSON.stringify(likes(job.cases))}; window.dscRest = ${JSON.stringify(rests(job.cases))}; window.dscGoes = ${JSON.stringify(job.cases.flatMap((one, index) => (lacks(one) ? [String(index)] : [])))}; const look = ${LOOK}; window.dscRoots = look.roots; return { ...look, roots: [], asked: [...window.dscAsked].filter((one) => !/^(data|blob):/.test(one)).sort() }; })`);
     // The mounts come back a part at a time. Chrome refuses an answer over a size ("Object is too large to be returned by value"), and some
     // thousand mounts of a component with many elements pass it.
     const roots: (RawNode | null)[] = [];
@@ -1746,7 +1833,7 @@ async function renderJob(chrome: Chrome, job: RenderJob, built: Built, marks: Re
     });
     // The mounts that leave a prop out (0055) are no combination: they are kept apart.
     const [mounts, bare] = [all.filter((mount) => mount.without === undefined), all.filter((mount) => mount.without !== undefined)];
-    return { tokens, ...(Object.keys(modes).length ? { modes } : {}), mounts, ...(bare.length ? { bare } : {}), ...(shown.length ? { pictures } : {}), ...(missing.length ? { missing } : {}), ...(fetched.length ? { fetched } : {}), ...(asked.length ? { asked } : {}) };
+    return { tokens, ...(Object.keys(modes).length ? { modes } : {}), mounts, ...(bare.length ? { bare } : {}), ...(shown.length ? { pictures } : {}), ...(missing.length ? { missing } : {}), ...(fetched.length ? { fetched } : {}), ...(asked.length ? { asked } : {}), ...(beside ? { beside } : {}) };
   } finally {
     await chrome.send("Target.closeTarget", { targetId }).catch(() => {});
   }

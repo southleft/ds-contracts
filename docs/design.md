@@ -497,6 +497,10 @@ particular design system or component.
   that component only ([0133](decisions/0133-an-attribute-named-for-one-component.md)).
   The key accepts any prop that only code can express, not just attributes. A prop that
   renders the component as its child element (`asChild`) belongs here too.
+- `code.parents`: what a component is mounted inside, by its file, for a part that only
+  works in a larger component ([0413](decisions/0413-data-and-parents.md)):
+  `"parents": { "src/Menu/MenuItem.tsx": "src/samples.tsx#InMenu" }`. It goes inside
+  `code.wrapper`, and only the component itself is read.
 - `code.slots`: the props that take a component (an icon, a footer), each with the id of
   the contract for the component the tool shows in it
   ([0168](decisions/0168-a-prop-that-takes-another-component.md)):
@@ -508,7 +512,11 @@ particular design system or component.
 - `code.samples`: the value to use for an attribute when a component is mounted, by the
   prop's name
   ([0092](decisions/0092-a-value-an-attribute-is-mounted-with.md)):
-  `"samples": { "src": "src/samples/face.png", "href": "#" }`. A prop listed here is
+  `"samples": { "src": "src/samples/face.png", "href": "#" }`. The value can also be a
+  number, `true` or `false`, or what a file of yours exports, for a prop that takes a list,
+  an object or a function: `"columns": "src/samples.tsx#columns"`
+  ([0413](decisions/0413-data-and-parents.md)). A key with a component's file and a colon
+  before the name applies to that component only. A prop listed here is
   treated as an attribute, like one under `code.attributes`, and every component that
   declares it is mounted with the value. If the value is the path of a picture file in
   the setup file's folder, the component gets the picture itself, so an `<img>` that
@@ -2059,9 +2067,10 @@ something that does not fit, so they are written here. None has code yet.
 | A drawing whose markup changed after it was drawn; a part's `svg` edited in the contract | Written to Figma only when the part is first drawn; not compared or written after that. Code that no longer has the contract's markup is named under `not carried`. A designer's change to the shapes is not seen. |
 | A drawing that takes shapes from elsewhere (`<use>` on a sprite outside the element), has a picture in it (`<image>`), or uses a font | The markup has only what is in the element. Figma's import leaves a picture out, and sets a `<text>` in a font of its own. A `use` on a symbol inside the drawing and a `text` keep their paint, and `preserveAspectRatio` is kept: Figma's import follows all three (tried 2026-12-07). |
 | A color in a drawing that is not the text color | A plain value inside the markup. A token that gives it is not named. The color `#010203` stands in for the text color while Figma imports the markup, so a shape that really has that color would take the text color. |
-| A component that renders a fragment, or nothing where it is mounted (a portal) | Only the first element is read. A component that renders nothing reads can't compare, without a line under `Needs attention`. |
+| A table with a cell that takes several rows; a cell's width when the table is resized in Figma | The first reads can't compare. A cell has the pixels it has at the table's declared width ([0414](decisions/0414-a-table-is-rows-of-cells.md)). |
+| A component that renders a fragment; a backdrop drawn beside its dialog | Only the first element is read, and for one drawn elsewhere in the page the first that holds something ([0412](decisions/0412-what-is-drawn-elsewhere.md)). |
 | Text written straight inside an element that also has child elements | Joined into one string; where it stands among the children is lost. |
-| A prop the reader does not carry that the component needs to render (a function, an object) | Never passed, so the component may throw or render less. |
+| A prop the reader does not carry that the component needs to render (a function, an object) | Not passed unless `code.samples` gives it a value, so the component may throw, which is reported, or render less, which is not. |
 | White space inside a part that is not displayed | Its room is not measured: a browser lays out no line there. In those combinations the part's gap reads without it, which can show as a difference between combinations for a part nobody sees. |
 | A part code renders only where a text prop is given (a toast's description, an alert's body) | The reader gives every text prop words, so the part is always read, and it is drawn in every variant with the property's words. A component with that text left out looks different in code (a toast with a title alone) and has no variant like it; a designer hides the layer by hand. Record [0052](decisions/0052-a-part-shown-where-its-text-is-given.md) says how it would be carried. It is not in the stack. |
 | How the two draw letters | Chrome draws the same font a little heavier than Figma at the same size and weight, most of all light letters on a dark fill. Seen by eye; nothing compares it. Still so with both sides drawing the same file (looked at again on 2026-12-07, with the font the fixtures ship): it is how each draws letters, not the font. |
@@ -2234,7 +2243,8 @@ something that does not fit, so they are written here. None has code yet.
   halfway through adding an option.
 - Whether a true/false or text property renamed in Figma's own panel keeps its id. One
   renamed by the tool does.
-- Any browser other than Chrome on macOS. Nothing ran on Linux, on Windows or in CI.
+- Any browser other than Chrome, and any system other than macOS and Linux. The tests run
+  on both in CI. Nothing ran on Windows.
 - Any styling method other than CSS Modules and Tailwind. The reader looks only at what
   the browser computed, so it should not matter. The same four components styled with
   Tailwind's utility classes give the same facts
