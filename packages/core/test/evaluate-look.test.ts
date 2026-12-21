@@ -1081,7 +1081,8 @@ describe("the width a root that fills is shown at (0050): two sides and a check,
       }
     }
     expect(failed).toEqual([]);
-  }, 60_000);
+    // 7 seconds alone on the machine it was written on, 15 to 35 on GitHub's three cores, and 87 here in a full run beside other work (0410).
+  }, 240_000);
   it("refuses a shown-width where it says nothing, by name: on a box that is not the component's own, and on a root that does not fill (9a-4, 10a-3)", () => {
     const w = declared();
     const next: Contract = JSON.parse(JSON.stringify(w.contract));

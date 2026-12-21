@@ -201,7 +201,8 @@ describe("the look loop, against a stand-in for Figma", () => {
       const second = await go("sync");
       expect([what, second.code, second.text.includes(narrow ? fault : "Nothing to write.")]).toEqual([what, narrow ? 1 : 0, true]);
     }
-  }, 120_000);
+    // 23 seconds in a full run on the machine it was written on, and 39 to 82 on GitHub's three cores (0410).
+  }, 240_000);
 
   it("gives the setup file's width only to a component core reads as filling, so generate leaves nothing for the next run to find changed (9b-1)", async () => {
     // As wide as its box, and not filling as core reads it: an inline block with a least width. Its paddings are a share of the width it stands in.
@@ -302,7 +303,8 @@ describe("the look loop, against a stand-in for Figma", () => {
     const before = files();
     const next = await run(dir, "sync --apply");
     expect([next.code, next.text.includes(unread), next.text.includes("Nothing to write."), files()]).toEqual([1, true, true, before]);
-  });
+    // 31 seconds alone on the machine it was written on, and more than 60 at every first try on GitHub's three cores (0410).
+  }, 300_000);
 
   it("carries a prop that takes one of its options or a table of them: each option is mounted, and the table is named as not carried (0060)", async () => {
     const tsx = 'import styles from "./Pill.module.css";\ntype Size = "1" | "2" | "3";\nexport function Pill({ size = "2" }: { size?: Size | { initial?: Size; md?: Size } }) {\n  const at = typeof size === "string" ? size : (size.initial ?? "2");\n  return <div className={`${styles.root} ${styles[`s${at}`]}`}>Hi</div>;\n}\n';
@@ -347,7 +349,8 @@ describe("the look loop, against a stand-in for Figma", () => {
     // The next run reads it as far as that, and everything it holds agrees.
     const next = await run(dir, "status");
     expect([next.code, /Mesh: 0 differ, \d+ match, 0 can't compare/.test(next.text), next.text.includes("mounts and the limit")]).toEqual([0, true, false]);
-  }, 120_000);
+    // 27 seconds alone on the machine it was written on; on GitHub's three cores its first try passed 120 seconds in two runs of four (0410).
+  }, 300_000);
 
   it("says a text prop whose text no combination shows, and carries no prop the setup file names as an attribute (0063)", async () => {
     // Given a text, the address makes the component another element. A sample text for it is in every mount.
@@ -884,7 +887,8 @@ describe("the look loop, against a stand-in for Figma", () => {
     const named = await many.go("sync");
     expect(named.text).toMatch(/src\/Button\/Button\.module\.css still uses --space-2 on lines 28(, \d+){9}: with 10 places to try, more than the 8 the tool tries for one component in one run, none was tried\./);
     expect([named.text.includes("in place of"), named.text.includes("By hand: src/Button/Button.tsx: change gap of root from {space-2} to {space-1}")]).toEqual([false, true]);
-  });
+    // 23 seconds alone on the machine it was written on, and 54 to more than 60 on GitHub's three cores (0410).
+  }, 300_000);
 
   it("leaves a token change to a person where no single place gives exactly what was asked, or the stylesheet is not the component's alone", async () => {
     // One corner of four: the one declaration that uses the token gives all four, so its trial moves three values nobody asked for. The corner gets a line of its own (0241).

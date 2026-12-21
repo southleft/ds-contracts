@@ -583,7 +583,8 @@ describe("a new component from a template, against a stand-in for Figma", () => 
     expect(button).toContain("  background-image: linear-gradient(160deg, rgb(255 255 255 / 16%) 0%, transparent 100%);\n");
     expect(button).toContain('\n.root:where([data-full-width="true"]) {\n  width: auto;\n  display: flex;\n}\n');
     expect(file(dir, "src/Toast/Toast.module.css")).not.toContain("z-index");
-  });
+    // 18 seconds alone on the machine it was written on; 38 and 56 on GitHub's three cores, and more than 60 in two runs of four (0410).
+  }, 240_000);
 
   it("writes a z-index only where the order of layers is not the contract's without it", async () => {
     // The Toast's line under its edge is out of the flow and comes first among its parts. Left alone it lies over the parts in the flow,

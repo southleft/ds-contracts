@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
 import type { Part } from "@dsc/core";
@@ -96,6 +96,8 @@ const ROWS: Row[] = [
   ["B10", ".root { width: 80px; height: 40px; isolation: isolate; }", "<span className={styles.x}>A</span>", [], ["root: isolation is not carried (isolate)"]],
   ["B11", ".root { overflow: auto; scrollbar-width: none; height: 40px; }", "words", [], ["root: scrollbar-width is not carried (none)"]],
   ["B12", ".root { scrollbar-gutter: stable; overflow: auto; height: 40px; }", "words", [], ["root: scrollbar-gutter is not carried (stable)"]],
+  // A gutter takes no room (0410), also one kept for a scroll bar of the page's own: with it the root read "312px wide in a box that wide" on every machine.
+  ["B12b", ".root { scrollbar-gutter: stable; overflow: auto; height: 40px; }\n.root::-webkit-scrollbar { width: 8px; }", "words", ["root.shown-width: 320px"], ["root: scrollbar-gutter is not carried (stable)"]],
   ["B13", ".root { width: 80px; height: 40px; image-rendering: pixelated; background-image: url(../Alert/pattern.png); background-size: cover; background-position: 50% 50%; }", "", [], ["root: image-rendering is not carried (pixelated)"]],
   ["B14", ".root { width: 80px; height: 40px; background-image: url(../Alert/pattern.png); background-size: cover; background-position: 50% 50%; background-clip: padding-box; border: 10px solid rgba(0,0,0,0.2); }", "", ["root.border-color: #000000/20%"], ["root: background-clip is not carried (padding-box)"]],
   ["B15", ".root { width: 80px; height: 40px; border: 2px solid rgb(0,0,0); border-image-source: linear-gradient(rgb(37,99,235), rgb(147,51,234)); border-image-slice: 1; }", "", ["root.border-color: #000000"], ["root: border-image-source is not carried (linear-gradient(rgb(37, 99, 235), rgb(147, 51, 234)))"]],
@@ -674,7 +676,27 @@ it("reads ordinary CSS in a real browser as the table says: what shows, or a lin
     return [name, has.filter((one) => (one.startsWith("!") ? values.some((value) => value.startsWith(`${one.slice(1)}: `)) : !values.includes(one))), said.filter((line) => !/^(wrote|recorded) /.test(line))];
   });
   expect(seen).toEqual(ROWS.map(([name, , , , says]) => [name, [], says]));
-}, 300_000);
+  // 99 seconds alone on the machine it was written on, and 135 to more than 300 a try on GitHub's three cores (0410).
+}, 900_000);
+
+// B12 as GitHub's Mac read it (0410): a Mac with no trackpad always shows scroll bars, each in a strip of its own, and Chrome kept that strip's
+// 15px for a gutter though the reader has it draw no scroll bar. The setting is given to this one browser alone, on its command line, where
+// Chrome takes the word after it for a page to open: the empty file of that name beside the script. Nothing of the machine is changed.
+it.skipIf(process.platform !== "darwin")("gives a gutter kept for a scroll bar no room on a machine that always shows scroll bars, and still names it (0410)", async () => {
+  const chrome = `#!/bin/bash\ncd "$(dirname "$0")"\nfor name in "Google Chrome" Chromium "Microsoft Edge"; do\n  [ -x "/Applications/$name.app/Contents/MacOS/$name" ] && exec "/Applications/$name.app/Contents/MacOS/$name" "\${@:1:$#-1}" -AppleShowScrollBars Always\ndone\n`;
+  const dir = scratch({
+    "src/Gutter/Gutter.module.css": ".root { scrollbar-gutter: stable; overflow: auto; height: 40px; }\n.x { scrollbar-gutter: stable both-edges; overflow: hidden; }\n",
+    "src/Gutter/Gutter.tsx": 'import styles from "./Gutter.module.css";\nexport function Gutter() {\n  return (\n    <div className={styles.root}>\n      <div className={styles.x}>words</div>\n    </div>\n  );\n}\n',
+    "always/chrome": chrome,
+    "always/Always": "",
+  });
+  chmodSync(path.join(dir, "always/chrome"), 0o755);
+  const setup = JSON.parse(readFileSync(path.join(dir, "dsc.config.json"), "utf8"));
+  writeFileSync(path.join(dir, "dsc.config.json"), JSON.stringify({ ...setup, code: { ...setup.code, browser: path.join(dir, "always/chrome") } }));
+  const said = (await run(dir, "generate src/Gutter/Gutter.tsx", simFigma().link)).text.split("\n").map((line) => line.trim());
+  const root = contract(dir, "gutter").anatomy!.root;
+  expect([said.filter((line) => /^(root|div): /.test(line)), root.styles!["shown-width"], root.parts!.div!.styles!.width]).toEqual([["root: scrollbar-gutter is not carried (stable)", "div: scrollbar-gutter is not carried (stable both-edges)"], "320px", "fill"]);
+}, 120_000);
 
 it("asks the focus state of the first field in a component, an input's own in a label, and of the component's own element where it has none (0128)", async () => {
   const all = ":focus-visible { outline: 2px solid rgb(0, 0, 255); }\n";

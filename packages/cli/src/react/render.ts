@@ -607,6 +607,8 @@ const LOOK = `(() => {
   const read = (el, which) => {
     const style = getComputedStyle(el, which);
     const styles = Object.fromEntries(${JSON.stringify(CSS_PROPS)}.map((prop) => [prop, style.getPropertyValue(prop)]));
+    // A gutter is told as the styles say it, though the page gives it no room (0410).
+    if (!which && window.dscGutters?.has(el)) styles["scrollbar-gutter"] = window.dscGutters.get(el);
     // A picture is in the page as its bytes. It is handed back once, and named by a short key where it is shown.
     // A data URL may have a quote in it, which the browser writes with a backslash before it: an SVG's text, which the bundler does not put in base64.
     styles["background-image"] = styles["background-image"].replace(/url\\("(data:(?:[^"\\\\]|\\\\.)*)"\\)/g, (_, data) => "url(" + keyOf(data.replace(/\\\\(.)/g, "$1")) + ")");
@@ -1668,6 +1670,9 @@ async function renderJob(chrome: Chrome, job: RenderJob, built: Built, marks: Re
     // box as wide as the page. Nothing is asked of the component here: core holds its laid-out width against the width its box was told.
     const widths = job.cases.map((c) => c.width?.replace(/^\{(.+)\}$/, "var(--$1)") ?? "");
     await evaluate(`${JSON.stringify(widths)}.forEach((width, index) => void document.querySelector('[data-dsc="' + index + '"]')?.style.setProperty("width", width))`);
+    // A gutter kept for a scroll bar takes no room (0410): no scroll bar is drawn here, and a machine that always shows scroll bars kept their
+    // strip for a gutter all the same, so one component read two ways. What the styles say is kept for the line that names it.
+    await evaluate(`void (window.dscGutters = new Map([...document.querySelectorAll("*")].flatMap((el) => ((said) => (said === "auto" ? [] : [[el, (el.style?.setProperty("scrollbar-gutter", "auto", "important"), said)]]))(getComputedStyle(el).scrollbarGutter))))`);
     // The fonts the words are laid out in are there before anything is measured. None other is waited for, and none stops the reading: one that
     // has not come in time is left to the font behind it, and its family is named as one the machine lacks.
     // Then the page settles (0293): what a script changes once it sees its size (a ResizeObserver) comes at the next frame. A frame with nothing

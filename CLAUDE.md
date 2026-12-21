@@ -1356,6 +1356,16 @@ Run the CLI from a folder that has a `dsc.config.json`, for example
 - In areas of one row, a line that names an area is that area's column (0408; `areaOf` in `placing`). Gradients each drawn once at a
   size and a place of their own are boxes `::picture` of their own (0409; after the picture branch in `walk`): `::picture.dsc-layer-n`
   where there are several, a radial gradient to the closest side said as a plain one, a stop at `calc(p% - x)` as the percent it comes to.
+- A gutter kept for a scroll bar takes no room (0410): before anything is measured the page tells every element that says one
+  `scrollbar-gutter: auto` (after the widths in `renderJob` in `render.ts`), and `read` hands back what the styles said. A Mac that always
+  shows scroll bars, as one with no trackpad does, kept 15px for it though the reader draws no scroll bar, and GitHub's runner read as one:
+  row B12 of the case table failed there in every run. A test starts Chrome with that setting for the one process
+  (`-AppleShowScrollBars Always`).
+  The browser's own `select` and text area are still sized by the machine's scroll bars (in the known limits).
+- A test that passes its time limit is not stopped: it goes on in its process, beside its second try and the tests after it, which are
+  then slow too (0410). On GitHub's three cores a heavy test was seen to take five times as long as alone on the maintainer's Mac. A test
+  that names no limit has 120 seconds (`vitest.config.ts`). The heavy ones have their own (the last argument of `it`), with the numbers
+  it comes from in a comment: size a new one from the times in a run's log on GitHub, not from a run here.
 - A drawing a stylesheet shows once, fitted (`contain`, `cover`) in the middle, is a `::picture` drawing as any other shown once
   (0332; one condition beside 0135's in `render.ts`): Figma takes no SVG as a fill. Any other picture fitted there stays a fill.
 - A value can stand in a plain stylesheet, a script or a utility class (0173;
