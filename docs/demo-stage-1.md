@@ -210,6 +210,8 @@ Nothing differs. `onHover` appears under "Not carried", and the contract is unto
   alone would not compile. The contract takes `lg`; the tool leaves `Badge.tsx` as it was
   and names both lines. Now delete the "Lg" variant in Figma again and sync: the contract
   gives `lg` up too, without `--allow-delete`, because it only had it from Figma.
+  (That was so at the time of the demo. Since [0543](decisions/0543-an-edit-of-the-props-goes-where-they-are-declared.md)
+  the table gets a line for `lg` in the same edit, and nothing is refused.)
 - **The default variant in another state.** In the Button contract, change `"states": []`
   to `"states": ["hover"]` and sync: Figma gains a Hover copy of every variant. Now swap
   the places of the top-left variant and its Hover copy. `dsc status` still ends in

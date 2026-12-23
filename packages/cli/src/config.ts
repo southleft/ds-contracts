@@ -1,6 +1,6 @@
 // dsc.config.json: what a design system declares about itself. Nothing here is guessed.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { FIRST_MODE, STATES, canon } from "@dsc/core";
 import type { LabelCase, Naming, State } from "@dsc/core";
@@ -74,6 +74,23 @@ export function inside(root: string, file: string): boolean {
   const way = path.relative(root, path.resolve(root, file));
   return way !== "" && way.split(path.sep)[0] !== ".." && !path.isAbsolute(way);
 }
+/** What puts code into a mode, as code.modes says it. */
+export const SWITCH = /^(\.[\w-]+|\[[\w-]+(=(["']?)[\w-]+\3)?\]|\(prefers-color-scheme: *dark\))$/;
+// What the comments before a stylesheet's first rule say where a build writes the file, or where nobody is to. An order not to change, ids that are generated, or what is generated from this file are neither.
+const [AUTO, FILE, ALL] = ["(auto(matically)?[- ]?)?generated(?![^.!*\\n]* from (here|it|them|this (file|(style)?sheet)|these (tokens|variables|values))\\b)", "(file|(style)?sheet|css|code)", "(file|(style)?sheet|css|code|styles|tokens|theme|variables)"];
+const MADE = new RegExp(`@${AUTO}\\b|(^[\\s/*#=!-]*((design|css|theme) )?(${ALL} )?|[.!;]\\s+|\\bthis is (an? )?)${AUTO}( (${FILE}|by|on|from|with|at|using|via)\\b|\\s*([^\\w\\s]|$))|\\b${ALL} (is|are|was|were|has been|have been) (an? )?${AUTO}\\b`, "im");
+const KEPT = new RegExp(`\\b(do not|don['’]?t|never) ((edit|modify|touch|change) (it|directly|manually|by hand|here|(this|the) (generated )?${FILE})\\b|(edit|modify|touch)(?=\\s*([.,;!)]|\\*/|$|[:(–—-]*\\s*${AUTO})))`
+  + `|\\b${FILE}\\b[^.\\n]* (not|never) (to )?be (edited|modified|changed|touched)\\b|\\bchanges\\b[^.\\n]* will be (overwritten|lost)\\b`, "im");
+/** Why nothing is written into a stylesheet of the page, where its source is elsewhere: the next install or build would undo it (0481). */
+export function shut(config: Config, file: string, text: string): string | undefined {
+  const [root, full] = [realpathSync(config.root), realpathSync(path.join(config.root, file))];
+  if (path.relative(root, full).split(path.sep).includes("node_modules")) return "is a package's file";
+  // git has no answer for what lies behind a link, so it is asked in the folder the file is in.
+  const linked = full !== path.join(root, file) && spawnSync("git", ["-C", path.dirname(full), "check-ignore", "-q", full]).status === 0;
+  if (linked || config.code.built.includes(file)) return "is made by a build";
+  const top = [...text.matchAll(/(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|\s+|@[\w-]+("[^"]*"|'[^']*'|[^;{}"'])*;|@font-face\s*\{[^}]*\}/gy)].map((one) => one[1] ?? "").join("\n").replace(/\s*\n[\s*/]*(?=[a-z])/g, " ");
+  return MADE.test(top) ? "says it is generated" : KEPT.test(top) ? "says it is not to be edited" : undefined;
+}
 const CASES: LabelCase[] = ["sentence", "title", "same"];
 type Bag = Record<string, unknown>;
 const bag = (value: unknown): Bag => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Bag) : {});
@@ -127,7 +144,7 @@ export function loadConfig(root: string): Config {
   const modes = bag(code.modes) as Record<string, string>;
   for (const [mode, how] of Object.entries(modes)) {
     if (mode === FIRST_MODE) errors.push(`code.modes: "${FIRST_MODE}" is the name the last agreed values have for the first mode, the look at rest. Name the further modes only`);
-    if (typeof how !== "string" || !/^(\.[\w-]+|\[[\w-]+(=(["']?)[\w-]+\3)?\]|\(prefers-color-scheme: *dark\))$/.test(how)) errors.push(`code.modes: "${mode}" must name a class (.dark), an attribute ([data-theme=dark]) or (prefers-color-scheme: dark)`);
+    if (typeof how !== "string" || !SWITCH.test(how)) errors.push(`code.modes: "${mode}" must name a class (.dark), an attribute ([data-theme=dark]) or (prefers-color-scheme: dark)`);
   }
   if (Object.values(samples).some((value) => !["string", "number", "boolean"].includes(typeof value))) errors.push("code.samples: must be a table from a prop's name to the text it is mounted with, or to the path of a picture, a number, true or false. A list, an object or a function stands in a file of yours, named with what it exports, such as src/samples.tsx#columns");
   for (const [name, value] of Object.entries(samples)) if (exported(value) && outside(exported(value)!.file)) errors.push(`code.samples: ${name}: ${exported(value)!.file} is not a file in the setup file's folder`);
@@ -179,7 +196,7 @@ export function loadConfig(root: string): Config {
   for (const [from, to] of Object.entries(bag(figma.fonts))) if (typeof to !== "string" || !to.trim()) errors.push(`figma.fonts: "${from}" must name the family Figma draws in its place`);
   const stars = (name: unknown) => (typeof name === "string" && name.trim() && name.split("*").length < 3 ? name.split("*").length : 0);
   for (const [from, to] of Object.entries(bag(figma.variables))) {
-    if (!stars(from) || stars(from) !== stars(to) || !/^[\w*-]+$/.test(to as string)) errors.push(`figma.variables: "${from}" must name a variable and its token ("Spacing/2": "space-2"), with one * in both or in neither ("Spacing/*": "space-*")`);
+    if (!stars(from) || stars(from) !== stars(to) || !/^[^\s,(){};"'\\]+$/.test(to as string)) errors.push(`figma.variables: "${from}" must name a variable and its token ("Spacing/2": "space-2"), with one * in both or in neither ("Spacing/*": "space-*")`);
   }
   const link = typeof figma.file === "string" ? figma.file : "";
   const fileKey = /figma\.com\/(?:design|file)\/([A-Za-z0-9]+)/.exec(link)?.[1] ?? (/^[A-Za-z0-9]*$/.test(link) ? link : "");
@@ -194,7 +211,9 @@ export function loadConfig(root: string): Config {
   const styles = list(code.styles, "code.styles", false).flatMap((name) => (name.includes("*") ? (found => (found.length ? found : (errors.push(`code.styles: "${name}" finds no file`), [])))(findFiles(root, [name], [])) : [name]));
   // The stylesheet the tool writes tokens into (0077) is one of the page's from the day it is there.
   if (create?.tokens !== undefined && !styles.includes(create.tokens) && existsSync(path.join(root, create.tokens))) styles.unshift(create.tokens);
-  const passed = styles.length ? (spawnSync("git", ["-C", root, "check-ignore", "-z", "--stdin"], { input: [".", ...styles].join("\0"), encoding: "utf8" }).stdout?.split("\0") ?? []) : [];
+  // A package's stylesheet is no build of the project's, though git passes over it (0401), and one behind a link would end git's answer (0481): shut() asks for that one.
+  const mine = styles.filter((name) => ((full) => !name.split(/[\\/]/).includes("node_modules") && (!existsSync(full) || realpathSync(full) === path.join(realpathSync(root), name)))(path.join(root, name)));
+  const passed = mine.length ? (spawnSync("git", ["-C", root, "check-ignore", "-z", "--stdin"], { input: [".", ...mine].join("\0"), encoding: "utf8" }).stdout?.split("\0") ?? []) : [];
   if (code.define !== undefined && (code.define !== bag(code.define) || Object.keys(bag(code.define)).some((name) => !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(name)))) errors.push('code.define: must be a table from a name the code uses to its value ("PACKAGE_VERSION": "1.0.0")');
   if (code.svg !== undefined && code.svg !== "component") errors.push('code.svg: must be "component", or left out');
   const config: Config = {
@@ -207,8 +226,7 @@ export function loadConfig(root: string): Config {
       tsconfig: text(code.tsconfig, "code.tsconfig"),
       disabledProp: text(code.disabledProp, "code.disabledProp"),
       styles,
-      // A package's stylesheet is no build of the project's, though git passes over it (0401).
-      built: passed.includes(".") ? [] : styles.filter((name) => passed.includes(name) && !name.split(/[\\/]/).includes("node_modules")),
+      built: passed.includes(".") ? [] : mine.filter((name) => passed.includes(name)),
       attributes: [...new Set([...list(code.attributes, "code.attributes", false), ...Object.keys(samples)])],
       props: list(code.props, "code.props", false),
       slots,

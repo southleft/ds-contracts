@@ -164,7 +164,15 @@ fill in the keys that apply to your project:
   and how your code turns it on: a class, as in `"modes": { "Dark":
   ".dark" }`, an attribute (`"[data-theme=dark]"`), or `"(prefers-color-scheme: dark)"`.
   The tool then keeps each token's value in sync in every one of those modes. If you
-  leave the key out, it does that only for the default theme's values.
+  leave the key out, it does that only for the default theme's values, and "Tokens" in
+  the report names the themes it left out.
+  In Figma, the first mode of a collection has to be the default theme: what your code
+  shows with no other theme turned on. If the first mode is one you name here, nothing in
+  that collection is compared, and "Tokens" tells you to make the default theme the first
+  mode.
+  Only the values of tokens change with a mode. If a component has a rule of its own for
+  the dark theme (`.dark .card { … }`), its set doesn't show it. If you name the theme
+  here, a line near the top of the report names the component and the mode.
 - `figma.page` and `figma.collection`: the page where the sets are drawn, and the
   collection where their variables go. The tool creates both if they don't exist.
 
@@ -180,10 +188,11 @@ The command writes `contracts/badge.contract.json` and reports what it read. In 
 report, "Not carried" lists what the tool saw but doesn't carry from one side (code or
 Figma) to the other, and "Can't compare" lists what it couldn't read. You don't need to
 do anything about a line like `default of label (code: required in code, so it
-has no default)`: the set shows the sample text. A component that doesn't render gets
-no contract, and its line in the report shows the reason (it needs a value that your
-build puts in, for example, or a theme around it). Fix the setup file and run the same
-command again to get the contract. Then run the command for four more components.
+has no default)`: the set shows the sample text. A component that doesn't render, or that
+shows nothing, gets no contract, and its line in the report shows the reason (it needs a
+value that your build puts in, for example, or a theme around it). Fix the setup file and
+run the same command again to get the contract. Then run the command for four more
+components.
 The tool takes the export named like the file, or else the default export. If the file
 has neither, or the tool picks the wrong one, name the export. You can also give
 the component a name: `Badge.tsx#Badge`, `Badge.tsx#default=Badge`,
@@ -214,7 +223,9 @@ A prop that the component doesn't declare itself is not read: `checked` on a che
 built on an `<input>`, for example, or a prop that comes from a package the component
 wraps. To get such a prop into the set, list it under `code.props` in
 `dsc.config.json`, like `"props": ["checked"]`. The tool then reads it on every
-component that has it.
+component that has it. The report counts the props it left out this way in one line under
+"Not carried", and names the ones that come from a package or that your component uses by
+name.
 
 **Cut the props Figma doesn't need.** A Figma set has a variant for every
 combination of its options, so a component with `color`, `radius` and `size` props
@@ -257,8 +268,8 @@ the component:
 ```
 
 If the value is the path of a picture file in your project, the component is given
-that picture. Any other value is passed as text. Every component that has the prop
-gets the value.
+that picture. Any other text is passed as it is, and so is a number, `true` or `false`.
+Every component that has the prop gets the value.
 
 **Give a component its data.** A table needs rows and a menu needs items. If `generate`
 says that a component could not be rendered, and names props that take a list, an object
@@ -273,7 +284,8 @@ or a function, write a file that exports values for them and name each one:
 
 Put the component's file and a colon before the prop's name to give the value to that
 component only. A component that shows nothing until it's opened needs its open prop set
-this way.
+this way. Until then it gets no contract, and the report names the prop and the line to
+add.
 
 **Put a part inside its parent.** A menu item or a tab often works only inside the menu
 or the tabs. Write a small component that puts its `children` inside the parent, and
@@ -343,8 +355,10 @@ ignores that stylesheet (`dist` in your `.gitignore`) and you forget to build, t
 says `was made before ... was last changed. Build the stylesheet again` and doesn't
 read the component's look (the style properties of each of its parts). If the built
 stylesheet is committed, or the project isn't in git, the tool can't tell that the
-stylesheet is stale, and a class whose style isn't in it yet is read as if the style
-had been removed. Then run:
+stylesheet is stale. With `code.classes` in the setup file, it still notices a class with
+a value of your own (`rounded-[6px]`) that has no style yet: the look isn't read, and the
+report names the class. Any other class whose style isn't in the stylesheet yet is read as
+if the style had been removed. Then run:
 
 ```bash
 npx dsc sync --apply
@@ -364,9 +378,10 @@ it only where a render shows that nothing else changed. The report then says
 file and the line. If you use utility classes, build your styles before the next run
 when the report asks you to. If the value comes from a library or a theme, the tool tries a
 new declaration, rule or class in the component's own files instead, and writes it if a
-render shows that nothing else changed. Otherwise you have to change it yourself: the
-report has a `By hand` line that says what to change. After you
-make that change and sync once more, everything agrees again.
+render shows that nothing else changed. If the change takes something away (a border, a
+fixed width), the tool can also take out the declaration or the class that sets it.
+Otherwise you have to change it yourself: the report has a `By hand` line that says what
+to change. After you make that change and sync once more, everything agrees again.
 
 ## What to tell us
 
@@ -378,18 +393,24 @@ make that change and sync once more, everything agrees again.
 
 - The tool reads styles from what a browser renders, so your components have to render
   without your app: no data fetching, no router, and no required context other than
-  the wrapper.
+  the wrapper and the parents you name in the setup file.
 - A change in Figma to a value that code takes from a library or a theme, rather than
   from the component's own files, is written as a new declaration, rule or class in the
   component's own files if a render shows that nothing else changes. Otherwise it is
   reported as a `By hand` line.
 - A change in Figma to a single variant gets its own declaration, rule or class in the
   component's files, if a render shows that nothing else changes. If something else
-  would change, you have to make the change yourself, and the report lists what else
-  would have changed. For Tailwind, `code.classes` has to be in the setup file. For
-  styles written in a script, the tool adds the new line to the object or the template
-  literal for that variant. If the script has none, because it computes its sizes or
-  colors, you have to make the change yourself.
+  would change, you have to make the change yourself, and the report says what else
+  would have changed. For Tailwind, `code.classes` has to be in the setup file, unless
+  your stylesheet already has a class for the new value. With utility classes you also
+  have to make the change yourself if it is for a prop's default option only and that
+  option has no classes of its own. For styles written in a script, the tool adds the new
+  line to the object or the template literal for that variant. If the script has none,
+  because it computes its sizes or colors, you have to make the change yourself.
+- Some changes in Figma are usually not written into a component that exists, and get a
+  `By hand` line: words that the component itself contains, another picture or icon,
+  another variant for a component inside it (a Button in an Alert), a part that is now
+  held to the middle of its box, the order of the parts, and the columns of a grid.
 - Text is drawn with its prop's name as the sample text. In a small box (the initials
   in an avatar) that is too long, and the set looks different from the component. Give
   the text property real text in Figma, or write real text as the prop's `default` in
@@ -398,13 +419,16 @@ make that change and sync once more, everything agrees again.
   one file per system.
 - If a set differs after the tool first draws it, and you haven't changed
   anything, that is a bug, and we want to hear about it.
-- A prop that wraps the parts in another element, or moves them (an `inline`
-  form field), results in two copies of those parts: the ones the component has at
-  rest (with every prop at its default), and the ones the prop adds.
+- A prop that puts the parts inside another element (an `inline` form field with a
+  wrapper around its label and its field) results in two copies of those parts: the ones
+  the component has at rest (with every prop at its default), and the ones the prop adds.
+  An option that only changes the order of the parts (an icon after the label instead of
+  before it) doesn't: its variants have the same parts in that order.
 - An icon that one option of a prop adds (a check mark when it is finished) is drawn
-  in the variants that have it, if it has its own class that distinguishes it from the
-  elements next to it, or if every other element next to it with the same tag has such
-  a class.
+  in the variants that have it, if its tag or a class of its own distinguishes it from the
+  elements next to it, or if every other element there with the same tag has a class of its
+  own or shows a text prop. Otherwise it is not in the set, and "Not carried" says `an
+  element has no part`.
 - After you upgrade to a version of the tool that reads more of your code, a contract
   can report a conflict that says the contract and code "have not agreed on it
   before". This happens when the contract took Figma's value at a time when the tool
@@ -418,16 +442,22 @@ make that change and sync once more, everything agrees again.
   about its center), and they include its margin, so they can differ from the numbers
   in your stylesheet. A part scaled to nothing (`scale(0)`) is hidden in the set, and
   so is a part moved completely out of a box that clips it (the fill of a switch that
-  is off). A part that is scaled is drawn at the size it appears at if it has nothing
-  in it and is out of the layout, or if it is alone in a box whose height is set and
-  whose width doesn't depend on what is in it. Any other scale is listed under "Not carried".
-- A part that is shifted from its place in its row (by `translate`, or by `top` with
-  `position: relative`) is drawn where it is before the shift, except in three cases: it
-  is alone in a box whose height is set and whose width doesn't depend on what is in it;
-  it stands at the top of its row and is shifted down, still inside the row; or it is the
-  last part of a row of a fixed width whose parts start at its left, and is shifted
-  along the row by `translate`. The shift is listed under "Not carried", not in the
-  first lines of the report, so look at such a set before you trust its count.
+  is off). A part that is scaled is drawn at the size it appears at if it has text or
+  other parts in it and is scaled the same amount both ways (its font size and its padding
+  are then plain values, not tokens), if it has nothing in it and is out of the layout, or
+  if it is alone in a box whose height is set and whose width doesn't depend on what is in
+  it. Any other scale is listed under "Not carried", and so is the scale of the
+  component's own element (a button that shrinks while it is pressed), of a part inside a
+  line of text, and of a part that has text and a `::before` or `::after`.
+- A part that is shifted from its place (by `translate`, or by `top` or `left` with
+  `position: relative`) is drawn where you see it, if a margin or a box that keeps its
+  place can put it there without moving anything else. Otherwise it is drawn where it is
+  before the shift. The shift is then listed under "Not carried", not in the first lines
+  of the report, so look at such a set before you trust its count. That can happen to an
+  icon (`svg`), a float, a part that is also rotated or scaled, a part that gives its
+  column its width, and a part whose margin in the direction of the shift is `auto` or a
+  percentage. A shift of the component's own element is never drawn. A contract made by an
+  earlier version can keep the old position until it is made again.
 - A library that gives every component a prop for each CSS property, and declares
   those props in your project (Panda's `styled-system`), has several hundred props per
   component under "Not carried". More than ten props that aren't carried for the same
@@ -435,6 +465,10 @@ make that change and sync once more, everything agrees again.
   that start with a part's name (`root:`) or that mention one of your own props.
 - A token with a dot in its name (`--space-0\.5`) becomes the variable `space-0_5` in
   Figma. The variable's code syntax keeps the dot, without the backslash.
+- If you rename a token in code, run `npx dsc sync` before `--apply`. Its variable in
+  Figma still has the old name as its code syntax, so the tool would make a second
+  variable. "Tokens" in the report gives the code syntax to put on the old one, which
+  then stays the token's variable.
 - A reversed row (`flex-direction: row-reverse`) is drawn as a row in the set, with
   its layers in the order they appear on screen. A set drawn with an earlier build has
   frames with no auto layout there, and they stay that way. To draw the set again,
@@ -443,7 +477,9 @@ make that change and sync once more, everything agrees again.
   `dsc generate` for the component and `dsc sync --apply`.
 - A part with `position: absolute` and no `top`, `left`, `right` or
   `bottom` gets the `top` and `left` where the browser placed it, in pixels, so the
-  contract has numbers that your stylesheet doesn't.
+  contract has numbers that your stylesheet doesn't. If the box it is placed against is a
+  flex box or a grid that centers it (a spinner over a button's label), it is held to the
+  middle instead.
 - A text prop is shown with the text under its `default` in the contract, which is
   the prop's name if code sets no default. If the name doesn't fit (the initials in
   an avatar), write other text there and sync. Your component is then rendered with
@@ -457,17 +493,28 @@ make that change and sync once more, everything agrees again.
   designer can turn it off on an instance, or you can turn it off in the set for all
   instances. In the contract, the second property is a separate prop whose name in code
   is `hint?`. That doesn't add a prop to your component: the name stands for whether the
-  component is given a hint. A contract made before 2026-12-14 has no such prop,
-  and its report says `with no words for hint, its default in code, it renders other
-  elements than with words`: delete the contract and its copy in `contracts/.base/`, and
-  generate again.
-- A report has the same line if your component shows something else in place of the
-  text when it gets none. No Figma property can express that. To draw the component
-  without the text, list the text prop under `code.attributes`.
-- If such a text also changes the look of what is around it (an error under a field,
-  where the field also gets a red border), the set has that look whether the property
-  is on or off, and "Not carried" lists what the text changes. To draw both looks,
-  write `"kind": "VARIANT"` under the `bindings.figma` of `showError` in the contract.
+  component is given a hint. A contract made by an earlier version may have no such prop.
+  Its report then says `with no words for hint, its default in code, it has other elements,
+  words or styles than with them`, and that a contract made again has a property for it:
+  delete the contract and its copy in `contracts/.base/`, and generate again.
+- If the text changes more than its own element (an error that takes the place of the hint
+  and gives the field a red border), `Show error` is a variant property with the options
+  `False` and `True`, and the set has both looks. It rests at `False`: the field without an
+  error. A contract made by an earlier version keeps its true/false property and the look with
+  the text. Make it again, or write `"kind": "VARIANT"` under the `bindings.figma` of
+  `showError`.
+- Some components become something else without a text: a link with no address is a button,
+  or the title of an alert moves to another place when there is no description. No property can
+  express that, and the first lines of the report say so. To draw the component without the
+  text, list the text prop under `code.attributes`.
+- If your component shows words of its own in place of a text prop's (a button that says
+  `Loading…` while it is busy), the set shows the prop's text in those variants, in the
+  style the words have in code. A text property has one text for the whole set. The report
+  says `its text in code is not the children prop`.
+- Words with an element between them (`Read <b>this</b> first`) are one text in the set.
+  If the element has only words in it, they are part of that text, without the element's
+  own styles. If it is an icon, or if some of the words come from a text prop, the element
+  stands before or after the words. Either way, "Not carried" has a line about it.
 - If your component looks different without a prop than with any of the prop's
   options (`status?: "warning" | "error"`, where no status is a separate look), the
   prop gets one more option, `none`, which stands for leaving the prop out, and the
@@ -480,14 +527,16 @@ make that change and sync once more, everything agrees again.
   component needs the same prop, list it for this component only
   (`"src/Card.tsx:bg"`).
 - A true/false prop that changes more than whether one part is shown (a card
-  that, while it loads, has a skeleton in place of its text) is listed under
-  "Not carried" with what it changes, and with `to carry what it changes, make
-  it a variant in the contract`. A new contract already makes such a prop a variant if
-  it also changes the look of an element that is there both with and without it. Change
+  that, while it loads, has a skeleton in place of its text) has to be a variant in the
+  set. A new contract makes it one if the prop changes the look of an element that stays,
+  or takes an element away. So does a contract you already have, for a prop that is new in
+  your code, if the set can have every combination. A contract made by an earlier version
+  keeps the prop as it was. Its report lists the prop under "Not carried" with what it
+  changes, and with `to carry what it changes, make it a variant in the contract`. Change
   `"kind": "BOOLEAN"` to `"kind": "VARIANT"` under that prop's `bindings.figma` in the
-  contract, and sync. The set
-  then has twice as many variants, the part that the prop shows is drawn in the half
-  that has the prop on, and a text that your component leaves out there is hidden.
+  contract, and sync. The set then has twice as many variants, the part that the prop
+  shows is drawn in the half that has the prop on, and a text that your component leaves
+  out there is hidden.
 - A part that is one drawing at rest and a different one with a prop on (a check mark,
   and a bar when a checkbox is indeterminate) gets a drawing for each in a new
   contract. An older contract reports it once as a conflict (`code has
@@ -497,11 +546,17 @@ make that change and sync once more, everything agrees again.
   300`) keeps a set at "differs" after every sync, with the same line each time.
   If the family is one you named in `figma.fonts`, name a family that Figma has at
   that weight instead. Arimo can stand in for Arial at every weight from 400 to 700.
-- Text that fills the height of its row is drawn only as tall as its words, and a
-  part out of the layout that is pinned to the middle or to one side gets a fixed
-  size. Neither follows its box when you resize the set by hand in Figma.
+- Text that fills the height of its row is drawn only as tall as its words. A part out of
+  the layout that is pinned to the middle or to one side gets a fixed size, and so does a
+  part that takes another share of its row than the parts beside it (`flex: 2` beside
+  `flex: 1`). None of them changes size with its box when you resize the set by hand in
+  Figma.
 - A component that isn't displayed at all in one of its states is drawn as visible
   in that state. This is listed under "Not carried".
+- What the browser itself draws in a control (a slider, a date field, a progress bar) is
+  not in the set, and is listed under "Not carried". The arrow of a `select` is missing
+  too, and no line says so. Check boxes and radio buttons without styles of their own are
+  drawn the way Chrome draws them.
 - A library whose scripts mark hover, press and focus with an attribute
   (`[data-hovered]`, `[data-pressed]`, as React Aria does) gets no states until
   you list the attributes in the setup file (`code.states`, above). Until then its sets
@@ -509,17 +564,22 @@ make that change and sync once more, everything agrees again.
   missing. The tool doesn't see a class that a script adds, or anything a script draws
   on a press.
 - A component that shows something else when it is given content (a spinner that
-  hides behind its children) can be drawn empty. Its report says `the component
-  rendered nothing`.
+  hides behind its children) is rendered with sample text as its content. Its set can be
+  empty in some variants (the report says `the component rendered nothing`), or it gets no
+  contract. To draw it without content, list `children` for that component under
+  `code.attributes`, delete the contract and its copy in `contracts/.base/` if there is
+  one, and generate again.
 - A font that your stylesheets use but that has no `@font-face` (a licensed
   family, or an icon font from a package) is missing in every render, and
   each report has a line near its top about the missing font. Import the
   package's stylesheet in your wrapper, or write the `@font-face` yourself.
   If your system has one face for a range of weights (`font-weight:
   400 800`), copy that declaration instead of writing one per weight.
-- An icon font's glyphs (Material Symbols) are drawn in the set as their ligature names,
-  in Figma's version of the family. Which glyph an option shows is listed under "Not
-  carried", so look at such a set next to your component.
+- An icon font's glyphs (Material Symbols) are drawn in the set as text whose words are
+  their ligature names, in Figma's version of the family. They show as icons only if your
+  Figma file can use that family, so look at such a set next to your component. An option
+  that shows another glyph has that glyph's name in its variants. If a designer writes
+  another name in Figma, the report has a `By hand` line for it.
 - If your components import a package that you can't install (an internal one), a
   small script under `code.plugins` can stand in for it by resolving the import to a
   file that you provide.

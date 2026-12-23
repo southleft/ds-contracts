@@ -32,12 +32,15 @@ combination as not displayed.
    prop. Where the contract has no such part, or the words are no prop's, the
    reason stays as it was (`the element found in code does not show the … prop`):
    another element may have taken the place, and "not displayed" would be a guess.
+   (Since [0540](0540-words-of-codes-own-in-a-props-place.md) words that are no prop's are read as the part's, where its prop's words stand nowhere else.)
 2. **A new contract gets a part for each prop the element shows**: the one it shows
    at rest, and one for each other text prop it shows with a true/false prop
    switched or with one other option of a choice. The parts name the same element.
    None of them is tied to a true/false property: a layer in Figma that a property
    shows cannot be hidden where the property is on, so the prop that changes the
    words is drawn as variants, as any prop whose look a property cannot carry.
+   (Since [0539](0539-a-text-that-changes-more-than-it-brings.md) one is, where no
+   combination shows its words with that prop off.)
 
 ## What it does not do
 

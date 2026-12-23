@@ -21,3 +21,5 @@ said in `unbuilt` in `sync.ts`): "Code requires props the tool does not give it:
 ## What it costs
 
 Three lines and a test.
+
+Since 2026-12-22 the line is given for a component that has a contract too, where it no longer renders: a prop that became required since is the usual reason.

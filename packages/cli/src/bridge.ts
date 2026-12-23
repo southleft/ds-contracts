@@ -52,9 +52,22 @@ const parse = (data: RawData): unknown => {
   }
 };
 
-/** The variants a write makes (a new set has every combination of its variant properties) or draws. Figma takes about a second for one, so a big write gets more time (0066). */
+/**
+ * The variants a write makes or draws: a new set has every combination of its variant properties, and a new property or option copies those that are there (0490).
+ * Figma takes about a second for one, so a big write gets more time (0066).
+ */
 const variantsIn = (targets: ApplyTarget[]): number =>
-  targets.flatMap((target) => target.ops).reduce((sum, op) => sum + (op.op === "create" ? op.axes.reduce((all, axis) => all * axis.options.length, 1) : op.op === "look" ? op.variants.length : 0), 0);
+  targets.reduce((sum, { ops, has }) => {
+    const [all, grid] = [{ ...has }, () => Object.values(all).reduce((n, options) => n * options, 1)];
+    const before = ops.some((op) => op.op === "create") ? 0 : grid();
+    for (const op of ops) {
+      if (op.op === "create") for (const axis of op.axes) all[axis.property] = axis.options.length;
+      if (op.op === "addAxis") all[op.property] = op.options.length;
+      if (op.op === "addOption") all[op.property] = (all[op.property] ?? 1) + 1;
+      if (op.op === "look") sum += op.variants.length;
+    }
+    return sum + grid() - before;
+  }, 0);
 
 /** Opens the bridge and waits for the plugin that has `fileKey` open. */
 export function openBridge(fileKey: string, { port = BRIDGE_PORT, waitMs = 20_000, replyMs = 120_000 }: BridgeOptions = {}): Promise<Bridge> {

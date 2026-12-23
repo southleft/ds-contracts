@@ -39,6 +39,8 @@ corners, shadows, an opacity, a place. In code it is a box with nothing in it.
 
 ## What it does not do
 
-- An ellipse, a line, a vector, a group and an instance still get no part.
+- An ellipse, a line, a vector, a group and an instance still get no part. Since then a drawing is a part
+  ([0082](0082-a-drawing-a-designer-made.md)), and so are a circle ([0417](0417-a-designers-drawing-goes-into-code-as-it-is.md)) and
+  a straight line ([0557](0557-a-line-is-a-box-as-thick-as-it.md)), as boxes.
 - A part the tool itself makes is a frame, as before: a rectangle is only ever
   one a designer drew.

@@ -37,3 +37,6 @@ Two faults stood behind it once the contract had the plain look at rest:
 
 - Code is not written to: a default of `none` asks code to leave the prop out, which it already does.
 - Its Figma label is `None`. A kit that calls the plain look `Default` maps it in `bindings.figma.values`.
+
+Since 2026-12-22 a new contract's reach is asked again once the word `none` is in: one word more on two props had taken a component over the limit after its reach
+was decided, and it was blocked.

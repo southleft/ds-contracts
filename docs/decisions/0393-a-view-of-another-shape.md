@@ -11,3 +11,5 @@
 
 Where a drawing's view has another shape than its box, and its `preserveAspectRatio` is the default, the markup says a view of the box's
 shape around the old one, centered and as large as fits (`svgOf` in `render.ts`, after 0327). Another `preserveAspectRatio` is left as it is.
+
+Since 2026-12-22 a place or a size in percent inside such a drawing is said in its own units: `width="100%"` is of the view, and grew with it.

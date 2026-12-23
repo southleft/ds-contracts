@@ -12,6 +12,7 @@ export * from "./code";
 export * from "./figma";
 export * from "./base";
 export * from "./evaluate";
+export * from "./follow";
 export * from "./tokens";
 export * from "./protocol";
 export * from "./layout";

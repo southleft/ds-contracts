@@ -22,7 +22,8 @@ alone.
 types, the line names them, six at most in the alphabet's order, and says to name them under
 `code.props` to read them.**
 
-- A prop from React's own types (`@types/react`) stays in the count alone, as before.
+- A prop from React's own types (`@types/react`) stays in the count alone, as before. (Since
+  [0542](0542-props-of-reacts-own-a-component-uses.md) one that the component uses by name is named too.)
 - The start pages' table of keys gains `code.props`.
 
 ## What it does not do

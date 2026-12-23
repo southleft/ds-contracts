@@ -166,15 +166,17 @@ called for: it is true when something is in it and false when nothing is. In the
 true/false property that shows the layer, and an instance swap on that layer. A slot whose
 `bindings.figma.kind` is `INSTANCE_SWAP` is always given: the set has the instance swap and no
 true/false property, and the slot is always true. A slot with `"open": true` has a native Figma
-slot in the set in place of the instance swap. Which component fills the slot in a given use of
-the component is not a fact of the contract.
+slot in the set in place of the instance swap. Which component the slot is shown with is a fact of
+the contract and of the set, where it is the default of the instance swap. Which component fills
+the slot in a given use of the component is not a fact of the contract.
 
 **Whether a text is given.** A true/false prop whose `bindings.code.prop` is the name of a text
 prop in code followed by `?` (`hint?`) states whether the component is given that text. It is not
 a prop of the component itself. When it is true, code is given the text, and when it is false, the
 text is left out. The contract and Figma state whether the text is shown by default and what the
 default text is. Neither default is compared with a default in code. The prop's type is
-`"boolean"`, and the text prop it names must be in the contract.
+`"boolean"`, and the text prop it names must be in the contract. It is drawn as a variant if more
+changes without the text than its own element, such as a hint that shows where there is no error.
 
 ```json
 { "name": "hint", "type": "text", "default": "Hint" },
@@ -204,7 +206,8 @@ for each side's own combinations, never for the product of the two. A rule whose
 names something kept in code together with something kept in Figma applies in no
 combination and makes the contract invalid.
 
-`only` is a statement made by a person. A program must not write it on its own.
+`only` is a statement made by a person. A program must not write it on its own, except
+on a text prop that only a component in this one shows (`texts`, section 7).
 
 ## 5. States
 
@@ -216,7 +219,10 @@ In the set, the states are one variant property, whose resting option represents
 `default`. In code, `disabled` is a prop, and the other three are what the component
 shows under the pointer, while it is pressed, and when it has keyboard focus.
 
-A state is listed in a contract only if it changes one of the look's fields.
+A state is listed if the component looks different in it. A contract may also list a
+state in which the component looks as it does at rest, or an `active` state in which it
+looks as it does in `hover`. Code then shows nothing new in that state, and that is not
+a difference.
 
 ## 6. Combinations and reach
 
@@ -260,14 +266,14 @@ have the same name. The root's name is `root`.
 | `text` | Makes the part a **text**. The value is either `{ "prop": "children" }`, which names a text prop of the contract that fills the part, or a non-empty string, which is the text the part always shows. A text has no parts. |
 | `svg` | Makes the part a **drawing**. The value is the markup of one self-contained `svg` element. A drawing has no parts and no `text`. |
 | `component` | Makes the part a **component**. The value is the `id` of another contract, and the part is an instance of that contract's component. It has no parts, no `text` and no `svg`. It is not allowed on the root, and the value cannot be this contract's own `id`. |
-| `texts` | On a component only. An object that maps the name of a text prop of the other contract to the text that prop is given: either `{ "prop": "actionLabel" }`, which names a text prop of this contract, or the text itself. |
+| `texts` | On a component only. An object that maps the name of a text prop of the other contract to the text that prop is given: either `{ "prop": "actionLabel" }`, which names a text prop of this contract, or the text itself. A text prop that no text part of this contract shows is kept in code (`"only": "code"`): in Figma the instance's own property has the words. |
 | `slot` | On a component only. The name of the prop of this contract through which the component is given. That prop's type is a slot that names the same contract as the part. If the key is left out, this contract's component always has the part. |
 | (none of `text`, `svg`, `component`) | The part is a **box**. |
-| `visible` | `{ "prop": "dismissible" }` names a true/false prop of the contract. The part is shown when that prop is true. `"always": { "type": ["badge"] }` beside it names one enum prop and one or more of its options (or a true/false prop drawn as a variant, with `"true"` or `"false"`). The part is then also shown in those options, whatever the value of the true/false prop. If the key is left out, the part is always shown. |
+| `visible` | `{ "prop": "dismissible" }` names a true/false prop of the contract. The part is shown when that prop is true. `"always": { "type": ["badge"] }` beside it names one enum prop and one or more of its options (or a true/false prop drawn as a variant, with `"true"` or `"false"`). The part is then also shown in those options, whatever the value of the true/false prop. If the prop named by `visible` is itself drawn as a variant and a rule sets the part's `display`, the part is shown where `display` is `shown`, whatever the value of the prop. If the key is left out, the part is always shown. |
 | `only` | `"code"` or `"figma"`: only that side has the part and every part under it. The other side is not read for the part, and the part is not written to it. The contract still contains the part's look. Not allowed on the root. It is a statement made by a person, and a program must not write it on its own. |
 | `styles` | An object that maps a field to its value: what the part looks like before any rule changes it. |
 | `bindings.code.selector` | A selector that finds the part's element under its parent part's element. It is one step to a child. See below. |
-| `bindings.figma.layer` | The layer's name under the parent part's layer. If the key is left out, the layer has the part's name. A value with a `/` in it is a path down from the parent part's layer, unless a layer there has the whole value as its name, slashes included. A name followed by `[2]` is the second layer of that name, and so on. Names joined by ` \| ` are layers the set shows one at a time for the part: the part is the first of them that is shown, or the first that exists if none is shown. `.` means the part is painted on its parent part's layer: only its background, border, radius, outline and shadow are read there. On the root, the value is a path from the variant's own layer. |
+| `bindings.figma.layer` | The layer's name under the parent part's layer. If the key is left out, the layer has the part's name. A layer there that has the whole value as its name is the one meant, whatever characters are in the name. Only if there is none, a value with a `/` in it is a path down from the parent part's layer, and names joined by ` \| ` are layers the set shows one at a time for the part: the part is the first of them that is shown, or the first that exists if none is shown. A name followed by `[2]` is the second layer of that name, and so on. `.` means the part is painted on its parent part's layer: only its background, border, radius, outline and shadow are read there. On the root, the value is a path from the variant's own layer. |
 | `parts` | More parts. Allowed on a box only. |
 
 **A selector step** is one of:
@@ -283,9 +289,16 @@ have the same name. The root's name is `root`.
   several;
 - a pair of attribute selectors of the form `[data-scope="Name"][data-part="part"]`.
 
-The part's element is the first child that matches the step. A text with no selector
-is the text directly inside its parent part's element. A drawing with no selector is
-its parent part's element itself.
+The part's element is the first child that matches the step. If the step has a class
+and several children match it, it is the first of them that is displayed. A position is
+counted in the combination nearest to rest that has the element. In the other
+combinations, elements that belong to other parts are not counted, so an element of the
+same tag that a prop adds or removes does not turn the part into another one.
+
+A text with no selector is the text directly inside its parent part's element. A drawing
+with no selector is its parent part's element itself. A component with no selector is the
+first child that its component made, and a second such part in the same box is the second
+of those children.
 
 ## 8. The look's fields
 
@@ -312,7 +325,7 @@ field has that property's name.
 | `shown-width` | `none`, a length or a token: the width at which a component that fills the available width is shown. Allowed on the root only, and only in combinations in which the root's `width` is `fill`. | `none` |
 | `top`, `right`, `bottom`, `left` | `auto`, a length, which may be below zero, or a token. `top` and `left` can also be `center`. | `auto` |
 | `background-color` | a color or a token | `transparent` |
-| `background-image` | `none` or a list of backgrounds. Never a token. | `none` |
+| `background-image` | `none` or a list of backgrounds. Each color of a gradient can be a token, but the whole value cannot. | `none` |
 | `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width` | a length or a token | `0px` |
 | `border-color` | a color or a token | `transparent` |
 | `border-top-color`, `border-right-color`, `border-bottom-color`, `border-left-color` | `auto` (the border's color), a color or a token | `auto` |
@@ -324,6 +337,8 @@ field has that property's name.
 | `outline-style` | `solid`, `dashed` or `dotted` | `solid` |
 | `overflow` | `visible` or `hidden` | `visible` |
 | `box-shadow` | `none` or a list of shadows. A shadow's color can be a token, and so can each of its lengths, but the whole value cannot. | `none` |
+| `filter` | `none`, or a blur of the part and everything in it, such as `blur(4px)`. Never a token. | `none` |
+| `backdrop-filter` | `none`, or a blur of what lies behind the part, such as `blur(8px)`. Never a token. | `none` |
 | `opacity` | a number from 0 to 1, or a token | `1` |
 | `rotate` | degrees clockwise from `-180deg` to `180deg`, such as `45deg`. Never a token. | `0deg` |
 | `display` | `shown` or `none` | `shown` |
@@ -332,15 +347,21 @@ field has that property's name.
 
 | Field | Value | At rest |
 |---|---|---|
+| `content` | `auto` for the words the part has in `text`, or other words in double quotes, such as `"New"`: the words the part shows where a rule sets this field. It has an effect only on a part whose `text` is its own words. A part that shows a text prop has that prop's words. Never a token. | `auto` |
 | `color` | a color or a token | none |
 | `font-family` | the first family name, or a token | none |
 | `font-size` | a length or a token | none |
 | `font-weight` | a whole number from 1 to 9999, or a token | none |
 | `font-style` | `normal` or `italic` | `normal` |
+| `font-variation-settings` | `normal`, or the settings of a variable font's axes, such as `"FILL" 1, "opsz" 20`. The weight is never one of them, because `font-weight` states it. Never a token. | `normal` |
 | `line-height` | `normal`, a length or a token | none |
 | `letter-spacing` | a length, which may be below zero, or a token | `0px` |
 | `text-transform` | `none`, `uppercase`, `lowercase`, `capitalize` | `none` |
 | `text-decoration-line` | `none`, `underline`, `line-through` | `none` |
+| `text-decoration-style` | `solid`, `dotted` or `wavy`: how an underline is drawn | `solid` |
+| `text-decoration-color` | `auto` (the text's color), a color or a token: the color of an underline | `auto` |
+| `text-decoration-thickness` | `auto`, `from-font`, a length or a token: how thick an underline is | `auto` |
+| `text-underline-offset` | `auto`, `from-font`, a length, which may be below zero, or a token: how far an underline is from the letters | `auto` |
 | `text-align` | `left`, `center`, `right`, `justify` | none |
 | `line-clamp` | `none`, or the number of lines after which the text is cut off with an ellipsis | `none` |
 | `text-box` | `normal`, or `cap alphabetic`: the text's box is trimmed to the height of its capital letters | `normal` |
@@ -365,7 +386,7 @@ field has that property's name.
 
 | Field | Value | At rest |
 |---|---|---|
-| `prop:<name>` | an option of the enum prop with that name in the other contract, or `true` or `false` for a true/false prop. For a slot of the other contract: `false` for nothing, `true` for the component the slot is shown with, or the `id` of another contract, whose component is then in the slot. A rule can change such a field only if the part's own `styles` contain it. | none |
+| `prop:<name>` | an option of the enum prop with that name in the other contract, or `true` or `false` for a true/false prop. For a slot of the other contract: `false` for nothing, `true` for the component the slot is shown with, or the `id` of another contract, whose component is then in the slot. A rule can change such a field only if the part's own `styles` contain it. A part without the field, as where the other contract got the prop later, stands at that prop's default. | none |
 | `state` | `default`, or one of the other contract's states | `default` |
 | `color` | `own`, a color or a token. The part has this field only if the other contract has a drawing that takes the text color (`currentColor`) and the part's own `styles` state it. It is the text color around the component. `own` is the color the other contract gives that drawing. | always written |
 | `width`, `height` | `own`, `hug`, `fill`, a length or a token. `own` is the size the other contract gives its component. | none |
@@ -388,11 +409,22 @@ in this one.
 - **`border-color`** is the color that most of the sides with a line have. On a tie it
   is the first such color, taking the sides in the order top, right, bottom, left. A
   side with another color has that color in its own field.
-- **`display: none`** means the part is not displayed and takes up no space.
+- **`display: none`** means the part is not displayed and takes up no space. Where a side
+  does not display the part, no other field of it is compared on that side, and nothing
+  that is in it.
+- **An underline** is described by four fields, `text-decoration-style`,
+  `text-decoration-color`, `text-decoration-thickness` and `text-underline-offset`. They
+  are part of the look only where `text-decoration-line` is `underline`. For the
+  thickness and the offset, `auto` is what a browser draws when the styles state nothing,
+  and `from-font` is what the font itself states.
+- **The length of a blur** is the one CSS uses. A design tool may count it in another
+  way: the number Figma shows for the same blur is twice as large.
 - **`rotate`** is a rotation about the middle of the part. The sides and the sizes of
   a rotated part are those it has before the rotation. A part in the layout that is
   rotated by 90 degrees takes up the space it covers after the rotation.
-- **`z-order: auto`** means the order in which the contract lists the parts.
+- **`z-order: auto`** means the order in which the contract lists the parts. An order
+  states how the parts that are displayed stand over each other. A part that is not
+  displayed keeps its place in the order and makes no difference to it.
 
 ## 9. How a value is written
 
@@ -407,6 +439,9 @@ way that means the same thing, it is read as if it had been written in this form
 | A color | `#rrggbb` in lower case. With alpha, `#rrggbb/50%`, where the alpha is a whole percent. When the alpha is zero, `transparent` | `#2563EB`, `#abc`, `#2563eb/100%` |
 | A token | `{name}`: braces around a name that contains no brace | |
 | A word | exactly one of the words listed for the field | |
+| The words in `content` | a JSON string with its double quotes: `"New"`. In the contract, which is JSON itself, those quotes are escaped: `"content": "\"New\""` | |
+| The axes of a font | for each axis, its four-character name in double quotes, a space and a number. The axes are joined by `, ` and sorted by name: `"FILL" 1, "opsz" 20` | `"opsz" 20, "FILL" 1` |
+| A blur | `blur(8px)`, with a length above zero | |
 
 **A shadow list** is `none`, or one or more shadows joined by `, `. Each shadow is
 written `x y blur spread color`: four lengths and then a color, each of which may be a
@@ -427,6 +462,8 @@ following:
   comes the angle in degrees, measured as in CSS and below 360, or the corner the
   gradient runs to (`to top right`, `to bottom right`, `to bottom left`, `to top left`).
   Then come two or more colors, each with its position as a percentage from 0 to 100.
+  A color may be a token (`linear-gradient(90deg, {from} 0%, {to} 100%)`) whose name
+  contains no space and no comma.
   Anything a stylesheet places outside that range is cut off at the edge, with the color
   the gradient has there.
 - A radial gradient around the middle of the box that reaches its corners:
@@ -439,6 +476,12 @@ following:
   (`100% 147.49% at 50% 0%`). The path before the `#` is for a person and for a writer
   that needs the file. A picture is compared only by its hash. A path must not contain a
   `#`, a quote or a backslash.
+
+**A drawing** is compared by what it draws. Two markups are the same drawing if they
+differ only in comments, spaces, titles, the order of attributes, ids, attributes for a
+screen reader, the way a color or a length is written, whether a paint is stated on a
+shape or on an element around it, or the width and height that the `svg` element states.
+A shape described by another path is another drawing.
 
 ## 10. Rules: where the look changes
 
@@ -469,7 +512,8 @@ value in place if that is enough, and otherwise add one rule with the least spec
 
 A token is written `{name}`. The name is the design value's name in code. In CSS, that
 is the custom property's name without its two leading dashes: `--space-2` is written
-`{space-2}`.
+`{space-2}`. A backslash that a stylesheet needs in front of a character is not part of
+the name: `--space-0\.5` is written `{space-0.5}`.
 
 - **In code**, a field's value is a token only if it comes from that token's custom
   property and from nothing else. A value that merely equals a token's value, or is
@@ -480,9 +524,10 @@ is the custom property's name without its two leading dashes: `--space-2` is wri
 - **Tokens are never guessed.** A program must not turn a plain value into a token
   because the two are equal.
 
-The value of some fields is never a token: `background-image`, `box-shadow` (only a
-color or a length in it can be one), `rotate`, and every field whose value is one of a
-list of words.
+The value of some fields is never a token: `background-image` (only a color in a
+gradient can be one), `box-shadow` (only a color or a length in it), `filter`, `backdrop-filter`, `rotate`,
+`grid-template-columns`, `z-order`, `line-clamp`, `content`, `font-variation-settings`,
+`drawing`, and every field whose value is one of a list of words or options.
 
 ## 12. What is left unsaid
 
@@ -527,6 +572,7 @@ else.
 | `props/<prop>/type` | `enum`, `boolean` or `text` | contract, code, Figma |
 | `props/<prop>/options/<option>` | `true` | contract, code, Figma |
 | `props/<prop>/default` | the default | contract, code, Figma |
+| `props/<prop>/slot` | for a slot: the `id` of the contract it is shown with | contract, Figma |
 | `props/<prop>/code/prop` | the prop's name in code | contract, code |
 | `props/<prop>/figma/label` | the property's name in the set | contract, Figma |
 | `props/<prop>/figma/kind` | for a true/false prop: `BOOLEAN` or `VARIANT` | contract, Figma |
@@ -543,6 +589,11 @@ look/size=sm,variant=primary/hover/root/background-color     {color-action-prima
 
 A prop or an option that is kept on one side (`only`) is a fact of the contract and of
 that side only. A part that is kept on one side produces no facts for the other side.
+
+If a side does not display a part in a combination, the only fact that side has about it
+there is its `display`, and it has none about the parts in it. Where the contract does
+not display a part and a side does, the side's other values there are still compared with
+the contract's.
 
 Each fact that a side takes part in has one of three results:
 
@@ -567,7 +618,9 @@ carried and what could not be compared are not in that count.
    naming rule, the name of its state property, which variable represents which token,
    the prop that disables a component) is declared in the contract or in the system's
    setup. A program must not have built-in knowledge of any particular design system or
-   component, and must not pair, rename or tokenize on the basis of similarity.
+   component, and must not pair or tokenize on the basis of similarity. It may take a
+   prop or a part that has another name on one side to be the one that was there before,
+   but only if no other could be meant, and it must report that it did so.
 3. **Nothing is skipped without being reported.** Anything a side has that the format
    does not carry is reported as not carried. Anything that cannot be read as a single
    plain value is reported as can't compare, with the reason.
@@ -599,15 +652,18 @@ carried and what could not be compared are not in that count.
     - if two sides have changed it differently, there is a conflict. The conflict is
       reported, and nothing is written for that fact until the sides agree or a person
       names the side that wins.
-12. Removes nothing from any side unless a person tells it to.
+12. Removes no prop, option, state, part or layer from any side unless a person tells it
+    to. Taking away a value that is no longer part of the look, such as a declaration in
+    a stylesheet, is a change like any other.
 13. Updates a fact in the last agreed copy only when every side that can read the fact
     reads back the same value.
 14. Treats a first pairing as one in which nothing has been agreed: what one side lacks
     is added, nothing is deleted, and values that differ are conflicts.
-15. Writes `only`, and changes `reach`, only when a person tells it to. There is one
-    exception for `reach`: a program may write it once, in a new contract that has more
-    combinations than the program can read. The value it writes is the largest reach it
-    can read.
+15. Writes `only`, and changes `reach`, only when a person tells it to. There are two
+    exceptions. A program may write `only` on a text prop that only a component in this
+    one shows (section 4). It may write `reach` once, in a new contract that has more
+    combinations than the program can read, and the value it writes is the largest reach
+    it can read.
 
 ### A writer of the contract file
 
@@ -662,10 +718,14 @@ its location, if any of the following is true:
   them, sorted:
   - the contract: `contract`, `id`, `name`, `description`, `bindings`, `props`,
     `states`, `reach`, `anatomy`, `when`;
-  - any `bindings`: `figma`, then `code`;
-  - a prop: `name`, `type`, `default`, `only`, `visual`, `description`, `bindings`;
+  - any `bindings`: `figma`, then `code`. In the contract's own, `figma` has `fileKey`,
+    `nodeId`, `stateProperty`, `stateDefault`, `states`, and `code` has `file`, `export`;
+  - a prop: `name`, `type`, `default`, `only`, `visual`, `description`, `bindings`. In its
+    `bindings.figma`: `kind`, `property`, `values`, `swap`, `open`. In `values`, the
+    options in the order in which the prop lists them, and for a true/false prop `false`,
+    then `true`;
   - a part: `only`, `component`, `slot`, `texts`, `text`, `svg`, `visible`, `styles`,
-    `bindings`, `parts`;
+    `bindings`, `parts`. In `visible`: `prop`, then `always`;
   - a rule: `if`, then `set`. In `if`, the props in the order in which the contract
     lists them, then `state`. In `set`, the parts in the order of the anatomy.
   - `styles`, and each part in a `set`: the fields in the order in which section 8 lists
@@ -691,10 +751,20 @@ These are known gaps or unsettled points in the format.
   components may go in it.
 - **Layout.** There are no fields for a grid item that spans cells, or for a part that
   is moved or scaled in place. (An implementation may read some of these as a row, a
-  column or a position that the format does have.)
+  column, a padding, a position or a size that the format does have.)
+- **A part that two props show together.** `visible` names one true/false prop. A part
+  that shows only when two of them are true can be stated only if one of the two is drawn
+  as a variant.
+- **Words in pieces.** A text has one look, and all the words directly inside an element
+  are one text. If one word of a sentence is a part of its own, such as a bold word, its
+  place among the other words cannot be stated.
+- **Corners.** A corner has one radius, so an ellipse cannot be stated as one.
+- **Effects.** Shadows and blurs are the only effects, and only a box has them. There is
+  no field for another filter, a blend mode, a mask or a clip path.
 - **Tokens with modes.** A contract refers to tokens by name and contains no value for
   any of them, in any mode. A system's setup declares which modes there are. (The
-  implementation here compares each token's value in each mode.)
+  implementation here compares each token's value in each mode.) There is no way to state
+  a value that a component has only in one mode.
 - **Motion.** Transitions and animations are not carried.
 - **Leaving a resting value unsaid** (section 12) is how the implementation here works
   today. It is not yet settled as part of the format.

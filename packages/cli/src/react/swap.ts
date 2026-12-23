@@ -5,7 +5,7 @@ import path from "node:path";
 import ts from "typescript";
 import type { Project } from "./read-props";
 import { rulesIn } from "./add-lines";
-import { classesOf } from "./script-places";
+import { classesOf, sets } from "./script-places";
 
 /** One place in a stylesheet where a value stands that is to become another. `at`: where `from` starts in the text. `was`, `now`: as the report names them. */
 export interface Place {
@@ -26,31 +26,44 @@ export const MODULE = /\.module\.(css|scss|less|pcss)$/;
 export const uncommented = (file: string, text: string): string =>
   text.replace(/\.(scss|less)$/.test(file) ? /\/\*[\s\S]*?\*\/|(?<![:\w])\/\/[^\n]*/g : /\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
 
+/** A token as a stylesheet names one and nothing more, by its name: with a backslash before what CSS takes for no letter (0427). */
+export const TOKEN = /^var\((--(?:[^\\\s(),]|\\.)+)\)$/;
 /** A value of a stylesheet as the report names it: a token by its name. */
-export const named = (css: string): string => css.replace(/^var\((--[\w-]+)\)$/, "$1");
+export const named = (css: string): string => css.replace(TOKEN, "$1");
+/** A value where it stands as a word of its own. One in pixels can stand there in rem or em (0486). */
+export const wordOf = (value: string) => new RegExp(`(?<![\\w.#%-])(?:${value.replace(/[^\w-]/g, "\\$&")}${/px$/.test(value) ? "|calc\\([\\d.]+r?em\\s*\\*\\s*[\\d.]+\\)|-?[\\d.]+r?em" : ""})(?![\\w.%-])`, "gi");
+/** The new value for such a word, in the word's own unit by what one of it is worth now (0486). Undefined: the word is not the old value. A rem is 16px, or 10px on a page that makes it so. */
+export function inUnit(word: string, from: string, to: string): string | undefined {
+  const [, n, unit, times = 1] = /^(?:calc\()?(-?[\d.]+)(r?em)(?:\s*\*\s*([\d.]+)\))?$/i.exec(word) ?? [];
+  const [was, next, has] = [...[from, to].map((one) => Number(/^(-?[\d.]+)px$/.exec(one)?.[1])), Number(n) * Number(times)] as [number, number, number];
+  const worth = unit && /^r/i.test(unit) ? [16, 10].find((rem) => Math.abs(has * rem - was) < 0.01) : was / has;
+  return !unit || (worth && Number.isNaN(next)) ? to : worth ? `${Number((next / worth).toFixed(4))}${unit}` : undefined;
+}
 
 /**
  * Where a stylesheet has a value that is to become another (0037, 0088), outside comments. `from` and `to` are as a stylesheet says them.
  * A token is found as `var(--name)` with no fallback, and for another token only its name changes. A plain value is found as a word of its
- * own in the value of a declaration whose property can set one of `fields`: its name has the first word of the field's name in it, or it
- * is a custom property. Whether a place is the right one is not decided here.
+ * own, in whichever unit, in the value of a declaration whose property can set one of `fields`: its name has the first word of the field's
+ * name in it, or is another name for it (`inset`, `inline-size`), or it is a custom property. One in rem or em comes in pixels too, after it:
+ * what a small em is worth is known by a rounded length. Whether a place is the right one is not decided here.
  */
 export function placesOf(file: string, text: string, from: string, to: string, fields: string[] = []): Place[] {
   const bare = uncommented(file, text);
-  const [token, next] = [from, to].map((value) => /^var\(--([\w-]+)\)$/.exec(value)?.[1]);
-  const uses = token ? new RegExp(`var\\(\\s*--${token}\\s*\\)`, "g") : new RegExp(`(?<![\\w.#%-])${from.replace(/[^\w-]/g, "\\$&")}(?![\\w.%-])`, "gi");
+  const [token, next] = [from, to].map((value) => TOKEN.exec(value)?.[1]!.slice(2));
+  const uses = token ? new RegExp(`var\\(\\s*--${token.replace(/[^\w-]/g, "\\$&")}\\s*\\)`, "g") : wordOf(from);
   return [...bare.matchAll(uses)].flatMap((use) => {
-    const [at, was, now] = token && next ? [use.index + use[0].indexOf("--") + 2, token, next] : [use.index, use[0], to];
+    const [at, was, now] = token && next ? [use.index + use[0].indexOf("--") + 2, token, next] : [use.index, use[0], token ? to : inUnit(use[0], from, to)];
+    const all = now === undefined ? [] : now === to || from === to || token ? [now] : [now, to];
     const head = bare.slice(Math.max(...["{", ";", "}"].map((end) => bare.lastIndexOf(end, at))) + 1, at);
     const property = head.slice(0, head.indexOf(":")).trim();
-    const can = head.includes(":") && bare[at + bare.slice(at).search(/[{;}]/)] !== "{" && (property.startsWith("--") || fields.some((field) => property.includes(field.split("-")[0]!)));
-    return token || can ? [{ file, at, line: bare.slice(0, at).split("\n").length, from: was, to: now, was: named(from), now: named(to) }] : [];
+    const can = head.includes(":") && bare[at + bare.slice(at).search(/[{;}]/)] !== "{" && (property.startsWith("--") || fields.some((field) => property.includes(field.split("-")[0]!)) || sets(property, fields));
+    return token || can ? all.map((now) => ({ file, at, line: bare.slice(0, at).split("\n").length, from: was, to: now, was: named(token ? from : was), now: named(token ? to : now) })) : [];
   });
 }
 
-/** The text with these places changed. Nothing else in it is touched. */
+/** The text with these places changed. Nothing else in it is touched. What is added at one place stands in the order given. */
 export const withSwaps = (text: string, places: Place[]): string =>
-  [...places].sort((a, b) => b.at - a.at).reduce((now, place) => now.slice(0, place.at) + place.to + now.slice(place.at + place.from.length), text);
+  [...places].reverse().sort((a, b) => b.at - a.at).reduce((now, place) => now.slice(0, place.at) + place.to + now.slice(place.at + place.from.length), text);
 
 /**
  * Of the project's stylesheets in a component's bundle, those that style this component alone, as far as the project shows, and for each other one
@@ -85,8 +98,8 @@ export function ownSheets(project: Project, sheets: string[], file: string, expo
   const real = (one: ts.Symbol) => (one.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(one) : one);
   const exported = (module ? checker.getExportsOfModule(module) : []).filter((one) => real(one).flags & ts.SymbolFlags.Value);
   const rendered = exported.find((one) => one.name === exportName) ?? exported[0];
-  // A text, a number or true/false beside the component is styled by nothing (0091).
-  const plain = (one: ts.Symbol) => Boolean(checker.getTypeOfSymbol(real(one)).flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike));
+  // A text, a number, true/false or an enum beside the component is styled by nothing (0091).
+  const plain = (one: ts.Symbol) => Boolean(real(one).flags & ts.SymbolFlags.Enum || checker.getTypeOfSymbol(real(one)).flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike));
   // What the component is only a wrapper of (`forwardRef(Plain)`) is the component itself (0244).
   const within = new Set<ts.Symbol>();
   const unwrap = (node: ts.Node | undefined): void => {

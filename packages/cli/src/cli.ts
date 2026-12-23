@@ -161,6 +161,7 @@ function init(cwd: string, components: string[], out: IO["out"]): number {
   out("  code.styles: empty. Name the stylesheets every component needs, such as the tokens");
   out("  code.wrapper: not set. A system that needs a theme or a provider around every component names it there");
   out("  code.attributes: not set. Props that are attributes and no text that is shown (an address, a class name, an id) are named there");
+  out('  code.modes: not set. A dark theme, or any other, is compared once it is named there with what switches code to it: { "Dark": ".dark" }');
   const post = readdirSync(cwd).find((name) => /^(postcss\.config\.|\.postcssrc)/.test(name));
   if (post) out(`  code.plugins: not set, and this folder has ${post}. Stylesheets are read as they are written, not as PostCSS leaves them, until a built one is named under code.styles or a script named there runs it`);
   out("  figma.file: empty. Figma is not read until it names the file");

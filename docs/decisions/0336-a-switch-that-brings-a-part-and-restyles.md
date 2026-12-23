@@ -20,3 +20,5 @@ was (a badge, an icon in a row of its own), stays a property, as before.
 
 It is proposed once, for a new contract, as `restyling` is. A contract that exists keeps its kind. The set has twice the
 variants where the prop was a property.
+
+Since [0539](0539-a-text-that-changes-more-than-it-brings.md) a prop that only takes a shown element away is a variant too.

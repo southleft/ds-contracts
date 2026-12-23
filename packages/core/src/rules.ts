@@ -101,17 +101,18 @@ function* conditions(space: Space, withState: boolean, pool: Cell[], left: () =>
 }
 
 const sameIf = (cond: Record<string, string>, entries: Entries): boolean => Object.keys(cond).length === entries.length && entries.every(([key, value]) => cond[key] === value);
-const copy = (sets: Sets, keep: (part: string) => boolean = () => true): Sets =>
-  Object.fromEntries(Object.entries(sets).filter(([part]) => keep(part)).map(([part, fields]) => [part, { ...fields }]));
+const copy = (sets: Sets, keep: (part: string, field?: string) => boolean = () => true): Sets =>
+  Object.fromEntries(Object.entries(sets).filter(([part, fields]) => keep(part) && (!Object.keys(fields).length || Object.keys(fields).some((field) => keep(part, field)))).map(([part, fields]) => [part, Object.fromEntries(Object.entries(fields).filter(([field]) => keep(part, field)))]));
 
 /**
  * Changes rules so that every address in `wanted` unfolds to its value (null: to nothing) and
- * every other address of the space unfolds as before. Addresses outside the space are ignored.
+ * every other address of the space unfolds as before, but for a `free` one, which may unfold to anything, or, where `free` says "along", to what
+ * the others change to from the value it has (0551). Addresses outside the space are ignored.
  * The answer is a new object, kept small and readable: a field nothing is said about yet starts
  * from the resting combination, a value is edited in place where that is enough, and else the
  * least specific condition that fits is added.
  */
-export function settle(rules: Rules, wanted: Map<string, string | null>, space: Space): Rules {
+export function settle(rules: Rules, wanted: Map<string, string | null>, space: Space, free?: (address: string) => boolean | "along"): Rules {
   const out: Rules = { ...rules, styles: copy(rules.styles), when: rules.when.map((rule) => ({ ...rule, if: { ...rule.if }, set: copy(rule.set) })) };
   const all = cells(space);
   const inside = new Set(all.map(cellKey));
@@ -120,12 +121,15 @@ export function settle(rules: Rules, wanted: Map<string, string | null>, space: 
     const at = lookParts(address);
     if (at && inside.has(at.cell)) note(names, at.part, [at.field]);
   }
-  for (const [part, fields] of names) for (const field of fields) settleField(out, wanted, space, all, part, field);
+  for (const [part, fields] of names) for (const field of fields) {
+    const how = new Map(free && all.map((cell) => [cell, free(lookAddr(cell, part, field))]));
+    settleField(out, wanted, space, free ? all.filter((cell) => !how.get(cell)) : all, part, field, all.filter((cell) => how.get(cell) === "along"));
+  }
   return out;
 }
 
 /** Settles one field of one part, in `out` itself. */
-function settleField(out: Rules, wanted: Map<string, string | null>, space: Space, all: Cell[], part: string, field: string): void {
+function settleField(out: Rules, wanted: Map<string, string | null>, space: Space, all: Cell[], part: string, field: string, along: Cell[]): void {
   // What each combination has to unfold to: the wanted value, or else what it unfolds to now.
   const target = new Map<Cell, string | null>();
   // The rules that set this field. Nothing here writes another field, so they are found again only after a write.
@@ -161,6 +165,8 @@ function settleField(out: Rules, wanted: Map<string, string | null>, space: Spac
       if (!hit.some((cell) => wrong.has(cell))) continue;
       const value = target.get(hit[0]!) ?? null;
       if (hit.some((cell) => target.get(cell) !== value)) continue;
+      // An error's red border stays red under the pointer where only a gray one is drawn to change.
+      if (((from) => along.some((cell) => holds(entries, cell) && !from.has(now(cell))))(new Set(along.length ? hit.map(now) : []))) continue;
       // A rule with the same `if` takes the value, unless a later rule would then speak over it.
       const last = among[0]?.index ?? 0;
       let twin = last;
@@ -196,12 +202,13 @@ function settleField(out: Rules, wanted: Map<string, string | null>, space: Spac
 }
 
 /**
- * The rules without what no longer exists: parts that are not in `parts`, rules whose `if` names a prop,
+ * The rules without what no longer exists: parts that are not in `parts` and fields that are not in theirs, rules whose `if` names a prop,
  * an option or a state the space does not have, and rules that this leaves with nothing to set.
  */
-export function prune(rules: Rules, space: Space, parts: string[]): Rules {
+export function prune(rules: Rules, space: Space, parts: { name: string; fields: readonly string[] }[]): Rules {
   const known = (key: string, value: string) => (key === "state" ? [REST, ...space.states] : (space.props.find((prop) => prop.name === key)?.options ?? [])).includes(value);
-  const keep = (part: string) => parts.includes(part);
+  const held = new Map(parts.map(({ name, fields }) => [name, new Set(fields)]));
+  const keep = (part: string, field?: string) => held.has(part) && (field === undefined || held.get(part)!.has(field));
   const when = rules.when.flatMap((rule) => {
     const set = copy(rule.set, keep);
     const emptied = Object.keys(rule.set).length > 0 && !Object.keys(set).length;

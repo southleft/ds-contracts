@@ -1,6 +1,8 @@
 // The last agreed copy: what all sides said the last time they matched, fact by fact.
+import { addr } from "./address";
 import type { Value } from "./contract";
 import type { FigmaNames, FigmaSet } from "./figma";
+import type { Tree } from "./follow";
 import type { Rules } from "./look";
 import type { Decision, Relay } from "./merge";
 
@@ -31,6 +33,14 @@ export interface Base {
     figma: Rules;
     /** Options the contract got from another side whose look code has not shown yet. What code first shows there is where it stands. */
     unseen?: string[];
+    /** What a designer's own drawing was when it was agreed to be the contract's (0461): the part, the contract's drawing by its mark, and the print of the one in Figma. */
+    drawn?: Record<string, Record<string, string>>;
+    /** Code's elements as they were (0472). */
+    tree?: Tree;
+    /** The layers of the set that had no part when the contract was first held against it (0471): the part they are under, a slash and their name. */
+    extra?: string[];
+    /** What a layer says itself where its variable takes its value from the one the contract names (0252, 0482). */
+    tied?: Rules;
   };
 }
 
@@ -66,7 +76,10 @@ export function nextBase(prev: Base, decisions: Decision[], set: FigmaSet | null
     for (const [key, axis] of names.axes) {
       for (const [option, label] of axis.options) if (variant.values[axis.label] === label) row[key] = option;
     }
-    if (Object.keys(row).length) figma.variants[variant.nodeId] = row;
+    // An option of a property the set has lost is kept for as long as the prop is agreed on: what became of it is not settled yet (0474).
+    for (const [key, option] of Object.entries(prev.figma.variants[variant.nodeId] ?? {})) if (!names.axes.has(key) && facts[addr("props", key, "type")] !== undefined) row[key] = option;
+    // Beside a copy that has no name yet, the component's own variants are known by their ids (0491).
+    if (Object.keys(row).length || names.left) figma.variants[variant.nodeId] = row;
   }
   return { base: 1, id: prev.id, facts, figma, ...open };
 }

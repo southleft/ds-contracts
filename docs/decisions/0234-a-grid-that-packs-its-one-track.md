@@ -32,3 +32,8 @@ box, differed in 105 values; only the status run over the beta folders showed it
 
 Several items that the grid stretches to the widest of them, in a track that is packed to the middle, still
 read can't compare, with the reason as before. Figma has no frame for that without one more box.
+
+## Since 2026-12-22
+
+The one item of a grid can say where it stands by itself (`place-self: center`, `justify-self: end`). It is asked before the grid's own word, and stands there in
+the row or the column the grid is.

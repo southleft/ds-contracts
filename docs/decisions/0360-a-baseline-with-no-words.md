@@ -25,3 +25,8 @@ back before and a first form of this did not.
 
 A few lines. A contract that exists reads its row's alignment as a conflict, settled with `--prefer code`, and makes no margin box
 until it is made again.
+
+## Since 2026-12-22
+
+An item that is a block holding a line counts as any other. What its line keeps above and under is carried by itself by now ([0218](0218-the-room-a-line-keeps.md), [0511](0511-the-room-a-line-keeps-beside-a-block.md)), so where
+the browser put the item is all there is to say. That is asked of every contract.

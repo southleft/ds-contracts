@@ -27,6 +27,8 @@ As other cut drawings (0230), it is read for a new contract or one with `data-cu
 are the numbers of Chrome's light look, measured at eight times the size on 2026-12-15; a
 dark scheme or another browser draws its own, which is in the known limits.
 
+**Since 2026-12-21** it is drawn as a square in the middle of its box where a row stretches it, as a browser does.
+
 ## What it costs
 
 A dozen lines in the page and a row of the case table.

@@ -5,9 +5,9 @@ import type { FigmaFile, FigmaPicture, VariableWrite } from "./look";
 
 /** Also in packages/plugin/manifest.json. Change both or neither. */
 export const BRIDGE_PORT = 9410;
-export const PROTOCOL = 15;
-/** What the plugin says of a drawing no color was written to: a side with no value that sync writes to all the same (0303). */
-export const UNWRITTEN = "no color has been written to it yet";
+export const PROTOCOL = 16;
+/** What is said of a drawing no color was written to: a side with no value that sync writes to all the same (0303). So is a field the tool did not know when it drew the set (0438). */
+export const UNWRITTEN = "nothing has been written to it yet";
 /** What the CLI may ask of the plugin. The plugin's window passes on nothing else that comes over the bridge. */
 export const ASKS: readonly string[] = ["read", "apply", "press", "pictures", "images", "tokens"];
 /** Whether two file keys name one file. No key is no match: a node id counts only in a file both sides name. */
@@ -52,6 +52,8 @@ export interface ApplyTarget {
   /** Left out when the first operation creates the set. */
   nodeId?: string;
   ops: Op[];
+  /** How many options each variant property of the set has: the CLI counts the copies a write makes with it, and waits that much longer (0066). */
+  has?: Record<string, number>;
 }
 export interface ApplyItem {
   key: string;

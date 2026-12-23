@@ -18,7 +18,7 @@ that is not so.
 
 ## Decision
 
-**The dry run asks each prop edit the same question the write asks (`unplanned` in `write-props.ts`),
+**The dry run asks each prop edit the same question the write asks (`planned` in `write-props.ts`),
 and puts an edit that cannot be made under "By hand", with the write's own words.**
 
 - The question writes nothing. It is the write's own `plan`, which finds the text to change or says
@@ -28,5 +28,5 @@ and puts an edit that cannot be made under "By hand", with the write's own words
 
 ## What it does not do
 
-- It does not write to a props file of another name. Where a library keeps its props is its own way,
-  and no setup key names it yet.
+- It did not write to a props file of another name. Since [0543](0543-an-edit-of-the-props-goes-where-they-are-declared.md)
+  the write follows the props to the file that declares them, and what it refuses is no longer listed as settled by a sync.

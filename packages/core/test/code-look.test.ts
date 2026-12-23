@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { MOUNT_LIMIT, codeLook, families, leavable, proposeAnatomy, reachFor, renderPlan, restyling, seenDefaults, stateChanges, wordless } from "../src/code-look";
+import { MOUNT_LIMIT, codeLook, families, leavable, proposeAnatomy, reachFor, renderPlan, restyling, seenDefaults, stateChanges, trueByDefault, withNone, wordless } from "../src/code-look";
 import type { CodeLook } from "../src/code-look";
-import { BOX_FIELDS, DEFAULT_NAMES, RADII, TEXT_FIELDS, WIDTHS, shownWords } from "../src/index";
-import type { Anatomy, CodeComponent, Contract, Part, RawLook, RawNode, RenderCase, Space } from "../src/index";
+import { follow } from "../src/follow";
+import { BOX_FIELDS, DEFAULT_NAMES, RADII, TEXT_FIELDS, WIDTHS, cellKey, cells, shownWords } from "../src/index";
+import { color, cssColor } from "../src/look";
+import type { Anatomy, CodeComponent, CodeProp, Contract, Part, RawLook, RawNode, RenderCase, Space } from "../src/index";
 import { component, el, look, prop, tokens } from "./raw";
 
 const pick = (name: string, options: string[], rest?: string) => prop(name, "enum", rest === undefined ? { options } : { options, default: rest });
@@ -68,7 +70,8 @@ const toastAnatomy = root({
 
 /** How many values a box and a text carry. */
 // Code has a word on every field of a box but the width it is shown at (0050).
-const [B, T] = [BOX_FIELDS.length - 1, TEXT_FIELDS.length];
+// A text that shows a prop has no word on which words it says (0437).
+const [B, T] = [BOX_FIELDS.length - 1, TEXT_FIELDS.length - 1];
 /** The four border widths, or the four corner radii, each with its value: one for all, or several in CSS order. */
 const widths = (...values: string[]) => Object.fromEntries(WIDTHS.map((field, i) => [field, values[i % values.length]!]));
 const radii = (...values: string[]) => Object.fromEntries(RADII.map((field, i) => [field, values[i % values.length]!]));
@@ -152,6 +155,11 @@ describe("renderPlan", () => {
     // The last is the mount at rest with it given as false, to see whether it is true by default (0279).
     expect(renderPlan(card, "disabled").at(-1)!.without).toBe("=bordered");
   });
+  it("tells from the look what a true/false prop is by default where code does not say: true, false, or neither where it depends on another prop (0279, 0538)", () => {
+    const tag = component("Tag", [pick("size", ["sm", "lg"], "lg"), { ...flag("round"), absent: true }]);
+    const told = (left: (size: string) => boolean) => ((raw) => [trueByDefault(raw, tag), trueByDefault(raw, tag, false)])(look(tag, ({ values, props }) => el("b", "", "", { "border-top-left-radius": props.round ?? left(values.size!) ? "8px" : "0px" })));
+    expect([told(() => true), told(() => false), told((size) => size === "lg")]).toEqual([[["round"], []], [[], ["round"]], [[], []]]);
+  });
   it("refuses a component that needs more mounts than the limit", () => {
     const axes = ["a", "b", "c"].map((name) => pick(name, ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], "0"));
     expect(renderPlan(component("Wide", [...axes.slice(1), pick("a", Array.from({ length: 15 }, (_, n) => `${n}`), "0")]), "disabled")).toHaveLength(MOUNT_LIMIT);
@@ -182,7 +190,7 @@ describe("renderPlan", () => {
 
 describe("true/false props that are drawn as variants", () => {
   const card = component("Card", [pick("tone", ["a", "b"]), flag("wide"), flag("dense", true), flag("plain"), flag("badge")]);
-  const draw = ({ props }: RenderCase) => el("div", "", "", { "padding-top": props.wide ? "8px" : "4px", opacity: props.dense ? "1" : "0.5" }, props.badge ? [el("i", "", "")] : []);
+  const draw = ({ props }: RenderCase) => el("div", "", "", { "padding-top": props.wide ? "8px" : "4px", opacity: props.dense ? "1" : "0.5" }, props.badge ? [el("i", "", ""), el("i", "", "")] : []);
   it("finds the ones that change how what is there looks: not one that changes nothing, nor one that brings an element", () => {
     expect(restyling(look(card, draw), card, "disabled")).toEqual(["wide", "dense"]);
     // One that brings an element and changes the component's own element too is drawn as a variant (0336).
@@ -197,6 +205,43 @@ describe("true/false props that are drawn as variants", () => {
     const moved = component("Moved", [flag("loading")]);
     const words = ({ props }: RenderCase) => el("button", "", "", {}, [el("span", "content", props.loading ? "" : "Label", {}, props.loading ? [el("svg", "", ""), el("span", "right", "Label")] : [])]);
     expect(restyling(look(moved, words), moved, "disabled")).toEqual(["loading"]);
+    // A compiler that names every value gives an element other classes for each: it is known by its place among those of its tag (0466). That is asked last,
+    // or the first here would be held against the second, which stands before it with the prop on and does not change.
+    const atomic = component("Atomic", [flag("checked"), flag("badge")]);
+    const dyed = ({ props }: RenderCase) => el("label", "", "", {}, [
+      el("span", props.checked ? "ae af" : "ab ac", "", { "background-color": props.checked ? "#0064fa" : "#ffffff" }, props.checked ? [el("svg", "", "")] : []),
+      ...((all) => (props.badge ? [all[1]!, el("span", "ag", "", {}, [el("i", "", "")])] : all))([el("span", "ad", "", { opacity: "0.5" }), el("span", "ah", "")]),
+    ]);
+    // The badge takes the first of the two away, and a property in Figma shows a layer and hides none: one that takes an element away is a variant too (0539).
+    expect(restyling(look(atomic, dyed), atomic, "disabled")).toEqual(["checked", "badge"]);
+    const fold = component("Fold", [flag("open", true), flag("folded")]);
+    expect(restyling(look(fold, ({ props }) => el("div", "", "", {}, [el("b", "", "Title"), ...(props.open ? [el("p", "", "More")] : []), ...(props.folded ? [] : [el("i", "", "Body")])])), fold, "disabled")).toEqual(["folded"]);
+  });
+  it("finds the ones that move something, and says what they do in a contract that has one as a true/false property (0544)", () => {
+    const button = component("Button", [flag("right"), text("children")]), row = { display: "flex" }, words = (says: string) => el("span", "", says);
+    const mark = (d: string): RawNode => ({ ...el("svg", "", "", { display: "inline", width: "16px", height: "16px" }), svg: `<svg viewBox="0 0 16 16"><path d="${d}"/></svg>` }), icon = mark("M3 8h10");
+    const told = (body: (right: boolean) => RawNode) => ((raw) => [restyling(raw, button, "disabled"), read(raw, proposeAnatomy(raw, button, names("children")), button).notCarried])(look(button, ({ props }) => body(props.right === true)));
+    const moves = [["right"], ["right: it changes z-order of root, which a true/false property cannot carry", HINT("right")]];
+    // An icon before or after the words, which have an element or are the button's own, and a sign of code's own before or after them.
+    expect(told((right) => el("button", "", "", row, right ? [words("dsc:children"), icon] : [icon, words("dsc:children")]))).toEqual(moves);
+    expect(told((right) => ({ ...el("button", "", "dsc:children", row, [icon]), textAt: right ? 0 : 1 }))).toEqual(moves);
+    expect(told((right) => el("button", "", "", row, right ? [words("dsc:children"), words("$")] : [words("$"), words("dsc:children")]))[0]).toEqual(["right"]);
+    // One more drawing before the one that is there moves nothing.
+    expect(told((right) => el("button", "", "", row, [...(right ? [mark("M1 8l5 5")] : []), words("dsc:children"), icon]))).toEqual([[], []]);
+    // As a variant it is the order of the parts.
+    const turned = look(button, ({ props }) => el("button", "", "", row, props.right ? [words("dsc:children"), icon] : [icon, words("dsc:children")]), ["right"]);
+    expect(["false", "true"].map((on) => at(read(turned, proposeAnatomy(turned, button, names("right", "children")), button, { props: [{ name: "right", options: ["false", "true"] }], states: [] }), `right=${on}/default`)["root/z-order"])).toEqual(["auto", "children svg"]);
+  });
+  it("finds the ones that change only the words, which a text has for each combination (0437)", () => {
+    const shown = component("Shown", [flag("open"), text("label"), text("other")]);
+    const turns = (draw: (open: boolean) => RawNode) => restyling(look(shown, ({ props }) => draw(Boolean(props.open))), shown, "disabled").length > 0;
+    const words = (before: string, after: string, css: Record<string, string> = {}, more: Partial<RawNode> = {}) => turns((open) => el("button", "", "", {}, [{ ...el("span", "", open ? after : before, css), ...more }]));
+    expect([words("Show", "Hide"), words("dsc:label", "dsc:other"), words("dsc:label", ""), words("", "On")]).toEqual([true, true, true, true]);
+    // Beside an element the prop brings, one that stays is known by its words.
+    expect(turns((open) => el("p", "", open ? "Hide" : "Show", {}, open ? [el("i", "", "")] : []))).toBe(true);
+    expect(turns((open) => el("p", "", "", {}, [...(open ? [el("span", "", "New")] : []), el("span", "", "One")]))).toBe(false);
+    // A text that shows a prop has no words of its own, which is named; nobody sees words kept for a screen reader; and an instance has one set of words (0167).
+    expect([words("dsc:label", "Loading"), words("Show", "Hide", { display: "none" }), words("Show", "Hide", {}, { made: { id: "badge", props: {} } })]).toEqual([false, false, false]);
   });
   it("mounts every combination of them, and each other true/false prop switched alone on top", () => {
     const plan = renderPlan(card, "disabled", ["wide", "dense"]);
@@ -237,6 +282,35 @@ describe("families and stateChanges", () => {
     const lit = look(plainBox, ({ state }) => el("div", "", "", { "background-color": state === "hover" ? "rgb(9, 9, 9)" : "rgba(0, 0, 0, 0)" }));
     expect(stateChanges(lit)).toEqual({ hover: true, active: true, "focus-visible": false });
     expect(stateChanges({ tokens, mounts: buttonLook.mounts.filter((mount) => !["active", "hover"].includes(mount.state)) })).toEqual({ "focus-visible": true });
+  });
+  it("looks at whatever a field of the part is told from: words, and what lies beyond the styles most fields are made of (0433, 0437)", () => {
+    const [on, hash] = [component("On", [flag("on")]), "a".repeat(40)];
+    // The states and the true/false props that change these styles of an element in a row, or of one out of the layout: a box, or with `more` a box with words, a drawing or an image.
+    const seen = (css: (lit: boolean) => Record<string, string>, tag = "i", more: (lit: boolean) => Partial<RawNode> = () => ({})) => {
+      const raw = { ...look(on, ({ props, state }) => ((lit) => el("div", "", "", { display: "flex", position: "relative" }, [{ ...el(tag, "", "", { ...square(16), "transform-origin": "8px 8px", ...css(lit) }), ...more(lit) }]))(Boolean(props.on) || state === "hover")), pictures: { [hash]: { path: "src/a.png", type: "image/png", bytes: "AAAA" } } };
+      return [stateChanges(raw).hover, restyling(raw, on, "disabled").length > 0];
+    };
+    const [words, drawn, made] = [() => ({ text: "Words" }), () => ({ svg: "<svg/>" }), () => ({ made: { id: "badge", props: {} } })];
+    const line = (css: Record<string, string>) => (lit: boolean): Record<string, string> => ({ "text-decoration-line": "underline", ...(lit ? css : {}) });
+    const pale = (lit: boolean): Record<string, string> => ({ "text-decoration-line": "underline", "text-decoration-color": lit ? "rgb(0, 0, 0)" : "rgb(200, 200, 200)" });
+    for (const css of [pale, line({ "text-decoration-style": "dotted" }), line({ "text-decoration-style": "dashed" }), line({ "text-decoration-thickness": "2px" }), line({ "text-underline-offset": "4px" })]) expect(seen(css, "i", words)).toEqual([true, true]);
+    const only = (css: Record<string, string>, always: Record<string, string> = {}, more = (): Partial<RawNode> => ({}), tag = "i") => seen((lit) => ({ ...always, ...(lit ? css : {}) }), tag, more);
+    const [out, turn, blur, axes] = [{ position: "absolute", top: "2px", left: "2px" }, { transform: "matrix(-1, 0, 0, -1, 0, 0)" }, { filter: "blur(2px)" }, { "font-variation-settings": '"wdth" 80' }];
+    expect([only(turn), only({ transform: "matrix(1, 0, 0, 1, 16, 0)" }, out), only(blur), only({ "flex-wrap": "wrap" }, { display: "flex" }), only(axes, {}, words)]).toEqual(Array(5).fill([true, true]));
+    const fade = { "background-image": "linear-gradient(90deg, rgb(0, 0, 0) 0%, rgb(255, 255, 255) 100%)", "background-size": "100% 100%", "background-position": "0% 0%" };
+    expect([only({ "background-size": "200% 100%" }, fade), seen(() => ({}), "img", (lit) => ({ picture: (lit ? "a" : "b").repeat(40), natural: [16, 16] }))]).toEqual([[true, true], [true, true]]);
+    // The size of an item comes from its flex-basis too, or from what it gives away, its place from the point it is turned about, and an image from how it is fitted.
+    expect([only({ "flex-basis": "60px", "inline-size": "60px" }, { width: "auto", "flex-basis": "40px", "inline-size": "40px" }), only({ "flex-shrink": "1", "inline-size": "10px" }, { width: "16px", "flex-shrink": "0" }), only({ "transform-origin": "0px 0px" }, { ...out, ...turn }), only({ "object-fit": "contain" }, { "object-fit": "cover" }, () => ({ picture: hash, natural: [32, 16] }), "img")]).toEqual(Array(4).fill([true, true]));
+    expect(seen(() => ({}), "::before", (lit) => ({ text: lit ? "On" : "Off" }))).toEqual([true, true]);
+    // Nor is it a change where no field then says another word: an underline that is not there, and what a transform does that is not carried, which is named as that.
+    expect([only({ "text-decoration-thickness": "2px" }, {}, words), only({ transform: "matrix(1, 0, 0, 1, 0, 1)" }), only({ transform: "matrix(1.1, 0, 0, 1.1, 0, 0)" }, out), only({ filter: "contrast(2)" })]).toEqual(Array(4).fill([false, false]));
+    // Or where neither look can be said: a picture smaller than its box.
+    expect(only({ "background-size": "12px" }, { "background-image": `url(#${hash})`, "background-size": "10px", "background-repeat": "no-repeat" })).toEqual([false, false]);
+    // Nor where the part has no such field: a text alone has no turn, no blur and no background, a drawing no blur, a component in this one no turn, and what has no words no underline and no axes.
+    const icon = (css: Record<string, string>, always = {}) => only(css, always, drawn, "svg");
+    expect([only(turn, {}, words), only(blur, {}, words), only({ "backdrop-filter": "blur(2px)" }, {}, words), icon(blur), icon(axes), icon({ "background-size": "200% 100%" }, fade), only(turn, {}, made), seen(pale), only(axes)]).toEqual(Array(9).fill([false, false]));
+    // A drawing has a turn, a text a place, and words in a box have what the box has.
+    expect([icon(turn), only({ transform: "matrix(1, 0, 0, 1, 16, 0)" }, out, words), only(turn, { width: "16px" }, words), only(blur, { "background-color": "rgb(9, 9, 9)" }, words)]).toEqual(Array(4).fill([true, true]));
   });
   it("looks at every element, at border colors only where there is a border, and at a flipped mount against the same mount at rest", () => {
     const edged = (border: Record<string, string>) => stateChanges(look(component("Box", [flag("on")]), ({ state, props }) => {
@@ -306,6 +380,29 @@ describe("codeLook", () => {
     const moved = at(read(look(card, () => el("div", "", "", {}, [el("span", "", "", { "font-size": "10px" }), title])), anatomy, card));
     expect([moved["title/font-size"], moved["root/gap"]]).toEqual(["can't: the element found in code does not show the title prop", "0px"]);
   });
+  it("takes a text's own words as a browser shows them, and never says the tool's sample words (0347, 0437)", () => {
+    const words = (of: CodeComponent, own: string, shown: string) => {
+      const seen = read(look(of, () => el("div", "", "", {}, [el("b", "", shown)])), root({ b: says(own, "b") }), of);
+      return [at(seen)["b/content"], ...seen.notCarried.filter((line) => line.startsWith("b:"))];
+    };
+    // A layer in Figma has every blank it was given, and a browser shows a run of them as one and none at the ends. That is said, and no difference.
+    const blanks = (own: string) => `b: a browser shows a run of blanks as one, and none at the ends of words: those in ${JSON.stringify(own)} are not carried`;
+    expect(["Save ", "Save  as", " "].map((own) => words(plainBox, own, own.replace("  ", " ").replace(/ $/, "")))).toEqual(["Save ", "Save  as", " "].map((own) => ["auto", blanks(own)]));
+    // Code can show one: before the words of an ::after, or where it keeps them (white-space: pre).
+    expect([words(plainBox, "Save", "Save  as"), words(plainBox, "Save  as", "Save  as")]).toEqual([['"Save  as"'], ["auto"]]);
+    // Words on two lines are another look than the same ones on one, until code keeps its line breaks (white-space: pre-line).
+    expect(["One two", "One\ntwo"].map((shown) => words(plainBox, "One\ntwo", shown))).toEqual([['"One two"'], ["auto"]]);
+    // A prop's default with a break in it is mounted with sample words, so that the browser folds the break is said (0553).
+    const fold = (css: Record<string, string>) => read(look(plainBox, () => el("div", "", "", {}, [el("b", "", "dsc:label", css)])), root({ b: shows("label", "b") }), component("Tag", [{ ...text("label"), default: "One\ntwo" }])).notCarried;
+    expect([fold({}), fold({ "white-space": "pre-line" })]).toEqual([["b: a browser shows the line break in the default of label as a blank. It shows where the styles say white-space: pre-line"], []]);
+    // The tool's sample words are never a part's. Where a prop's stand in place of the part's own, the two can't be compared; among others they are the prop's default, and that is said.
+    const tag = component("Tag", [text("label")]);
+    const said = (it: string) => `b: it shows a text prop's words among others, which a text property cannot carry: the set shows "${it}" there`;
+    expect([words(tag, "Off", "dsc:label"), words(tag, "Label:", "dsc:label:")]).toEqual([['can\'t: it shows the text prop "label", and the contract has words of the part\'s own'], ["auto", said("Label:")]]);
+    // The words a contract has for a prop (0099) can be a part's own too, here or in another option, or stand in them.
+    const save = component("Save", [{ ...text("label"), shown: "Save" }]);
+    expect([words(save, "Save", "Save"), words(save, "Off", "Save"), words(save, "Save all", "Save all"), words(save, "Label:", "Save:")]).toEqual([["auto"], ['"Save"'], ["auto"], ["auto", said("Label:")]]);
+  });
   it("reads can't compare where the parts that fill one box did not come out even, as they do in Figma", () => {
     const row = (one: string, two: string) => look(plainBox, () => el("div", "", "", { display: "flex", width: "400px" }, [
       el("i", "", "", { "flex-grow": "1", "inline-size": one }), el("b", "", "", { "flex-grow": "1", "inline-size": two }), el("u", "", "", { "inline-size": "40px" }),
@@ -342,6 +439,53 @@ describe("codeLook", () => {
     // What a box clips all of is not displayed, and is shown as well.
     const clipped = look(plainBox, () => el("div", "", "", flex, [el("i", "", "", { display: "none", "dsc-beyond": "1" })]));
     expect([at(read(clipped, root({ far: { bindings: sel("i") } })))["far/display"], also(clipped, root({ far: { bindings: sel("i") } }))["far/display"]]).toEqual(["none", "shown"]);
+    // One told to grow, in a box with no room to give it, fills it as well. Its own words are no part that grows: they hug in the middle of it (0426).
+    const tab = look(plainBox, () => el("div", "", "", flex, [el("a", "", "One", { display: "flex", "flex-grow": "1", "flex-basis": "40px", "justify-content": "center", "inline-size": "40px" })]));
+    const words = root({ tab: { bindings: sel("a"), parts: { label: says("One") } } });
+    expect([at(read(tab, words))["tab/width"], also(tab, words)["tab/width"], at(read(tab, words))["label/width"], also(tab, words)["label/width"]]).toEqual(["40px", "fill", "hug", undefined]);
+  });
+  it("gives a drawing that is all of its box that word too, but not one a least or a largest size holds, which is named: a drawing has no field for it (0426)", () => {
+    const pen = root({ icon: { svg: "<svg/>", bindings: sel("svg") } });
+    const drawn = (css: Record<string, string>) => look(plainBox, () => el("div", "", "", { display: "flex", position: "relative", "inline-size": "200px" }, [{ ...el("svg", "", "", { width: "24px", height: "24px", ...square(24), "dsc-filled": "width", ...css }), svg: "<svg/>" }]));
+    const also = (css: Record<string, string>, field = "width") => [read(drawn(css), pen).also.get(`look/-/default/icon/${field}`), read(drawn(css), pen).notCarried];
+    expect([also({}), also({ "max-width": "24px" }), also({ "max-width": "300px" }), also({ "min-width": "24px" }), also({ "max-width": "50%" }), also({ padding: "2px", width: "28px", height: "28px", "max-width": "24px" })]).toEqual([
+      ["fill", []], [undefined, ["icon: max-width is not carried (24px)"]], ["fill", []], [undefined, ["icon: min-width is not carried (24px)"]], [undefined, ["icon: max-width is not carried (50%)"]], [undefined, ["icon: max-width is not carried (24px)"]],
+    ]);
+    // Out of the layout it is held to both sides then, and to one where a limit holds it. Nor does one that grows up to a limit fill.
+    const placed = { position: "absolute", left: "0px" };
+    expect([also(placed, "right")[0], also({ ...placed, "max-width": "24px" }, "right")[0]]).toEqual(["0px", undefined]);
+    const grows = { "flex-grow": "1", "dsc-filled": "height" };
+    expect([also(grows), also({ ...grows, "max-width": "24px" })]).toEqual([["fill", []], [undefined, ["icon: max-width is not carried (24px)"]]]);
+    // A drawing has no line of its own.
+    expect(also({ "dsc-filled": "height", "min-height": "24px", "line-height": "24px" }, "height")).toEqual([undefined, ["icon: min-height is not carried (24px)"]]);
+  });
+  it("names a least or a largest size that holds a text, which has no field for it either: not one that holds nothing, as a least height of one line does, nor one its box has (0426)", () => {
+    const label = component("Label", [text("label")]);
+    const words = (css: Record<string, string>, selector?: string) => read(look(label, () => ((all) => (selector ? el("div", "", "", { display: "flex", "inline-size": "200px", "block-size": "20px" }, [el(selector, "", "dsc:label", all)]) : el("div", "", "dsc:label", all)))({ "line-height": "20px", "inline-size": "80px", "block-size": "20px", ...css })), root({ label: shows("label", selector) }), label).notCarried;
+    expect([words({ "min-width": "80px" }, "span"), words({ width: "100%", "max-width": "80px" }, "span"), words({ "max-width": "50%", "min-height": "30px", "block-size": "30px" }, "span")]).toEqual([
+      // One whose words reach the largest width it has is as wide as that, with nothing to name (0525).
+      ["label: min-width is not carried (80px)"], [], ["label: max-width is not carried (50%)", "label: min-height is not carried (30px)"],
+    ]);
+    // The tool writes `min-height: 1lh` for a text whose default is blank (0435), and the browser gives it in pixels. A line height that is not stated is at most 1.5.
+    const unstated = { "line-height": "normal", "font-size": "14px", "min-height": "17px", "block-size": "17px" };
+    expect([words({ "min-width": "60px", "max-width": "90px" }, "span"), words({ width: "80px", "min-width": "80px" }, "span"), words({ "min-width": "80px" }), words({ "min-height": "20px" }, "span"), words(unstated, "span")]).toEqual(Array(5).fill([]));
+  });
+  it("keeps the largest width of the component's own element, whose words reach it, as a frame's: it fills up to it (0525)", () => {
+    const note = component("Note", [text("label")]), css = { display: "block", "inline-size": "200px", "max-width": "200px", "block-size": "20px", "line-height": "20px" };
+    const got = at(read(look(note, () => el("div", "", "dsc:label", css)), root({ label: shows("label") }), note));
+    expect([got["root/width"], got["root/max-width"]]).toEqual(["fill", "200px"]);
+  });
+  it("reads the size of a text with no words as that of one with words, where the browser gives it a line (0435)", () => {
+    const sizes = (box: Record<string, string>, css: Record<string, string> = {}, words = "") => {
+      const got = at(read(look(plainBox, () => el("div", "", "", box, [el("p", "", words, { "inline-size": "0px", "block-size": "20px", ...css })])), root({ label: says(words, "p") })));
+      return [got["label/width"], got["label/height"]];
+    };
+    const [row, column, grid] = [{ display: "flex" }, { display: "flex", "flex-direction": "column" }, { display: "grid", "grid-template-columns": "1fr 40px" }];
+    const cases = [[{ ...row, "align-items": "flex-start" }], [row], [row, { "flex-grow": "1" }], [row, { width: "{space-4}", "inline-size": "16px" }], [column], [column, { height: "32px", "block-size": "32px" }], [{}], [grid]] as const;
+    expect(cases.map(([box, css]) => sizes(box, css))).toEqual([["hug", "hug"], ["hug", "hug"], ["fill", "fill"], ["{space-4}", "fill"], ["fill", "hug"], ["fill", "32px"], ["fill", "hug"], ["fill", "fill"]]);
+    expect(cases.map(([box, css]) => sizes(box, css, "Hi"))).toEqual(cases.map(([box, css]) => sizes(box, css)));
+    // At no height it is a box with nothing in it, as before.
+    expect(sizes({ ...row, "align-items": "flex-start" }, { "block-size": "0px" })).toEqual(["0px", "0px"]);
   });
   it("reads a box whose elements have no part as large as it is laid out: a frame in Figma would hug nothing", () => {
     // A track with a bar in it that the contract has no part for. It hugs the bar in code; in Figma nothing is in it.
@@ -376,10 +520,28 @@ describe("codeLook", () => {
   it("names a size an aspect-ratio leaves open where it is not exact: the other size is not in pixels, or the box was not laid out as the ratio says", () => {
     const high = (css: Record<string, string>) => at(read(look(plainBox, () => el("div", "", "", { "aspect-ratio": "1 / 1", ...css })), { root: {} }))["root/height"];
     expect(high({ width: "40px", "inline-size": "40px", "block-size": "40px" })).toBe("40px");
-    expect(high({ "inline-size": "200px", "block-size": "200px" })).toBe("can't: its height follows its width, which is not in pixels (aspect-ratio: 1 / 1)");
+    expect(high({ display: "inline-block", "inline-size": "200px", "block-size": "200px" })).toBe("can't: its height follows its width, which is not in pixels (aspect-ratio: 1 / 1)");
     expect(high({ width: "40px", "inline-size": "40px", "block-size": "64px" })).toBe("can't: its height is not what its aspect-ratio gives: it is stretched, or what is in it pushes it (aspect-ratio: 1 / 1)");
     // Without a ratio nothing changes: the height is the layout's.
     expect(high({ "aspect-ratio": "auto", width: "40px" })).toBe("hug");
+  });
+  it("gives a box with a ratio the size its layout gives it, the width first, and lets the other follow (0488)", () => {
+    const sizes = (box: Record<string, string>, laid: [number, number], css: Record<string, string> = {}, beside: Record<string, string> = {}) => {
+      const item = el("p", "", "", { "aspect-ratio": "2 / 1", "inline-size": `${laid[0]}px`, "block-size": `${laid[1]}px`, ...css });
+      const got = at(read(look(plainBox, () => el("div", "", "", { width: "240px", ...box }, [item, el("i", "", "", { display: "block", ...beside })])), root({ p: { bindings: sel("p") }, i: { bindings: sel("i") } })));
+      return [got["p/width"], got["p/height"]];
+    };
+    const [flex, column, two] = [{ display: "flex" }, { display: "flex", "flex-direction": "column" }, { display: "grid", "grid-template-columns": "1fr 1fr" }];
+    // A block, an item stretched across a column, one that grows along a row, and one in a share of a grid.
+    expect([sizes({}, [240, 120]), sizes(column, [240, 120]), sizes(flex, [120, 60], { "flex-grow": "1", "flex-basis": "0%" }), sizes(two, [120, 60], {}, { "inline-size": "120px" })])
+      .toEqual([["fill", "120px"], ["fill", "120px"], ["fill", "60px"], ["fill", "60px"]]);
+    // As high as its row, with a width that follows; and stretched to something else than the ratio gives, in a flex box, which wins there.
+    expect([sizes({ ...flex, height: "40px" }, [80, 40]), sizes(flex, [100, 160], { width: "100px" }, { height: "160px", "block-size": "160px" })]).toEqual([["80px", "fill"], ["100px", "fill"]]);
+    // One as wide as its track of pixels is that wide. Shares that are not even are named, with a ratio or without.
+    expect(sizes({ ...two, "grid-template-columns": "100px 1fr" }, [100, 50])).toEqual(["100px", "50px"]);
+    const uneven = "can't: it fills its box unevenly with another part that fills it; in Figma such parts are even";
+    expect([sizes(two, [160, 80], {}, { "inline-size": "80px" }), sizes(two, [160, 80], { "aspect-ratio": "auto" }, { "inline-size": "80px" })])
+      .toEqual([[uneven, "can't: its height follows its width, which is not in pixels (aspect-ratio: 2 / 1)"], [uneven, "80px"]]);
   });
   it("reads a plain block of blocks as a column, and the space between items as the gap, whatever makes it", () => {
     const p = (css: Record<string, string> = {}) => el("p", "", "x", css);
@@ -393,14 +555,18 @@ describe("codeLook", () => {
     expect(box(flex, [p({ "margin-right": "{space-2}" }), p({ "margin-right": "{space-2}" }), p()])["root/gap"]).toBe("{space-2}");
     expect(box({ ...flex, gap: "{space-1}" }, [p({ "margin-right": "4px" }), p()])["root/gap"]).toBe("8px");
     expect(box({ ...flex, "flex-direction": "column", gap: "{space-1}" }, [p({ "margin-right": "4px" }), p()])["root/gap"]).toBe("{space-1}");
-    // Two items with an auto margin between them, and no other room there, stand at the two ends: space-between, whatever the box says. Any other room, an auto
-    // margin on an outer side, or a third item is another thing.
+    // A margin under zero takes room off the gap, and what is left is no token's worth: that of a shift in the row (0439), or one of the styles' own.
+    const beside = (css: Record<string, string>) => box({ ...flex, gap: "{space-2}" }, [p(css), p()])["root/gap"];
+    expect([beside({ "margin-left": "2px", "margin-right": "-2px" }), beside({ "margin-right": "{space-1}" })]).toEqual(["6px", "12px"]);
+    expect(box({}, [p({ "margin-bottom": "{space-2}" }), p({ "margin-top": "-2px" })])["root/gap"]).toBe("6px");
+    // Two items with an auto margin between them stand at the two ends: space-between, whatever the box says, with the room that is left there at the least as the
+    // gap. An auto margin on an outer side, or a third item, is another thing.
     const pushed = (css: Record<string, string>, ...items: RawNode[]) => { const got = box({ ...flex, ...css }, items); return [got["root/justify-content"], got["root/gap"]]; };
     const named = "can't: an item is pushed away by an auto margin";
     expect([pushed({}, p({ "margin-right": "auto" }), p()), pushed({ "justify-content": "center" }, p(), p({ "margin-left": "auto" })), pushed({ "flex-direction": "column" }, p({ "margin-bottom": "auto" }), p())])
       .toEqual(Array(3).fill(["space-between", "0px"]));
     expect([pushed({ gap: "8px" }, p({ "margin-right": "auto" }), p()), pushed({}, p({ "margin-right": "auto" }), p({ "margin-left": "4px" })), pushed({}, p({ "margin-right": "auto" }), p(), p())])
-      .toEqual(Array(3).fill(["flex-start", named]));
+      .toEqual([["space-between", "8px"], ["space-between", "4px"], ["flex-start", named]]);
     expect(pushed({}, p({ "margin-left": "auto", "margin-right": "auto" }), p())).toEqual(["flex-start", named]);
     // Items that overlap have a gap under zero (0095).
     expect(box(flex, [p(), p({ "margin-left": "-4px" })])["root/gap"]).toBe("-4px");
@@ -408,6 +574,68 @@ describe("codeLook", () => {
     expect(box({}, [p({ "margin-bottom": "8px" }), p({ position: "absolute" }), p({ display: "none" })])).toMatchObject({ "root/flex-direction": "column", "root/gap": "0px" });
     const not = "can't: its layout is not a row or a column";
     expect([box({}, [p(), el("b", "", "y", { display: "inline" })])["root/flex-direction"], box({}, [p({ float: "left" })])["root/flex-direction"]]).toEqual([not, not]);
+  });
+  it("keeps the token of a gap that is worth nothing now, and takes none for a room it does not give (0488)", () => {
+    const got = (css: Record<string, string>, first: Record<string, string>, off = "space-1") => {
+      const box = el("div", "", "", css, [el("p", "", "x", first), el("p", "", "x")]);
+      for (const node of [box, box.children[0]!]) for (const [prop, mark] of Object.entries(node.marked)) if (mark === tokens[off]!.marker) node.styles[prop] = "0px";
+      const { facts, also } = read({ ...look(plainBox, () => box), tokens: { ...tokens, [off]: { ...tokens[off]!, resolved: "0px" } } }, { root: {} });
+      return [facts, also].map((all) => all.get("look/-/default/root/gap"));
+    };
+    // The box's own, a margin's, and one of two that is worth something. A contract made before has the plain one: as true.
+    expect([got({ display: "flex", gap: "{space-1}" }, {}), got({}, { "margin-bottom": "{space-1}" }), got({ display: "flex", gap: "{space-1}" }, { "margin-right": "{space-2}" })])
+      .toEqual([["{space-1}", "0px"], ["{space-1}", "0px"], ["{space-2}", undefined]]);
+    expect([got({ display: "flex", gap: "{space-2}" }, { "margin-right": "-8px" }), got({ display: "flex", gap: "{space-2}" }, { "margin-right": "-2px" })]).toEqual([["0px", undefined], ["6px", undefined]]);
+  });
+  it("reads a line as wide as a browser draws it, takes what its styles state for as true, and holds a token against that (0489)", () => {
+    const got = (css: Record<string, string>, cut: Record<string, string>) => {
+      const box = el("div", "", "", css);
+      const { facts, also } = read({ ...look(plainBox, () => Object.assign(box, { styles: { ...box.styles, ...cut } })), tokens: { ...tokens, "space-1": { ...tokens["space-1"]!, resolved: "1.6px" } } }, { root: {} });
+      return ["border-top-width", "outline-width"].map((field) => [facts, also].map((all) => all.get(`look/-/default/root/${field}`)));
+    };
+    const [plain, none] = [{ "border-width": "1px", "border-style": "solid" }, ["0px", undefined]];
+    expect([got(plain, { "dsc-cut-border-top-width": "1.2px" }), got(plain, {})]).toEqual([[["1px", "1.2px"], none], [["1px", undefined], none]]);
+    // A contract made before has the width a token was cut to. An outline with no line is none, however wide its styles state it.
+    expect(got({ ...plain, "border-width": "{space-1}", "outline-width": "3px" }, { "border-top-width": "1.5px", "dsc-cut-border-top-width": "1.6px", "dsc-cut-outline-width": "3.2px" })).toEqual([["{space-1}", "1.5px"], none]);
+  });
+  it("takes the color a side of a border or an underline follows for as true as none of its own (0585)", () => {
+    const [red, blue] = ["rgb(255, 0, 0)", "rgb(0, 0, 255)"], sides = Object.fromEntries(["top", "right", "bottom", "left"].flatMap((side) => [[`border-${side}-width`, "1px"], [`border-${side}-style`, "solid"], [`border-${side}-color`, side === "bottom" ? blue : red]]));
+    const got = ({ facts, also }: ReturnType<typeof read>, part: string, field: string) => [facts, also].map((all) => all.get(`look/-/default/${part}/${field}`));
+    const box = read(look(plainBox, () => el("div", "", "", sides)), { root: {} });
+    expect(["border-color", "border-top-color", "border-bottom-color"].map((field) => got(box, "root", field))).toEqual([["#ff0000", undefined], ["auto", "#ff0000"], ["#0000ff", undefined]]);
+    const line = (color: string) => got(read(look(plainBox, () => el("div", "", "", {}, [el("i", "", "Go", { color: red, "text-decoration-line": "underline", "text-decoration-color": color })])), { root: { parts: { go: { text: "Go", bindings: { code: { selector: "i" } } } } } }), "go", "text-decoration-color");
+    expect([line(red), line(blue)]).toEqual([["auto", "#ff0000"], ["#0000ff", undefined]]);
+  });
+  it("says a gradient's colors as the tokens they are, and as the plain colors too, for a contract made before (0587)", () => {
+    const [ink, wash, off] = ["color-primary", "wash", "off"], its = { ...tokens, [wash]: { type: "color" as const, marker: "rgb(7, 7, 1)", resolved: "rgb(240, 241, 242)" }, [off]: { type: "color" as const, marker: "rgb(7, 7, 2)", resolved: "rgba(0, 0, 0, 0)" } };
+    const [i, w] = [its[ink]!, its[wash]!];
+    const got = (value: string, marked: string, more: Record<string, string> = {}) => {
+      const box = el("div", "", "", { "background-size": "auto", "background-repeat": "repeat", "background-position": "0% 0%", ...more, "background-image": value });
+      const { facts, cant, also, notCarried } = read({ ...look(plainBox, () => ({ ...box, marked: { ...box.styles, "background-image": marked } })), tokens: its }, { root: {} }), at = "look/-/default/root/background-image";
+      return [facts.get(at) ?? cant.get(at), also.get(at), notCarried];
+    };
+    const line = (...stops: string[]) => `linear-gradient(90deg, ${stops.join(", ")})`;
+    expect(got(line(i.resolved, `${w.resolved} 40%`, "rgb(1, 2, 3)"), line(i.marker, `${w.marker} 40%`, "rgb(1, 2, 3)"))).toEqual([`linear-gradient(90deg, {${ink}} 0%, {${wash}} 40%, #010203 100%)`, `linear-gradient(90deg, ${color(cssColor(i.resolved)!)} 0%, #f0f1f2 40%, #010203 100%)`, []]);
+    // Two gradients, one around the middle: each color by its own gradient and its own place.
+    expect(got(`radial-gradient(${w.resolved}, rgb(1, 2, 3)), ${line("rgb(1, 2, 3)", w.resolved)}`, `radial-gradient(${w.marker}, rgb(1, 2, 3)), ${line("rgb(1, 2, 3)", w.marker)}`)[0]).toBe(`radial-gradient({${wash}} 0%, #010203 100%), linear-gradient(90deg, #010203 0%, {${wash}} 100%)`);
+    // Cut off past its ends a color is its token's only where that stands at the end, or on both sides of it. What is mixed from a token is no token, and what is clear draws nothing.
+    const said = (...ids: string[]) => [`root: its gradient takes ${ids.join(", ")} in code, where no color of it is that token's alone: it has the plain color there`];
+    expect(got(line(`${i.resolved} -50%`, `${i.resolved} 10%`, `${w.resolved} 150%`), line(`${i.marker} -50%`, `${i.marker} 10%`, `${w.marker} 150%`)).filter((_, n) => n !== 1)).toEqual([expect.stringMatching(new RegExp(`^linear-gradient\\(90deg, \\{${ink}\\} 0%, \\{${ink}\\} 10%, #[0-9a-f]{6} 100%\\)$`)), said(wash)]);
+    expect(got(line("rgba(0, 0, 0, 0)", "rgb(1, 2, 3)"), line(its[off]!.marker, "rgb(1, 2, 3)")).filter((_, n) => n !== 1)).toEqual(["linear-gradient(90deg, transparent 0%, #010203 100%)", said(off)]);
+    // One the page's marker reached another way, or that the styles have as it is, is the plain color.
+    expect(got(line(i.marker, w.resolved), line(i.marker, "rgb(9, 9, 9)"))[0]).toBe(`linear-gradient(90deg, ${color(cssColor(i.marker)!)} 0%, #f0f1f2 100%)`);
+    // Repeated, in stripes or in tiles, each stripe has the token.
+    const [size, stripes] = [{ "inline-size": "40px", "block-size": "10px" }, (a: string, b: string) => `repeating-linear-gradient(90deg, ${a} 0px, ${a} 10px, ${b} 10px, ${b} 20px)`];
+    const four = `linear-gradient(90deg, {${ink}} 0%, {${ink}} 25%, {${wash}} 25%, {${wash}} 50%, {${ink}} 50%, {${ink}} 75%, {${wash}} 75%, {${wash}} 100%)`;
+    expect(got(stripes(i.resolved, w.resolved), stripes(i.marker, w.marker), size)[0]).toBe(four);
+    expect(got(line(`${i.resolved} 50%`, `${w.resolved} 50%`), line(`${i.marker} 50%`, `${w.marker} 50%`), { ...size, "background-size": "20px 100%" })[0]).toBe(four);
+  });
+  it("takes a gradient's own colors for as true where nobody sees how a browser mixes them, and where they are in rgb (0489)", () => {
+    const got = (...colors: string[]) => ((one) => [one.facts, one.also].map((all) => all.get("look/-/default/root/background-image")))(read(look(plainBox, () => el("div", "", "", { "background-image": `linear-gradient(90deg, ${colors.join(", ")})` })), { root: {} }));
+    expect(got("oklch(0.585 0.233 277.117)", "oklch(0.656 0.241 354.308)")).toEqual(["linear-gradient(90deg, #615fff 0%, #b85aca 55%, #f6339a 100%)", "linear-gradient(90deg, #615fff 0%, #f6339a 100%)"]);
+    expect([got("oklch(0.546 0.245 262.881)", "oklch(0.558 0.288 302.321)")[1], got("rgb(0, 0, 0)", "rgb(255, 0, 0)")[1]]).toEqual([undefined, undefined]);
+    // What a designer draws with two opacities is written so in code, where a browser mixes it its own way.
+    expect(got("rgba(0, 0, 0, 0.5)", "rgb(255, 0, 0)")).toEqual(["linear-gradient(90deg, #000000/50% 0%, #630000/62% 24%, #a80000/75% 49%, #ff0000 100%)", "linear-gradient(90deg, #000000/50% 0%, #ff0000 100%)"]);
   });
   it("reads a grid of one row with named areas as a row, each item in the column of its area (0142)", () => {
     const [p, i] = ["p", "i"].map((tag) => (area: string, css: Record<string, string> = {}) => el(tag, "", "", { ...Object.fromEntries(["grid-row-start", "grid-row-end", "grid-column-start", "grid-column-end"].map((line) => [line, area])), ...css }));
@@ -524,6 +752,21 @@ describe("codeLook", () => {
     // One level up the same holds for blocks: the words stand in the column at their place, and a margin toward them is the gap.
     expect(box([el("i", "", "x", { "margin-bottom": "8px" }), el("b", "", "x", { "margin-top": "8px" })], { text: "words", textAt: 1 })).toMatchObject({ "root/flex-direction": "column", "root/gap": "8px" });
   });
+  it("puts a button's line of items in its middle where it has more room than the line takes, and leaves it on its baseline where its height is the line's (0445)", () => {
+    const [words, icon] = [(lines = 1, css = {}) => el("b", "", "Save", { display: "inline", "line-height": "20px", "dsc-pieces": String(lines), ...css }), (side: number) => ({ ...el("svg", "", "", { display: "inline", "line-height": "20px", ...square(side) }), svg: "<svg/>" })];
+    const press = (high: number, css: Record<string, string>, items: RawNode[], row?: Record<string, string>) => {
+      const button = el("button", "", "", { display: "inline-block", "box-sizing": "border-box", padding: "8px 12px", "line-height": "20px", "inline-size": "120px", "block-size": `${high}px`, ...css }, items);
+      return at(read(look(plainBox, () => (row ? el("div", "", "", { display: "flex", ...row }, [button]) : button)), row ? root({ press: { bindings: sel("button") } }) : { root: {} }))[row ? "press/align-items" : "root/align-items"];
+    };
+    // As high as what is in it, it has no room to share out: a drawing on the baseline with words that reach under it, words over two lines, and a least size it is past.
+    expect([press(41, {}, [icon(20), words()]), press(56, { width: "120px" }, [icon(16), words(2)]), press(41, { "min-height": "32px" }, [icon(20), words()])]).toEqual(["baseline", "baseline", "baseline"]);
+    // With a height of its own, or held at its least size, it has. Letters whose line height is not stated take a line all the same.
+    const plain = { "line-height": "normal", "font-size": "13px", padding: "0px" };
+    expect([press(40, { height: "40px" }, [words(), words()]), press(48, { "min-height": "48px" }, [icon(20), words()]), press(40, { ...plain, height: "40px" }, [words(1, plain), words(1, plain)])]).toEqual(["center", "center", "center"]);
+    // One that its row stretches can be the highest there, and then it is as high as its line: how far words reach under a drawing, a second line and a line height nobody states are counted in.
+    expect([press(41, {}, [icon(20), words()], {}), press(56, {}, [icon(16), words(2)], {}), press(15, plain, [words(1, plain), words(1, plain)], {}), press(56, { height: "56px" }, [words(2), icon(16)])]).toEqual(["baseline", "baseline", "baseline", "baseline"]);
+    expect([press(60, {}, [icon(20), words()], {}), press(80, {}, [icon(16), words(2)], {}), press(30, plain, [words(1, plain), words(1, plain)], {}), press(41, {}, [icon(20), words()], { "align-items": "center" })]).toEqual(["center", "center", "center", "baseline"]);
+  });
   it("proposes a text for a box's own words at their place among its parts, and names the elements left out of words that are read as one text", () => {
     const words = look(plainBox, () => Object.assign(el("label", "", "Name", {}, [el("svg", "", "", {}), el("span", "", "*", { display: "inline" })]), { textAt: 1 }));
     expect(Object.keys(proposeAnatomy(words, plainBox, new Map()).root.parts!)).toEqual(["svg", "root-text", "span"]);
@@ -543,6 +786,21 @@ describe("codeLook", () => {
     const rule = (visible: string): Anatomy => root({ hr: { visible: { prop: visible }, bindings: sel("hr") } });
     expect(at(read(lined, rule("ruled"), line, none, names("ruled=lined")))["hr/border-top-left-radius"]).toBe("2px");
     expect(at(read(lined, rule("ghost")))["hr/border-top-left-radius"]).toBe("can't: code has no ghost prop");
+  });
+  it("names a part that code shows without the prop it goes by, and what the contract can say of it (0216)", () => {
+    const tag = component("Tag", [pick("tone", ["neutral", "success"], "neutral"), pick("size", ["sm", "md"], "sm"), flag("inset", false), flag("icon", false), flag("dot", true)]);
+    const space: Space = { props: [{ name: "tone", options: ["neutral", "success"] }, { name: "size", options: ["sm", "md"] }, { name: "inset", options: ["false", "true"], default: "false" }], states: [] };
+    const mark = (svg: string): RawNode => ({ ...el("svg", "", "", { display: "inline", width: "16px", height: "16px" }), svg });
+    const said = (draws: (props: RenderCase["props"]) => RawNode[], prop = "icon", always?: Record<string, string[]>) =>
+      read(look(tag, ({ props }) => el("span", "", "", { display: "flex" }, draws(props)), ["inset"]), root({ svg: { svg: "<svg/>", visible: { prop, ...(always && { always }) }, bindings: sel("svg") } }), tag, space).notCarried.filter((line) => line.startsWith("svg: "));
+    const line = (always: string, prop = "icon") => [`svg: code shows it in some combinations whatever ${prop} says, and the contract shows it only with that prop, so it is hidden there in Figma. The contract can say where: "visible": { "prop": "${prop}", "always": { ${always} } }`];
+    const success = ({ icon, tone }: RenderCase["props"]) => (icon || tone === "success" ? [mark("<svg/>")] : []);
+    expect([said(success), said(success, "icon", { tone: ["success"] })]).toEqual([line('"tone": ["success"]'), []]);
+    expect(said(({ dot, tone }) => (dot || tone === "success" ? [mark("<svg/>")] : []), "dot")).toEqual(line('"tone": ["success"]', "dot"));
+    expect(said(({ icon, inset }) => (icon || inset ? [mark("<svg/>")] : []))).toEqual(line('"inset": ["true"]'));
+    expect(said(({ icon, tone, size }) => (icon || (tone === "success" && size === "md") ? [mark("<svg/>")] : []))).toEqual(line("a prop: [its options]"));
+    // Another drawing that stands in its place there is not this part.
+    expect(said(({ icon, tone }) => [...(icon ? [mark("<svg/>")] : []), ...(tone === "success" ? [mark("<svg>2</svg>")] : [])])).toEqual([]);
   });
 
   const solid = { "border-style": "solid" };
@@ -566,7 +824,7 @@ describe("codeLook", () => {
     // A background is one color.
     [{ "background-color": "rgba(15, 23, 42, 0.16)" }, { "background-color": "#0f172a/16%" }],
     // Over the color a box can have gradients along a line, the top one first. A color with no place stands evenly between its neighbors.
-    [{ "background-color": "rgb(1, 2, 3)", "background-image": "linear-gradient(rgb(255, 0, 0), rgba(0, 0, 255, 0.5))" }, { "background-color": "#010203", "background-image": "linear-gradient(180deg, #ff0000 0%, #0000ff/50% 100%)" }],
+    [{ "background-color": "rgb(1, 2, 3)", "background-image": "linear-gradient(rgb(0, 0, 255), rgba(0, 0, 255, 0.5))" }, { "background-color": "#010203", "background-image": "linear-gradient(180deg, #0000ff 0%, #0000ff/50% 100%)" }],
     [{ "background-image": "linear-gradient(to right, rgb(0, 0, 0), rgb(9, 9, 9), rgb(18, 18, 18) 80%, rgb(255, 255, 255))" }, { "background-image": "linear-gradient(90deg, #000000 0%, #090909 40%, #121212 80%, #ffffff 100%)" }],
     [{ "background-image": "linear-gradient(-45deg, rgb(0, 0, 0) 60%, rgb(255, 255, 255) 40%), linear-gradient(0.25turn, rgb(0, 0, 0), rgb(255, 255, 255))" }, { "background-image": "can't: its gradient runs 0.25turn, which is not an angle in degrees, a side or a corner" }],
     [{ "background-image": "linear-gradient(-45deg, rgb(0, 0, 0) 60%, rgb(255, 255, 255) 40%), linear-gradient(rgb(0, 0, 0), rgb(255, 255, 255))" }, { "background-image": "linear-gradient(315deg, #000000 60%, #ffffff 60%), linear-gradient(180deg, #000000 0%, #ffffff 100%)" }],
@@ -578,8 +836,16 @@ describe("codeLook", () => {
     [{ "background-image": "linear-gradient(rgb(0, 0, 0) 10px, rgb(255, 255, 255))" }, { "background-image": "can't: its gradient has a color the tool does not read, or one whose place is not a percent" }],
     [{ "background-image": "linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 120%)" }, { "background-image": "linear-gradient(160deg, #ffffff/16% 0%, #ffffff/3% 100%)" }],
     [{ "background-image": "linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0))" }, { "background-image": "linear-gradient(160deg, #ffffff/16% 0%, transparent 100%)" }],
+    // Once a color is told in a newer form than rgb, or the gradient is told to, a browser mixes in oklab: the colors between are said where Figma's mix is another (0489).
+    [{ "background-image": "linear-gradient(90deg, oklch(0.723 0.219 149.579), oklch(0.637 0.237 25.331))" }, { "background-image": "linear-gradient(90deg, #00c950 0%, #01c650 3%, #28c44f 5%, #4dbf4e 10%, #89ad49 27%, #dc6f3d 74%, #fb2c36 100%)" }],
+    [{ "background-image": "linear-gradient(to right in oklab, rgb(255, 255, 255) 20%, rgb(0, 0, 0) 20%, rgb(255, 255, 255))" }, { "background-image": "linear-gradient(90deg, #ffffff 20%, #000000 20%, #070707 30.4%, #3a3a3a 48%, #ffffff 100%)" }],
+    [{ "background-image": "radial-gradient(in oklab, rgb(255, 255, 255), rgb(0, 0, 0))" }, { "background-image": "radial-gradient(#ffffff 0%, #3a3a3a 65%, #070707 87%, #000000 100%)" }],
+    [{ "background-image": "linear-gradient(rgb(0, 0, 0), rgb(255, 255, 255)), linear-gradient(in oklab, rgb(249, 250, 251), oklch(0.928 0.006 264.531) 50%, rgba(0, 0, 0, 0))" }, { "background-image": "linear-gradient(180deg, #000000 0%, #ffffff 100%), linear-gradient(180deg, #f9fafb 0%, #e5e7eb 50%, transparent 100%)" }],
+    // Two colors of another opacity are mixed by how opaque each is, in rgb too.
+    [{ "background-image": "linear-gradient(90deg, rgba(0, 0, 0, 0.5), rgb(255, 0, 0))" }, { "background-image": "linear-gradient(90deg, #000000/50% 0%, #630000/62% 24%, #a80000/75% 49%, #ff0000 100%)" }],
+    [{ "background-image": "linear-gradient(to right in oklch, rgb(0, 0, 0), rgb(9, 9, 9))" }, { "background-image": "can't: its gradient runs to right in oklch, which is not an angle in degrees, a side or a corner" }],
     // A gradient around the middle, when nothing more is said about it. A circle, a size or a place is more.
-    [{ "background-image": "radial-gradient(rgb(0, 0, 0), rgb(9, 9, 9) 30%, rgba(255, 255, 255, 0.5))" }, { "background-image": "radial-gradient(#000000 0%, #090909 30%, #ffffff/50% 100%)" }],
+    [{ "background-image": "radial-gradient(rgb(0, 0, 0), rgb(9, 9, 9) 30%, rgba(9, 9, 9, 0.5))" }, { "background-image": "radial-gradient(#000000 0%, #090909 30%, #090909/50% 100%)" }],
     [{ "background-image": "radial-gradient(rgba(0, 0, 0, 0) 20%, rgb(255, 255, 255))" }, { "background-image": "radial-gradient(transparent 20%, #ffffff 100%)" }],
     [{ "background-image": "radial-gradient(circle, rgb(0, 0, 0), rgb(255, 255, 255))" }, { "background-image": "can't: its gradient is not the plain one around the middle of the box (circle)" }],
     [{ "background-image": "radial-gradient(at 0% 0%, rgb(0, 0, 0), rgb(255, 255, 255))" }, { "background-image": "can't: its gradient is not the plain one around the middle of the box (at 0% 0%)" }],
@@ -587,7 +853,8 @@ describe("codeLook", () => {
     [{ "background-image": "repeating-radial-gradient(rgb(0, 0, 0), rgb(9, 9, 9) 10%)" }, { "background-image": "can't: its background is not a picture of the bundle or a gradient along a line or around the middle (repeating-radial-gradient(rgb(0, 0, 0), rgb(9, 9, 9) 10%))" }],
     [{ "background-image": "conic-gradient(rgb(0, 0, 0), rgb(255, 255, 255))" }, { "background-image": "can't: its background is not a picture of the bundle or a gradient along a line or around the middle (conic-gradient(rgb(0, 0, 0), rgb(255, 255, 255)))" }],
     [{ "background-image": 'url("https://example.com/a.png")' }, { "background-color": "transparent", "background-image": 'can\'t: its background is not a picture of the bundle or a gradient along a line or around the middle (url("https://example.com/a.png"))' }],
-    [{ "background-color": "lch(50 20 260)" }, { "background-color": "can't: its color is not one the tool reads (lch(50 20 260))" }],
+    [{ "background-color": "lch(50 20 260)" }, { "background-color": "#607a98" }],
+    [{ "background-color": "color(xyz 0.3 0.3 0.3)" }, { "background-color": "can't: its color is not one the tool reads (color(xyz 0.3 0.3 0.3))" }],
     // A text is upright or italic. Leaning by an angle is not a word the look has.
     [{ "font-style": "italic" }, { "font-style": "italic" }],
     [{ "font-style": "oblique 10deg" }, { "font-style": "can't: its font-style is oblique 10deg" }],
@@ -604,7 +871,8 @@ describe("codeLook", () => {
     [{ "border-style": "dashed", "border-width": "1px" }, { ...widths("1px"), "border-color": "#000000", "border-style": "dashed" }],
     [{ "border-style": "dotted", "border-width": "0px 0px 2px" }, { "border-bottom-width": "2px", "border-style": "dotted" }],
     [{ "border-style": "solid", "border-width": "0px" }, { "border-style": "solid" }],
-    [{ "border-style": "double", "border-width": "3px" }, { ...widths("can't: its border is not solid, dashed or dotted"), "border-color": "can't: its border is not solid, dashed or dotted", "border-style": "can't: its border is not solid, dashed or dotted" }],
+    // A line Figma has no word for is a solid one as wide (0504).
+    [{ "border-style": "double", "border-width": "3px" }, { ...widths("3px"), "border-color": "#000000", "border-style": "solid" }],
     [{ "border-style": "solid dashed", "border-width": "1px" }, { ...widths("1px"), "border-style": "can't: its border sides differ in style" }],
     [{ "border-style": "dashed", "border-width": "1px 2px" }, { ...widths("1px", "2px"), "border-style": "can't: its border is dashed, with sides of different widths" }],
     // The border's color is the one most sides with a line have, the first such on a tie. Every other side says its own, as a token where one gives it.
@@ -617,7 +885,7 @@ describe("codeLook", () => {
     [{ ...solid, "border-width": "2px 0px 2px 4px", "border-color": "rgb(1, 1, 1) rgb(9, 9, 9) rgb(2, 2, 2) rgb(3, 3, 3)" }, Object.fromEntries(["border-color", "border-left-color", "border-top-width", "border-style"].map((field) => [field, "can't: two of its sides that meet differ in color and are both wider than 1px: code joins them in a diagonal, and Figma draws each side to the corner"]))],
     // A border is drawn as a whole or not at all, so where its colors cannot be said, neither can its widths or its style.
     [{ ...solid, "border-width": "1px", "border-color": "rgb(1, 1, 1) rgb(2, 2, 2) rgb(3, 3, 3) rgb(4, 4, 4)" }, Object.fromEntries(["color", "top-color", "right-color", "bottom-color", "left-color", "top-width", "left-width", "style"].map((field) => [`border-${field}`, "can't: its border differs in color from left to right, and from top to bottom too"]))],
-    [{ ...solid, "border-width": "0px 0px 2px", "border-bottom-color": "lch(50 20 260)" }, Object.fromEntries(["color", "bottom-color", "top-width", "bottom-width", "style"].map((field) => [`border-${field}`, "can't: its color is not one the tool reads (lch(50 20 260))"]))],
+    [{ ...solid, "border-width": "0px 0px 2px", "border-bottom-color": "color(xyz 0.3 0.3 0.3)" }, Object.fromEntries(["color", "bottom-color", "top-width", "bottom-width", "style"].map((field) => [`border-${field}`, "can't: its color is not one the tool reads (color(xyz 0.3 0.3 0.3))"]))],
     [{ ...solid, "border-width": "0px 0px 2px", "border-color": "rgb(9, 9, 9) rgb(1, 1, 1) {color-primary}" }, { "border-bottom-width": "2px", "border-left-width": "0px", "border-color": "{color-primary}" }],
     // Every shadow is read, outer and inner, in order.
     [{ "box-shadow": "rgba(15, 23, 42, 0.16) 0px 4px 12.004px 0px, rgb(0, 0, 0) -1px 0px 0px 2px inset" }, { "box-shadow": "0px 4px 12px 0px #0f172a/16%, inset -1px 0px 0px 2px #000000" }],
@@ -629,7 +897,7 @@ describe("codeLook", () => {
     [{ "outline-style": "auto", "outline-width": "1px", "outline-color": "rgb(16, 16, 16)", "outline-offset": "3px" }, { "outline-width": "0px", "outline-color": "transparent", "outline-offset": "0px" }],
     // A dashed or dotted one is read with its dashes (0403); any other style is not.
     [{ "outline-style": "dashed", "outline-width": "2px", "outline-color": "rgb(0, 112, 121)", "outline-offset": "2px" }, { "outline-style": "dashed", "outline-width": "2px", "outline-color": "#007079", "outline-offset": "2px" }],
-    [{ "outline-style": "double", "outline-width": "3px" }, { "outline-style": "can't: its outline is double", "outline-width": "can't: its outline is not solid, dashed or dotted" }],
+    [{ "outline-style": "double", "outline-width": "3px" }, { "outline-style": "solid", "outline-width": "3px" }],
     // Whether what sticks out of the box is cut off. Scrolling cuts it off too.
     [{}, { overflow: "visible" }],
     [{ overflow: "clip" }, { overflow: "hidden" }],
@@ -637,21 +905,23 @@ describe("codeLook", () => {
     [{ overflow: "hidden scroll" }, { overflow: "can't: its overflow is hidden scroll" }],
     // Each corner has one radius, in pixels.
     [{ "border-radius": "999px 0px" }, radii("999px", "0px")],
+    // An endless one, as Tailwind's rounded-full is (0488).
+    [{ "border-radius": "1.67772e+07px" }, radii("9999px")],
     // A corner in percent is a share of the box as laid out, paddings and borders counted. Where it is the same across and down, it is that many pixels.
     [{ "border-radius": "50%", ...square(6) }, radii("3px")],
-    [{ "border-radius": "50%", ...square(6), ...solid, "border-width": "1px", padding: "1px 1.5px" }, radii("can't: its corner is not round (50% of a box 11px wide and 10px high)")],
+    [{ "border-radius": "50%", ...square(6), ...solid, "border-width": "1px", padding: "1px 1.5px" }, radii("5px")],
     [{ "border-radius": "50%", ...square(6), ...solid, "border-width": "1px", padding: "1px" }, radii("5px")],
     [{ "border-radius": "50%", ...square(6), ...solid, "border-width": "1px", padding: "1px", "box-sizing": "border-box" }, radii("3px")],
     [{ "border-radius": "100% 12.5%", ...square(20) }, radii("20px", "2.5px")],
     [{ "border-top-left-radius": "50% 25%", "inline-size": "20px", "block-size": "40px" }, { "border-top-left-radius": "10px" }],
     [{ "border-top-left-radius": "50% 4px", "inline-size": "8px", "block-size": "40px" }, { "border-top-left-radius": "4px" }],
-    [{ "border-radius": "50%", "inline-size": "40px", "block-size": "20px" }, radii("can't: its corner is not round (50% of a box 40px wide and 20px high)")],
+    [{ "border-radius": "50%", "inline-size": "40px", "block-size": "20px" }, radii("10px")],
     // An element in the line has no size the browser gives.
     [{ "border-radius": "50%" }, radii("can't: its corner is a share of a size the browser does not give (50%)")],
     // A token that holds a percent is not named: the corner is its pixels.
     [{ "border-radius": "{radius-md}", ...square(6) }, { "border-top-left-radius": "3px", "border-top-right-radius": "{radius-md}" }, [], { "border-top-left-radius": "50%" }],
-    [{ "border-radius": "calc(50% - 1px)", ...square(6) }, radii("can't: its corner is not one radius in pixels (calc(50% - 1px))")],
-    [{ "border-top-left-radius": "8px 4px" }, { "border-top-left-radius": "can't: its corner is not one radius in pixels (8px 4px)", "border-top-right-radius": "0px" }],
+    [{ "border-radius": "calc(50% - 1px)", ...square(6) }, radii("2px")],
+    [{ "border-top-left-radius": "8px 4px" }, { "border-top-left-radius": "4px", "border-top-right-radius": "0px" }],
     // The text fields come from the element that holds the text.
     [{ color: "rgb(51, 65, 85)", "font-family": '"Segoe UI", Arial' }, { color: "#334155", "font-family": "Segoe UI", "font-size": "16px", "line-height": "normal" }],
     [{ "font-size": "13.3333px", "font-weight": "700", "line-height": "18px" }, { "font-size": "13.33px", "font-weight": "700", "line-height": "18px" }],
@@ -716,9 +986,9 @@ describe("what codeLook does not carry", () => {
   it("names each style that changes the look and is not carried, where it says something, once", () => {
     const short = (list: string[]) => list.map((line) => line.replace(" is not carried", ""));
     // On any part: what blurs, blends, cuts, turns, scales, moves or hides it, and a page written another way.
-    expect(short(lines({ filter: "blur(4px)", "backdrop-filter": "blur(8px)", "mix-blend-mode": "multiply", "background-blend-mode": "screen", "clip-path": "circle(50%)", "mask-image": 'url("m.svg")',
+    expect(short(lines({ filter: "drop-shadow(rgb(0, 0, 0) 0px 1px 2px)", "backdrop-filter": "blur(8px) saturate(2)", "mix-blend-mode": "multiply", "background-blend-mode": "screen", "clip-path": "circle(50%)", "mask-image": 'url("m.svg")',
       "border-image-source": 'url("b.png")', rotate: "45deg", scale: "1.2", translate: "4px", visibility: "hidden", "writing-mode": "vertical-rl" }))).toEqual([
-      "root: filter (blur(4px))", "root: backdrop-filter (blur(8px))", "root: clip-path (circle(50%))", 'root: mask-image (url("m.svg"))', 'root: border-image-source (url("b.png"))', "root: rotate (45deg)", "root: scale (1.2)",
+      "root: filter (drop-shadow(rgb(0, 0, 0) 0px 1px 2px))", "root: backdrop-filter (blur(8px) saturate(2))", "root: clip-path (circle(50%))", 'root: mask-image (url("m.svg"))', 'root: border-image-source (url("b.png"))', "root: rotate (45deg)", "root: scale (1.2)",
       "root: translate (4px)", "root: mix-blend-mode (multiply)", "root: background-blend-mode (screen)", "root: visibility (hidden)", "root: writing-mode (vertical-rl)",
     ]);
     expect(lines({ filter: "none", "backdrop-filter": "none", "mix-blend-mode": "normal", "background-blend-mode": "normal, normal", "clip-path": "none", "mask-image": "none", rotate: "none", visibility: "visible", "writing-mode": "horizontal-tb", "flex-wrap": "wrap", "flex-basis": "40px", "flex-shrink": "2" })).toEqual([]);
@@ -732,6 +1002,17 @@ describe("what codeLook does not carry", () => {
     // A basis of nothing with no growing is a length of 0 the size is read against (0046): where the item stands larger, its size says so.
     expect([row(flex, { "flex-basis": "0%", "flex-grow": "1", "flex-shrink": "1" }), row(flex, { "flex-basis": "auto", "flex-shrink": "0" }), row(flex, { "flex-basis": "0%" }), row({}, { "flex-basis": "40px", "flex-shrink": "3" })])
       .toEqual([[], [], [], []]);
+  });
+  it("names how a line through the words is drawn, which only an underline has fields for, once where it starts (0433)", () => {
+    const [ink, red] = ["rgb(0, 0, 0)", "rgb(225, 29, 72)"];
+    const struck = { color: ink, "text-decoration-line": "line-through", "text-decoration-style": "wavy", "text-decoration-color": red, "text-decoration-thickness": "3px" };
+    const named = ["root: text-decoration-style is not carried (wavy)", `root: text-decoration-color is not carried (${red})`, "root: text-decoration-thickness is not carried (3px)"];
+    expect(lines(struck)).toEqual(named);
+    // An underline carries them, no line has none, and a plain line in the color of its words says nothing with them.
+    expect([lines({ ...struck, "text-decoration-line": "underline" }), lines({ ...struck, "text-decoration-line": "none" }), lines({ ...struck, "text-decoration-style": "solid", "text-decoration-color": ink, "text-decoration-thickness": "auto" })]).toEqual([[], [], []]);
+    // The reader's page says the line on what is in the element too, as it is drawn there. In words of another color the line has the color of the first.
+    const inside = (color: string) => read(look(plainBox, () => el("div", "", "", { ...struck, "text-decoration-color": ink, "text-decoration-style": "solid", "text-decoration-thickness": "auto" }, [el("p", "", "x", { ...struck, color, "text-decoration-color": ink, "text-decoration-style": "solid", "text-decoration-thickness": "auto" })])), root({ words: says("x", "p") })).notCarried;
+    expect([inside(ink), inside(red), read(look(plainBox, () => el("div", "", "", struck, [el("p", "", "x", struck)])), root({ words: says("x", "p") })).notCarried]).toEqual([[], [`words: text-decoration-color is not carried (${ink})`], named]);
   });
   it("does not name a margin that became the gap of the box above, and names every other", () => {
     const edges = { "margin-top": "8px", "margin-bottom": "8px" };
@@ -748,9 +1029,12 @@ describe("what codeLook does not carry", () => {
       return el("div", "", "", {}, [svg, el("span", "", "dsc:label", { padding: "2px" }), el("b", "", "x"), el("i", "", "dsc:title")]);
     });
     const parts = { label: shows("caption", "span"), close: says("×", "b"), title: shows("heading", "i"), missing: says("x", "u") };
-    expect(read(icon, root(parts), plainBox, none, names("heading=title")).notCarried).toEqual([
+    const seen = read(icon, root(parts), plainBox, none, names("heading=title"));
+    // Which words it says is carried (0437).
+    expect([at(seen)["close/content"], at(seen)["label/content"]]).toEqual(['"x"', undefined]);
+    expect(seen.notCarried).toEqual([
       "label: it has padding, a background, a border or an outline in code, which a text cannot carry", "label: its text in code is not the caption prop",
-      'close: its text in code is "x", not "×"', "an element has no part: svg.Icon_icon", "an element has no part: path",
+      "an element has no part: svg.Icon_icon", "an element has no part: path",
     ]);
   });
   it("says what a true/false prop changes, of one that shows a part what it changes besides, and of one that brings or takes away a part's element that it is not displayed (0084)", () => {
@@ -851,6 +1135,10 @@ describe("elements placed out of the flow", () => {
     // In the flow nothing carries a shift.
     const moved = read(look(plainBox, () => el("div", "", "", { transform: "matrix(1, 0, 0, 1, 0, -1)" })), { root: {} });
     expect(moved.notCarried).toEqual(["root: transform is not carried (matrix(1, 0, 0, 1, 0, -1))"]);
+    // A text has no turn, and neither has a component in this one (0433): each is named, where a box or a drawing carries it. Its shift is carried all the same.
+    const flips = (css: Record<string, string>, part: Part, more: Partial<RawNode> = {}) => read(look(plainBox, () => el("div", "", "", { display: "flex", position: "relative" }, [{ ...el("i", "", "", { ...square(16), "transform-origin": "8px 8px", ...css }), ...more }])), root({ mark: { ...part, bindings: sel("i") } })).notCarried;
+    const [half, word] = [{ transform: "matrix(-1, 0, 0, -1, 0, 0)" }, { text: "v" }], line = "mark: transform is not carried (matrix(-1, 0, 0, -1, 0, 0))";
+    expect([flips(half, word, word), flips({ ...half, position: "absolute", top: "0px", left: "0px" }, word, word), flips(half, { component: "badge" }, { made: { id: "badge", props: {} } }), flips(half, {}), flips({ ...half, transform: "matrix(1, 0, 0, 1, 4, 0)", position: "absolute", left: "0px", top: "0px" }, word, word)]).toEqual([[line], [line], [line], [], []]);
   });
   it("reads a pair as held to the middle where one side is half the box in and a transform takes half the element back", () => {
     // The element is 20 wide and 10 high with its border. The browser gives the way back in pixels.
@@ -874,6 +1162,9 @@ describe("elements placed out of the flow", () => {
     expect(placed({ top: "4px" })).toMatchObject({ top: "4px", bottom: "auto", left: flowed, right: flowed });
     const further = "can't: it is placed against an element further up, not the one it is in";
     expect(placed({ top: "0px", left: "0px" }, { position: "static" })).toMatchObject({ top: further, right: further, bottom: further, left: further });
+    // A transform makes a box hold what is placed in it (0395), and does nothing to a plain inline element (0434).
+    const moves = { position: "static", transform: "matrix(1, 0, 0, 1, 0, 1)" };
+    expect(["inline-block", "inline"].map((display) => placed({ top: "0px", left: "0px" }, { ...moves, display }))).toMatchObject([{ top: "0px" }, { top: further }]);
     const windowed = "can't: it is placed against the window";
     expect(placed({ position: "fixed", top: "0px", left: "0px" })).toMatchObject({ top: windowed, left: windowed, "root/flex-direction": "column" });
   });
@@ -926,6 +1217,28 @@ describe("which part lies over which", () => {
     // A z-index does not count on a plain element with no position. On an item of a flex box it does: the first then lies over the second, which Figma cannot draw.
     expect(order({}, { "z-index": "1" }, abs, {})).toEqual(["a c b"]);
     expect(order({ display: "flex" }, { "z-index": "1" }, abs, {})).toEqual(["a c b", "b: in code it lies under a, and Figma can only draw it over: a is in the flow, before something b lies over"]);
+  });
+  it("draws what is faded, moved or filtered with what has a position, but not a plain inline element for a transform or the like, which do nothing to it (0434)", () => {
+    const over = (css: Record<string, string>) => order({}, abs, css)[0];
+    const moves: Record<string, string>[] = [{ transform: "matrix(1, 0, 0, 1, 0, 1)" }, { translate: "0px 1px" }, { rotate: "2deg" }, { perspective: "10px" }, { contain: "paint" }, { "will-change": "transform" }];
+    expect([...moves.map(over), ...moves.map((css) => over({ display: "inline-block", ...css })), ...moves.map((css) => over({ display: "inline", ...css }))]).toEqual([...Array(12).fill("auto"), ...Array(6).fill("b a")]);
+    const fades: Record<string, string>[] = [{ opacity: "0.5" }, { filter: "blur(2px)" }, { "backdrop-filter": "blur(2px)" }, { "mix-blend-mode": "multiply" }, { "will-change": "filter" }];
+    expect([...fades.map(over), ...fades.map((css) => over({ display: "inline", ...css }))]).toEqual(Array(10).fill("auto"));
+    // An image and a drawing are placed in the line too, and a transform moves them, as it does whatever else CSS calls replaced.
+    const drawn = (node: RawNode) => at(read(look(plainBox, () => el("div", "", "", { position: "relative" }, [el("a", "", "", { display: "block", ...abs }), node])), root({ a: { bindings: sel("a") }, b: { bindings: sel(node.tag) } })))["root/z-order"];
+    expect([drawn({ ...el("svg", "", "", { display: "inline", ...moves[0] }), svg: "<svg/>" }), ...["img", "canvas", "video", "audio", "iframe", "object", "embed"].map((tag) => drawn(el(tag, "", "", { display: "inline", ...moves[0] })))]).toEqual(Array(8).fill("auto"));
+  });
+  it("has one word for an order that a change of code moved, though the older reading would still give the last one (0424, 0434)", () => {
+    const also = (css: Record<string, string>) => read(look(plainBox, () => el("div", "", "", { position: "relative" }, [el("a", "", "", { display: "block", ...abs }), el("b", "", "", { display: "block", ...css })])), root({ a: { bindings: sel("a") }, b: { bindings: sel("b") } })).also;
+    // The label is faded now, and lies over the badge that came before it. The set that has the badge on top is told so.
+    expect([order({}, abs, {}), order({}, abs, { opacity: "0.8" }), also({ opacity: "0.8" }).get("look/-/default/root/z-order")]).toEqual([["b a"], ["auto"], "auto"]);
+  });
+  it("lifts a box that a margin made by what is in it", () => {
+    const inBox = (css: Record<string, string>) => at(read(look(plainBox, () => el("div", "", "", { position: "relative" }, [el("a", "", "", { display: "block", ...abs }), el("margin", "b", "", { display: "flex", "padding-top": "4px" }, [el("b", "", "", { display: "block", ...css })])])), root({ a: { bindings: sel("a") }, margin: { bindings: sel("margin.b"), parts: { b: { bindings: sel("b") } } } })))["root/z-order"];
+    expect([inBox({}), inBox({ opacity: "0.8" }), inBox({ position: "relative" })]).toEqual(["margin a", "auto", "auto"]);
+  });
+  it("names no part nobody sees as one that lies the wrong way", () => {
+    expect([order({ display: "flex" }, { "z-index": "1" }, abs, {}).length, order({ display: "flex" }, { "z-index": "1" }, { ...abs, display: "none" }, {}).length]).toEqual([2, 1]);
   });
   it("keeps the parts in the flow in their order, and names a part it can then only draw over one it lies under", () => {
     // The label is lifted over the overlay that comes before it: the overlay goes under it.
@@ -990,7 +1303,7 @@ describe("pseudo-elements", () => {
 
   it("proposes each as a part with its own step, what is before ahead of the element's words, also one that is out of the flow", () => {
     expect(JSON.stringify(proposeAnatomy(chipLook, chip, names("label")))).toBe(JSON.stringify(root({ before: { bindings: sel("::before") }, label: shows("label") })));
-    const next = link({}, added("before", "", { position: "absolute" }), el("b", "", "!"), added("after", " →"));
+    const next = look(plainBox, () => Object.assign(el("a", "", "Next", { display: "inline" }, [added("before", "", { position: "absolute" }), el("b", "", "!"), added("after", " →")]), { textAt: 0 }));
     expect(JSON.stringify(proposeAnatomy(next, plainBox, names()))).toBe(JSON.stringify(root({ before: { bindings: sel("::before") }, "root-text": says("Next"), b: says("!", "b"), after: says(" →", "::after") })));
     expect(read(next, proposeAnatomy(next, plainBox, names())).notCarried).toEqual([]);
     // Words that an attribute carries from a text prop show that prop.
@@ -1001,10 +1314,10 @@ describe("pseudo-elements", () => {
     const got = read(chipLook, root({ before: { bindings: sel("::before") }, label: shows("label") }), chip);
     expect(at(got)).toMatchObject({ "root/flex-direction": "row", "root/gap": "8px", "before/width": "6px", "before/height": "6px", "before/background-color": "{color-primary}", "label/width": "hug" });
     expect(got.notCarried).toEqual([]);
-    // A margin away from the words is no gap, and is named.
+    // A margin away from the words is no gap: it is the box's own padding there (0507).
     const away = look(chip, () => el("span", "", "dsc:label", { display: "inline-flex" }, [added("before", "", { ...dot, "margin-left": "2px", "margin-right": "{space-1}" })]));
     const outer = read(away, root({ before: { bindings: sel("::before") }, label: shows("label") }), chip);
-    expect([at(outer)["root/gap"], outer.notCarried]).toEqual(["{space-1}", ["before: margin is not carried (2px)"]]);
+    expect([at(outer)["root/gap"], at(outer)["root/padding-left"], outer.notCarried]).toEqual(["{space-1}", "2px", []]);
   });
   it("reads ones in the line as a row on the baseline with the words, and blocks as a column with them", () => {
     const row = read(link({}, added("after", " →", { "margin-left": "{space-1}" })), linked);
@@ -1025,10 +1338,11 @@ describe("pseudo-elements", () => {
     const off = [link({}, added("after", "*", { "vertical-align": "middle" })), link({}, el("b", "", "!", { display: "inline" }), added("after", "*"))];
     expect(off.map((raw) => at(read(raw, { root: {} }))["root/flex-direction"])).toEqual([not, not]);
   });
-  it("names content that is not words, and words that are not the part's", () => {
+  it("names content that is not words, and carries words that are not the part's", () => {
     const counted = link({}, { ...added("after", ""), styles: { ...added("after", "").styles, content: "counter(n)" } });
     expect(read(counted, root({ "root-text": says("Next"), after: { bindings: sel("::after") } })).notCarried).toEqual(["after: its content is not words, and is not carried (counter(n))"]);
-    expect(read(link({}, added("after", " *")), linked).notCarried).toEqual(['after: its text in code is " *", not " →"']);
+    const starred = read(link({}, added("after", " *")), linked);
+    expect([starred.notCarried, at(starred)["after/content"]]).toEqual([[], '" *"']);
   });
 });
 
@@ -1053,10 +1367,70 @@ describe("proposeAnatomy", () => {
     expect([shown("plain", "false"), shown("plain", "true"), shown("bare", "false")]).toEqual([["shown", "none", "none"], ["none", "shown", "none"], ["none", "none", "shown"]]);
     // Each has the look it has where it shows its own prop.
     expect([got("plain", "false")["yes/font-size"], got("plain", "true")["off/font-size"]]).toEqual(["14px", "12px"]);
-    // Where the contract has no part for the other prop, and where the words are no prop's, the reason stays.
-    const alone = root({ off: shows("off", "span") });
-    expect([got("plain", "true", drawn, alone)["off/display"], got("plain", "true", words("Other"), alone)["off/display"]]).toEqual(Array(2).fill("can't: the element found in code does not show the off prop"));
+    // Where the contract has no part for the other prop, the reason stays.
+    const alone = root({ off: shows("off", "span") }), says = (shown: string) => got("plain", "true", words(shown), alone);
+    expect(["dsc:yes", "Now dsc:yes", ""].map((shown) => says(shown)["off/display"])).toEqual(Array(3).fill("can't: the element found in code does not show the off prop"));
     expect(propose(words("Other"), toggle)).toEqual(root({ off: shows("off", "span"), label: shows("label", "span") }));
+    // Words of code's own in the part's element are in its look, and the report says that they are no prop's (0540).
+    expect(["Other", "dsc:off…"].map((shown) => [says(shown)["off/display"], says(shown)["off/font-size"]])).toEqual(Array(2).fill(["shown", "14px"]));
+    expect(read(words("Other"), alone, toggle, space).notCarried).toContain("off: its text in code is not the off prop");
+    // Not where the prop's own words stand elsewhere there: then the element is another's.
+    const moved = look(toggle, ({ props }) => el("div", "", "", { display: "flex" }, [el("span", "", props.on ? "Other" : "dsc:off"), ...(props.on ? [el("b", "", "dsc:off")] : [])]), ["on"]);
+    expect(got("plain", "true", moved, alone)["off/display"]).toBe("can't: the element found in code does not show the off prop");
+  });
+  it("gives the words an option or a switch brings to an element with none at rest a part, where they stand there, and not displayed where there are none (0437)", () => {
+    const tab = component("Tab", [pick("kind", ["icon", "text"]), flag("named"), text("label")]);
+    const mark = () => el("i", "", "", { display: "block", ...square(16) });
+    // The words come after the mark, in the button's own element. The resting mount has none, so it does not say where.
+    const own = look(tab, ({ props }) => ({ ...el("button", "", props.named ? "dsc:label" : "", { display: "flex" }, [mark()]), ...(props.named ? { textAt: 1 } : {}) }));
+    expect(Object.entries(propose(own, tab).root.parts!)).toEqual([["i", { bindings: sel("i") }], ["label", shows("label")]]);
+    const held = look(tab, ({ values }) => el("button", "", "", { display: "flex" }, [mark(), el("span", "", values.kind === "text" ? "dsc:label" : "")]));
+    expect(propose(held, tab)).toEqual(root({ i: { bindings: sel("i") }, label: shows("label", "span") }));
+    // Such an element keeps its place among its box's own words.
+    const beside = look(tab, ({ values }) => ({ ...el("button", "", "Tab", { display: "flex" }, [el("span", "", values.kind === "text" ? "dsc:label" : "")]), textAt: 0 }));
+    expect(Object.keys(propose(beside, tab).root.parts!)).toEqual(["root-text", "label"]);
+    expect(["icon", "text"].map((kind) => at(read(held, propose(held, tab), tab, { props: [{ name: "kind", options: ["icon", "text"] }], states: [] }), `kind=${kind}/default`)["label/display"])).toEqual(["none", "shown"]);
+    // The element is the part's where it has no words too, and is not named as one with no part, unless it paints something or takes up room there: the set has nothing in its place.
+    const lines = (kind: string) => (css: Record<string, string>) => ((raw) => read(raw, root({ i: { bindings: sel("i") }, msg: says("Required", "span") }), tab).notCarried.filter((line) => line.includes("no part")))(
+      look(tab, ({ values }) => el("button", "", "", { display: "flex" }, [mark(), el("span", "", values.kind === kind ? "Required" : "", css)])));
+    for (const kind of ["icon", "text"]) expect(([{}, { "inline-size": "0px", "block-size": "20px" }, square(20), { "background-color": "rgb(255, 0, 0)" }] as Record<string, string>[]).map(lines(kind))).toEqual([[], [], ...Array(2).fill(["an element has no part: span"])]);
+    // So with words of code's own: the number of a step that has a check at rest, and a line under a field that is wrong.
+    const step = look(tab, ({ values, props }) => el("div", "", "", { display: "flex" }, [el("span", "", values.kind === "text" ? "2" : ""), el("b", "", "dsc:label"), el("p", "", props.named ? "Required" : "")]));
+    expect(propose(step, tab)).toEqual(root({ span: says("2", "span"), label: shows("label", "b"), p: says("Required", "p") }));
+    expect([restyling(step, tab, "disabled"), ["icon", "text"].map((kind) => at(read(step, propose(step, tab), tab, { props: [{ name: "kind", options: ["icon", "text"] }], states: [] }), `kind=${kind}/default`)["span/display"])]).toEqual([["named"], ["none", "shown"]]);
+  });
+  it("gives an element that shows one text or another a part for each, also where the words are the element's own (0085, 0578)", () => {
+    const go = component("Go", [flag("busy"), text("wait"), text("label")]), space: Space = { props: [{ name: "busy", options: ["false", "true"] }], states: [] };
+    const chip = (css: Record<string, string> = {}) => look(go, ({ values, flip }) => el("div", "", "", { display: "flex" }, [el("span", "", values.busy === "true" || flip === "busy" ? "dsc:wait" : "dsc:label", css)]), ["busy"]);
+    const button = look(go, ({ values, flip }) => el("button", "", values.busy === "true" || flip === "busy" ? "dsc:wait" : "dsc:label", { display: "flex" }), ["busy"]);
+    const boxed = chip({ display: "block", "background-color": "rgb(255, 0, 0)" });
+    expect([propose(chip(), go), propose(boxed, go), propose(button, go)]).toEqual([
+      root({ label: shows("label", "span"), wait: shows("wait", "span") }),
+      root({ label: { bindings: sel("span"), parts: { "label-text": shows("label"), wait: shows("wait") } } }),
+      root({ label: shows("label"), wait: shows("wait") }),
+    ]);
+    for (const [raw, words] of [[boxed, "label-text"], [button, "label"]] as const)
+      expect(["false", "true"].map((busy) => [words, "wait"].map((name) => at(read(raw, propose(raw, go), go, space), `busy=${busy}/default`)[`${name}/display`]))).toEqual([["shown", "none"], ["none", "shown"]]);
+  });
+  it("tells several of a component apart where one is not there: by the mounts that have it, by a contract that displays it nowhere, by the last agreed copy (0558)", () => {
+    const rows = component("Rows", [pick("count", ["two", "three"])]), space: Space = { props: [{ name: "count", options: ["two", "three"] }], states: [] };
+    const row = (at: number, width: string): RawNode => ({ ...el("div", "", "", { width }), made: { id: "ui.row", at, props: {} } });
+    const drawn = (mid: boolean) => look(rows, ({ values }) => el("div", "", "", { display: "flex" }, [row(0, "10px"), ...(mid && values.count === "three" ? [row(1, "20px")] : []), row(2, "30px")]));
+    const others = { contracts: new Map([["ui.row", { contract: 1, id: "ui.row", name: "Row", props: [], states: [], bindings: {}, anatomy: root({}) } as Contract]]), naming: DEFAULT_NAMES.naming, disabledProp: "disabled" };
+    const three = (display?: string) => root(Object.fromEntries(["first", "mid", "last"].map((name): [string, Part] => [name, { component: "ui.row", styles: name === "mid" && display ? { display } : {} }])));
+    const got = (mid: boolean, display?: string, gone?: string[]) => {
+      const all = codeLook(drawn(mid), three(display), space, rows, names("count"), "disabled", others, gone);
+      return ["two", "three"].map((count) => ["first", "mid", "last"].map((name) => ((one) => `${one[`${name}/width`]?.slice(0, 5)} ${one[`${name}/display`]?.slice(0, 5)}`)(at(all, `count=${count}/default`))));
+    };
+    // One that an option leaves out is not displayed there, as any other element (0084), and the others stay who they are.
+    expect(got(true)).toEqual([["10px shown", "20px none", "30px shown"], ["10px shown", "20px shown", "30px shown"]]);
+    // One that is in no mount: the contract says which it is, and once a designer shows it the last agreed copy does. Else they are counted (0193).
+    expect(got(false, "none")[0]).toEqual(["10px shown", "can't can't", "30px shown"]);
+    expect(got(false, undefined, ["mid"])[0]).toEqual(["10px shown", "undefined none", "30px shown"]);
+    expect(got(false)[0]).toEqual(["10px shown", "30px shown", "can't can't"]);
+    // The copy has it from the run that writes the component.
+    const noted = (display?: string, was?: ReturnType<typeof follow>["tree"]) => follow({ anatomy: three(display), props: [] } as unknown as Contract, rows, drawn(false), names("count"), others, was, new Set(["first", "last"])).tree;
+    expect([noted("none").gone, noted(undefined, noted("none")).gone]).toEqual([["mid"], ["mid"]]);
   });
   it("gives an element that another option brings a part, and reads it as not displayed where it is not there (0084)", () => {
     const CHECK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="M1 8l5 5 9-9"/></svg>';
@@ -1090,6 +1464,60 @@ describe("proposeAnatomy", () => {
     expect([told.root.parts!.div!.bindings, told.root.parts!["div-2"]!.bindings]).toEqual([sel("div:nth-of-type(1)"), sel("div.u")]);
     const typedAt = (type: string) => at(read(typed, told, banner, { props: [{ name: "type", options: ["neutral", "error"] }], states: [] }), `type=${type}/default`)["div/display"];
     expect([typedAt("neutral"), typedAt("error")]).toEqual(["none", "shown"]);
+  });
+  it("tells what an option or a switch brings from what it hides, whatever order they are written in (0440)", () => {
+    /** `is`: what the element is, which no look is told by. */
+    const span = (name: string, words = "", children: RawNode[] = [], is = name.split(" ")[1]!) => ({ ...el("span", name, words, { display: "block", ...(words ? {} : square(16)) }, children), attrs: { is } });
+    const [label, hint, svg] = [span("base label", "dsc:label"), span("base hint", "dsc:hint"), { ...el("svg", "", "", square(16)), svg: '<svg viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></svg>' }];
+    /** How many parts there are, what each combination shows, a part each, and what has no part. */
+    const read1 = (of: CodeComponent, body: (mount: { values: Record<string, string>; flip?: string }) => RawNode[], props: Space["props"], asked: string[]) => {
+      const raw = look(of, (mount) => el("div", "", "", { display: "flex" }, body(mount)));
+      const anatomy = propose(raw, of);
+      const got = read(raw, anatomy, of, { props, states: [] });
+      const lines = got.notCarried.filter((line) => line.includes("an element has no part"));
+      return [Object.keys(anatomy.root.parts!).length, asked.map((cell) => [...got.seen.get(`${cell}/default`)!.parts].flatMap(([name, node]) => (name !== "root" && node.tag === "span" && at(got, `${cell}/default`)[`${name}/display`] === "shown" ? [node.attrs!.is!] : [])).sort()), lines];
+    };
+    // An icon that is one element, and one with a drawing in it: how many elements a mount has does not say whether the label is one of them.
+    for (const inside of [[], [svg]]) {
+      const icon = (more = "") => span(`base icon${more}`, "", inside);
+      const each: Record<string, RawNode[]> = {
+        text: [label], start: [icon(" start"), label], end: [label, icon(" end")], ends: [icon(" start"), label, icon(" end")], icon: [icon()], only: [icon(" only")],
+        both: [label, hint], full: [icon(), label, hint], short: [hint, icon()],
+      };
+      const orders = ["text start icon", "text icon start", "text icon end", "icon text start", "icon end text", "start only text", "text start end only", "text only end start ends", "ends text only start", "both full short", "both short full", "short both full"];
+      for (const order of orders.map((one) => one.split(" "))) {
+        const got = read1(component("Tag", [pick("layout", order), text("label"), text("hint")]), ({ values }) => each[values.layout!]!, [{ name: "layout", options: order }], order.map((one) => `layout=${one}`));
+        const kinds = order.map((one) => each[one]!.map((node) => node.classes[1]!).sort());
+        expect([order, ...got]).toEqual([order, order.includes("ends") ? 3 : new Set(kinds.flat()).size, kinds, []]);
+      }
+      // Two switches that bring one element are a part each, as a part names one prop: the label is neither. So are two that bring the words of one prop.
+      for (const flags of [["leading", "iconOnly"], ["iconOnly", "leading"]]) for (const kind of ["icon", "count"]) {
+        const one = () => (kind === "icon" ? icon() : span("base count", "dsc:count"));
+        const got = read1(component("Tag", [...flags.map((name) => flag(name)), text("label"), text("count")]), ({ values, flip }) => (values.iconOnly === "true" || flip === "iconOnly" ? [one()] : flip === "leading" ? [one(), label] : [label]), [{ name: "iconOnly", options: ["false", "true"] }], ["iconOnly=false", "iconOnly=true"]);
+        expect([flags, ...got]).toEqual([flags, 3, [[kind, "label"], [kind]], []]);
+      }
+    }
+    // An element at rest that another look gives the classes of what an option or a switch brings is still that element. Each combination has a part for each element it shows.
+    const held = (title: string, props: CodeComponent["props"], body: (mount: { values: Record<string, string>; flip?: string }) => RawNode[]) => {
+      const space = props.flatMap(({ name, options }) => (options ? [{ name, options }] : [])), all = cells({ props: space, states: [] });
+      const shown = all.map(({ values }) => body({ values, flip: "required" }).map((node) => node.attrs!.is!).sort());
+      const got = read1(component("Tag", [...props, text("label"), text("count")]), body, space, all.map((cell) => cellKey(cell).replace("/default", "")));
+      expect([title, ...got]).toEqual([title, new Set(shown.flat()).size, shown, []]);
+    };
+    const [tone, size, extra] = [pick("tone", ["neutral", "danger"]), pick("size", ["md", "sm"]), pick("extra", ["none", "count"])];
+    held("by its words", [tone, flag("required")], ({ values, flip }) => [span(`base label ${values.tone === "danger" ? "red bold" : "gray"}`, "dsc:label"), ...(flip ? [span("base mark red bold", "*")] : [])]);
+    held("by a class that only it has", [tone, flag("required")], ({ values, flip }) => [span(`base label ${values.tone === "danger" ? "red bold" : "gray"}`), ...(flip ? [span("base mark red bold")] : [])]);
+    held("by a class that only what was brought has", [pick("layout", ["icon", "text", "start"]), size], ({ values }) => [...(values.layout === "text" ? [] : [span("base icon sm")]), ...(values.layout === "icon" ? [] : [span(`base label ${values.size}`)])]);
+    // One that shows nothing in some look is not another element that shows nothing. Nor is an icon that has the label's color where it is alone the label.
+    held("with nothing in it", [pick("layout", ["text", "start", "busy"])], ({ values }) => [...(values.layout === "start" ? [span("base icon")] : []), values.layout === "busy" ? span("base label muted") : span("base label", "", [svg])]);
+    held("in the color of another", [pick("layout", ["text", "start", "icon"])], ({ values }) => [...(values.layout === "text" ? [] : [span(`base icon ${values.layout === "icon" ? "gray" : "red"}`)]), ...(values.layout === "icon" ? [] : [span("base label gray", "dsc:label")])]);
+    // With classes that say a look alone: an icon and a label that change colors, a label that has none in every combination, by its words or its drawing, and one whose size in the small button is the count's.
+    held("in each other's color", [tone], ({ values }) => [span(values.tone === "danger" ? "size-5 gray" : "size-4 red", "", [], "icon"), span(values.tone === "danger" ? "text-md red" : "text-md gray", "dsc:label", [], "label")]);
+    const drawing = { ...svg, svg: svg.svg.replace("v16", "v9") };
+    for (const [md, sm, drawn] of [["text-md medium", "text-sm bold"], ["text-md medium", "text-sm bold", "drawn"], ["text-md medium cut", "text-sm medium cut"]] as const) {
+      const one = (classes: string, is: string, inside: RawNode) => span(classes, drawn ? "" : `dsc:${is}`, drawn ? [inside] : [], is);
+      held(`${sm} ${drawn}`, [size, extra], ({ values }) => [one(values.size === "sm" ? sm : md, "label", svg), ...(values.extra === "count" ? [one("text-sm bold keep", "count", drawing)] : [])]);
+    }
   });
   it("reads a drawing that an option paints otherwise as the same element (0373)", () => {
     const INFO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="M2 2h20v20H2z" fill="rgb(116, 116, 116)"/></svg>';
@@ -1126,6 +1554,36 @@ describe("proposeAnatomy", () => {
     // which shares one class with everything.
     const classed = look(press, ({ values }) => el("button", "", "", { display: "flex" }, [el("span", "base o", "", { display: "block" }), ...(values.variant === "solid" ? [] : [el("span", "base top", "", { display: "block", height: "2px" })]), el("span", `base rel ${values.variant === "solid" ? "wide" : "slim"}`, "", { display: "block" }, [el("b", "", "dsc:label")])]));
     expect(propose(classed, press)).toEqual(root({ span: { bindings: sel("span.o") }, "span-2": { bindings: sel("span.top") }, "span-3": { bindings: sel("span.rel"), parts: { label: shows("label", "b") } } }));
+  });
+  it("counts a part found by its place among the elements no other part finds, by a class or by the words of a text prop (0537)", () => {
+    const dot = (name = "") => el("span", name, "", { display: "block", ...square(8) }), words = (says = "dsc:children") => el("span", "", says, { display: "block" });
+    /** The step of each part, the parts that show in each option of `status`, and what is not carried. */
+    const told = (options: string[], body: (on: boolean) => RawNode[], brings: CodeProp[] = []) => {
+      const badge = component("Badge", [pick("status", options), ...brings, text("title"), text("children")]);
+      const raw = look(badge, ({ values, props }) => el("div", "", "", { display: "flex" }, body(values.status === "on" || props.dotted === true)));
+      const anatomy = propose(raw, badge), got = read(raw, anatomy, badge, { props: [{ name: "status", options }], states: [] });
+      const shown = (option: string) => Object.keys(anatomy.root.parts!).filter((part) => at(got, `status=${option}/default`)[`${part}/display`] === "shown").join(" ");
+      return [Object.entries(anatomy.root.parts!).map(([name, part]) => `${name}: ${part.bindings!.code!.selector}${part.parts ? " (a box)" : ""}`), options.map(shown), got.notCarried.filter((line) => !line.includes("no combination shows its text"))];
+    };
+    // A dot an option brings stands before the words, and the words' element has no class: they stay, whichever of the two is at rest, and are a text.
+    expect(told(["off", "on"], (on) => [...(on ? [dot("dot")] : []), words()])).toEqual([["span: span.dot", "children: span:nth-of-type(1)"], ["children", "span children"], []]);
+    expect(told(["on", "off"], (on) => [...(on ? [dot("dot")] : []), words()])).toEqual([["span: span.dot", "children: span:nth-of-type(2)"], ["span children", "children"], []]);
+    // So also with no class on either, where the words say which is which, and where the dot only changes its place.
+    expect(told(["off", "on"], (on) => [words("dsc:title"), ...(on ? [dot()] : []), words()])).toEqual([["title: span:nth-of-type(1)", "span: span:nth-of-type(2)", "children: span:nth-of-type(2)"], ["title children", "title span children"], []]);
+    expect(told(["off", "on"], (on) => (on ? [words(), dot()] : [dot(), words()]))).toEqual([["span: span:nth-of-type(1)", "children: span:nth-of-type(2)"], ["span children", "span children"], []]);
+    // A true/false prop that brings it changes nothing of the words.
+    expect(told(["off"], (on) => [...(on ? [dot("dot")] : []), words()], [flag("dotted")])).toEqual([["span: span.dot", "children: span:nth-of-type(1)"], ["span children"], []]);
+    // Two with no words of a prop keep their order, and where one of them is what went, the other is not taken for it.
+    expect(told(["off", "on"], (on) => [...(on ? [dot("dot")] : []), words("One"), words("Two")])).toEqual([["span: span.dot", "span-2: span:nth-of-type(1)", "span-3: span:nth-of-type(2)"], ["span-2 span-3", "span span-2 span-3"], []]);
+    expect(told(["off", "on"], (on) => [on ? dot("dot") : dot(), words()])).toEqual([["span: span:nth-of-type(1)", "children: span:nth-of-type(2)"], ["span children", "span children"], []]);
+    // A drawing says it too: a check that a prop brings before the chevron is no chevron, with no class on either.
+    const mark = (d: string): RawNode => ({ ...el("svg", "", "", square(16)), svg: `<svg viewBox="0 0 16 16"><path d="${d}"/></svg>` }), press = component("Press", [flag("selected"), text("label")]);
+    const drawn = look(press, ({ props }) => el("div", "", "", { display: "flex" }, [...(props.selected ? [mark("M1 8l5 5")] : []), words("dsc:label"), mark("M4 6l4 4")])), both = propose(drawn, press).root.parts!;
+    expect([Object.values(both).map(({ svg, visible, text }) => [svg?.includes("M1 8"), visible?.prop, text]), read(drawn, root(both), press).notCarried]).toEqual([[[true, "selected", undefined], [undefined, undefined, { prop: "label" }], [false, undefined, undefined]], []]);
+    // A contract from before, with a box around the words, is not taken for one whose words stand elsewhere now.
+    const badge = component("Badge", [pick("status", ["off", "on"], "off"), text("children")]), raw = look(badge, ({ values }) => el("div", "", "", {}, [...(values.status === "on" ? [dot("dot")] : []), words()]));
+    const older = { props: ["status", "children"].map((name) => ({ name, type: name === "children" ? "text" : { enum: ["off", "on"] } })), anatomy: root({ span: { bindings: sel("span.dot") }, children: { bindings: sel("span:nth-of-type(1)"), parts: { "children-text": shows("children") } } }) } as unknown as Contract;
+    expect(follow(older, badge, raw, names("status", "children"), undefined, undefined, new Set(["root", "span", "children", "children-text"]))).toMatchObject({ contract: older, said: [], moved: [] });
   });
   it("reads two drawings found by one place as the one code shows: the other is not there (0140)", () => {
     // Two true/false props each bring a drawing into the box, and code shows one of them at a time, as the box's first svg. The large size has
@@ -1169,7 +1627,7 @@ describe("proposeAnatomy", () => {
     expect(anatomy.root.parts!.div!.parts).toEqual({ heading: shows("heading", "p"), children: shows("children", "div") });
     expect(anatomy.root.parts!.button!.visible).toEqual({ prop: "closable" });
   });
-  it("tells elements of one tag apart, keeps names unique, takes a text with child elements or box things for a box, and leaves out what only a prop that rests on hides", () => {
+  it("tells elements of one tag apart, keeps names unique, takes a text with child elements or box things for a box, and ties what shows only with a prop off that rests on to none (0539)", () => {
     const odd = component("Odd", [flag("lined", true), text("label"), flag("extra"), pick("kind", ["a", "b"], "b"), pick("tone", ["x", "y"])]);
     const oddLook = look(odd, ({ values, state, props }) =>
       el("section", "", "Total", {}, [
@@ -1181,12 +1639,12 @@ describe("proposeAnatomy", () => {
     const extra = { visible: { prop: "extra" } };
     expect(Object.entries(propose(oddLook, odd, "caption=label", "lined").root.parts!)).toEqual(Object.entries({
       "root-text": says("Total"), div: { bindings: sel("div:nth-of-type(1)"), parts: { "div-text": says("Sum"), i: says("of", "i") } },
-      "div-2": { bindings: sel("div:nth-of-type(2)"), parts: { b: { text: "New", ...extra, bindings: sel("b") } } }, em: { text: "More", ...extra, bindings: sel("em") },
+      "div-2": { bindings: sel("div:nth-of-type(2)"), parts: { b: { text: "New", ...extra, bindings: sel("b") } } }, s: { bindings: sel("s") }, em: { text: "More", ...extra, bindings: sel("em") },
       hr: { visible: { prop: "lined" }, bindings: sel("hr") }, caption: { bindings: sel("span.a"), parts: { "caption-text": shows("caption") } },
       // What another option of a choice brings is a part (0084): it reads as not displayed in the default combination.
       span: says("Fixed", "span:nth-of-type(2)"), "caption-2": shows("caption", "span.c"), u: says("Not in the default combination", "u"),
     }));
-    expect(read(oddLook, propose(oddLook, odd), odd).notCarried).toContain("an element has no part: s");
+    expect(read(oddLook, propose(oddLook, odd), odd).notCarried).not.toContain("an element has no part: s");
   });
   it("counts a place among elements of one tag where the element is rendered, so that every part it proposes is found again", () => {
     const field = component("Field", [flag("required"), text("label")]);
@@ -1218,6 +1676,15 @@ describe("proposeAnatomy", () => {
     const spin = look(busy, ({ values, props }) => el("button", "", "", {}, [el("span", "content", props.loading ? "" : "dsc:label", {}, props.loading ? [...(values.kind === "ghost" ? [el("span", "icon", "", {}, [el("svg", "", "")])] : [el("svg", "", "")]), el("span", "right", "dsc:label")] : [])]));
     const parts = (anatomy: Anatomy) => Object.entries(anatomy.root.parts!.label!.parts!).map(([name, part]) => `${name}: ${part.bindings?.code?.selector}${part.visible ? ` (${part.visible.prop})` : ""}`);
     expect(parts(propose(spin, component("Busy", [pick("kind", ["plain", "ghost"]), flag("loading"), text("label")])))).toEqual(["label-text: undefined", "span: span.icon (loading)", "svg-2: svg (loading)", "label-2: span.right (loading)"]);
+    // What another option hides is not shown by a prop that rests on, though it is missing from that option's mount with the prop off (0462).
+    const bar = component("Bar", [pick("status", ["active", "done"]), { ...flag("hint"), default: true }]);
+    const track = look(bar, ({ values, props }) => el("div", "", "", {}, [el("i", "track", "", {}, values.status === "active" ? [el("b", "", "")] : []), ...(props.hint ? [el("p", "", "Hint")] : [])]));
+    const { i, p } = propose(track, bar).root.parts!;
+    expect([Object.entries(i!.parts!).map(([name, part]) => [name, part.visible]), p!.visible]).toEqual([[["b", undefined]], { prop: "hint" }]);
+    // So the icon of each tone of an alert stays when its close button goes.
+    const alert = component("Alert", [pick("tone", ["info", "danger"]), { ...flag("closable"), default: true }]);
+    const icons = look(alert, ({ values, props }) => el("div", "", "", {}, [{ ...el("svg", `icon ${values.tone}`, ""), svg: `<svg><path d="M${values.tone === "info" ? 1 : 2} 1"/></svg>` }, ...(props.closable ? [el("button", "", "")] : [])]));
+    expect(Object.values(propose(icons, alert).root.parts!).map((part) => [part.bindings?.code?.selector, part.visible?.prop])).toEqual([["svg.danger", undefined], ["svg.info", undefined], ["button", "closable"]]);
     // A text prop's words among others are the prop's default there (0347), and the reading says no property can carry that layer.
     const note = component("Note", [{ ...text("title"), default: "Note" }, text("message")]);
     const noted = look(note, () => el("div", "", "", {}, [el("b", "", "dsc:title:"), el("span", "", "dsc:message")]));
@@ -1248,6 +1715,19 @@ describe("a default code does not write (0055)", () => {
   const drawn = (bare: string | null, c = "16px") =>
     look(tag, ({ props }) => (bare === null && !("tone" in props) ? "it threw" : el("div", `tag ${props.tone ?? "none"}`, "Hi", { padding: "tone" in props ? { ...pad, c }[String(props.tone)]! : bare!, "font-size": props.size === "sm" ? "12px" : "14px" })));
   const read = (raw: RawLook) => seenDefaults(tag, raw).props.map((prop) => [prop.name, prop.default, prop.unset]);
+  it("is the same however often the look is read: a reading writes its notes on elements of its own (0588)", () => {
+    const one = component("Tag", [pick("tone", ["a", "b"]), prop("on", "boolean", { default: false })]), check = '<svg data-cut="polygon" viewBox="0 0 8 8"><path d="M0 0" fill="currentColor"/></svg>';
+    // A mark that is cut to a shape where it is on and paints nothing where it is off, beside a box that is not displayed there, with a text in it.
+    const raw = look(one, ({ props, flip }) => el("div", "tag", "", { padding: { b: "8px" }[String(props.tone)] ?? "4px" }, [
+      { ...el("i", "mark", ""), ...(flip === "on" ? { svg: check } : {}) }, el("p", "note", "", flip === "on" ? {} : { display: "none" }, [el("b", "word", "Hi")]),
+    ]));
+    const was = structuredClone(raw), space: Space = { props: [{ name: "tone", options: ["a", "b"], default: "a" }, { name: "on", options: ["false", "true"], default: "false" }], states: [] };
+    const anatomy: Anatomy = { root: { parts: { mark: { svg: check, bindings: { code: { selector: "i" } } }, note: { bindings: { code: { selector: "p" } }, parts: { word: { text: "Hi", bindings: { code: { selector: "b" } } } } } } } };
+    const looked = () => codeLook(raw, anatomy, space, one, names("tone", "on"), "disabled"), once = looked();
+    expect([once.facts.get("look/on=false,tone=a/default/mark/opacity"), once.facts.get("look/on=false,tone=a/default/note/display")]).toEqual(["0", "none"]);
+    expect(raw).toEqual(was);
+    expect([seenDefaults(one, raw).props[0]!.default, looked().facts]).toEqual(["a", once.facts]);
+  });
   it("is the one option the component looks like with the prop left out, whatever the class names say", () => {
     // The kind looks the same at both of its options: its default is the first of them (0119).
     expect(read(drawn("8px"))).toEqual([["tone", "b", undefined], ["size", "md", undefined], ["kind", "x", undefined]]);
@@ -1293,7 +1773,7 @@ describe("a default code does not write (0055)", () => {
   it("names a text prop without which the component is made of other elements once, also where it was mounted at two widths (0108)", () => {
     const note = component("Note", [text("error")]);
     const raw = look(note, ({ props }) => el("div", "note", "", {}, props.error ? [el("p", "error", String(props.error))] : []));
-    expect(wordless({ ...raw, bare: [...raw.bare!, ...raw.bare!.map((mount) => ({ ...mount, width: "800px" }))] })).toEqual(["error"]);
+    expect(wordless({ ...raw, bare: [...raw.bare!, ...raw.bare!.map((mount) => ({ ...mount, width: "800px" }))] }, note)).toEqual(["error"]);
   });
   it("gives a text that may be left out a true/false prop that says whether it is given, and mounts the component without it (0236)", () => {
     const note = component("Note", [text("title"), text("error"), text("placeholder"), text("swap"), text("kept")]);
@@ -1302,19 +1782,53 @@ describe("a default code does not write (0055)", () => {
       el("b", "", String(props.title ?? "")), el("input", "", "", {}, props.placeholder ? [el("::placeholder", "", String(props.placeholder))] : []),
       ...(props.error ? [el("p", "", String(props.error))] : []), props.swap ? el("i", "", String(props.swap)) : el("u", "", "none"), el("s", "", String(props.kept ?? ""))]);
     const first = look(note, drawn);
-    expect(wordless(first)).toEqual(["error", "swap"]);
+    expect(wordless(first, note)).toEqual(["error", "swap"]);
     const more = leavable(first, note, "disabled", [], undefined);
-    expect(more).toEqual([{ name: "error?", type: "boolean", default: true, optional: true }]);
+    expect(more).toEqual(["error?", "swap?"].map((name) => ({ name, type: "boolean", default: true, optional: true })));
     const asked = { ...note, props: [...note.props, ...more] };
     const plan = renderPlan(asked, "disabled");
     // At rest the words are given; with it off they are left out. The component is never given "error?", and is not mounted without `error` a second time.
     expect(plan.filter((one) => one.state === plan[0]!.state).map((one) => [one.flip, one.without, "error" in one.props, "error?" in one.props])).toEqual([
-      [undefined, undefined, true, false], ["error?", undefined, false, false], ...["title", "placeholder", "swap", "kept"].map((name) => [undefined, name, true, false])]);
+      [undefined, undefined, true, false], ["error?", undefined, false, false], ["swap?", undefined, true, false], ...["title", "placeholder", "kept"].map((name) => [undefined, name, true, false])]);
     const second = look(asked, drawn);
-    expect([wordless(second), proposeAnatomy(second, asked, new Map([["error", "error"], ["showError", "error?"]])).root.parts!.error!.visible]).toEqual([["swap"], { prop: "showError" }]);
+    expect([wordless(second, asked), restyling(second, asked, "disabled"), proposeAnatomy(second, asked, new Map([["error", "error"], ["showError", "error?"]])).root.parts!.error!.visible]).toEqual([[], ["swap?"], { prop: "showError" }]);
     // Where one more mount of every combination would cut how far the contract reaches, there is none.
     const wide = component("Wide", [text("error"), ...Array.from({ length: 3 }, (_, n) => pick(`p${n}`, Array.from({ length: 10 }, (_, i) => `o${i}`)))]);
     expect([reachFor(wide, "disabled"), leavable({ tokens: {}, mounts: first.mounts, bare: first.bare! }, wide, "disabled", [], reachFor(wide, "disabled"))]).toEqual([undefined, []]);
+  });
+  it("draws whether a text is given as a variant where another text shows without it, another element stands in its place, or what stays looks different (0539)", () => {
+    type Given = Record<string, string | undefined>;
+    const made = (names: string[], drawn: (props: Given) => RawNode) => {
+      const draw = ({ props }: { props: Record<string, unknown> }) => drawn(props as Given), of = component("Field", names.map(text)), first = look(of, draw);
+      const asked = { ...of, props: [...of.props, ...leavable(first, of, "disabled", [], undefined)] };
+      return { asked, turned: restyling(look(asked, draw), asked, "disabled"), wordless: wordless(first, of), draw };
+    };
+    const box = (error?: string) => el("input", error ? "bad" : "", "", { "border-width": "1px", "border-style": "solid", "border-color": error ? "rgb(220, 38, 38)" : "rgb(203, 213, 225)" });
+    const field = (tag: string) => ({ hint, error }: Given) => el("label", "", "", {}, [box(error), ...(error ? [el(tag, "err", error, { color: "#dc2626" })] : hint ? [el("span", "hint", hint, { color: "#64748b" })] : [])]);
+    const dot = { "background-color": "#16a34a" }, said = ({ turned, wordless }: ReturnType<typeof made>) => [turned, wordless];
+    expect(["span", "em"].map((tag) => said(made(["hint", "error"], field(tag))))).toEqual(Array(2).fill([["error?"], ["error"]]));
+    // A count or a dot, in two elements or in the component's own, and a field that is red beside a text that is always there.
+    expect(said(made(["count"], ({ count }) => el("div", "", "", {}, [count ? el("span", "count", count) : el("span", "dot", "", dot)])))).toEqual([["count?"], ["count"]]);
+    expect(said(made(["count"], ({ count }) => el("span", count ? "count" : "dot", count ?? "", count ? {} : dot)))).toEqual([["count?"], ["count"]]);
+    expect(said(made(["error"], ({ error }) => el("label", "", "", {}, [box(error), el("p", "msg", error ?? "")])))).toEqual([["error?"], ["error"]]);
+    // Not its own element, left with no words, nor the words around it, nor a field that shows its placeholder. Words of the component's own in its place are said.
+    expect(said(made(["label", "step"], ({ label, step }) => el("p", "", "", {}, [el("span", "", label ?? "", { display: label ? "inline" : "none" }), el("b", "", step ? `Step ${step} of 3` : "Step  of 3")])))).toEqual([[], []]);
+    expect(said(made(["value", "placeholder"], ({ value, placeholder }) => el("input", "", value ?? "", {}, value ? [] : [el("::placeholder", "", placeholder ?? "")])))).toEqual([[], []]);
+    expect(said(made(["error"], ({ error }) => el("p", "", "", {}, [el("span", "", error ?? "No errors")])))).toEqual([[], ["error"]]);
+    // Nor another tag for the whole component: a link with no address is a button.
+    expect(said(made(["href"], ({ href }) => el(href ? "a" : "button", "", "Go", { "text-align": href ? "start" : "center" })))).toEqual([[], ["href"]]);
+
+    // A variant that gives the text rests where code does, with none: the hint shows then, and whether it is given is a property's to say. What shows with it is a part of its own.
+    for (const tag of ["span", "em"]) {
+      const { asked, draw } = made(["hint", "error"], field(tag));
+      withNone(asked, { props: [{ name: "showError", type: "boolean", default: false, bindings: { figma: { kind: "VARIANT" }, code: { prop: "error?" } } }] } as unknown as Contract);
+      expect(leavable(look(asked, draw, ["error?"]), asked, "disabled", ["error?"], undefined).map(({ name }) => name)).toEqual(["hint?"]);
+      asked.props.push({ name: "hint?", type: "boolean", default: true, optional: true });
+      const raw = look(asked, draw, ["error?"]), map = names("hint", "error", "showError=error?", "showHint=hint?"), anatomy = proposeAnatomy(raw, asked, map);
+      expect(anatomy).toEqual(root({ input: { bindings: sel("input") }, hint: { ...shows("hint", "span"), visible: { prop: "showHint" } }, error: { ...shows("error", tag), ...(tag === "em" ? { visible: { prop: "showError" } } : {}) } }));
+      const got = codeLook(raw, anatomy, { props: [{ name: "showError", options: ["false", "true"] }], states: [] }, asked, map, "disabled");
+      expect([got.notCarried, ...["true", "false"].map((on) => ((it) => ["error/display", "hint/display", "input/border-color"].map((address) => it[address]))(at(got, `showError=${on}/default`)))]).toEqual([[], ["shown", "none", "#dc2626"], ["none", "shown", "#cbd5e1"]]);
+    }
   });
   it("takes a default no option gives alone from the one combination that looks like the component with nothing given (0119)", () => {
     // With no tone the button is a ghost, and a tone alone makes it solid: no tone alone looks like the button with nothing given.

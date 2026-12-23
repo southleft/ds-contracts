@@ -37,7 +37,8 @@ render shows that the look is then what was asked and nothing else moved.**
   is written into a stylesheet that styles a component the trial did not render.)
 - **Places are counted in the text they were proved on.** Where another write of the
   same run has changed the file since (two contracts that name one component), nothing
-  is written from them: the file is read again, and the next run tries again.
+  is written from them: the file is read again, and the next run tries again. (Since
+  [0485](0485-classes-the-build-has-yet-to-make.md) the same run does.)
 - **A trial.** For each place by itself: the stylesheet with that one token changed, in
   memory, and the whole component rendered again, every combination and state. Nothing
   is written for a trial.

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { BOX_FIELDS, RADII, SIDE_COLORS, STATE_AXIS, TEXT_FIELDS, WIDTHS, cellKey, cells, lookAddr } from "../src/index";
-import type { Anatomy, FigmaFile, FigmaNames, FigmaSet, LayerWrite, LookOp, Op, RawLayer, RawToken, Space } from "../src/index";
-import { AXIS, figmaLook, planLook, proposeFromFigma, styleFor, tokenOf, unaliased, withTokens } from "../src/figma-look";
+import { AXIS, BOX_FIELDS, RADII, RESTING, SIDE_COLORS, STATE_AXIS, TEXT_FIELDS, UNDERLINE, UNWRITTEN, WIDTHS, cellKey, cells, lookAddr } from "../src/index";
+import type { Anatomy, Contract, FigmaFile, FigmaNames, FigmaSet, LayerWrite, LookOp, Op, Others, Part, RawLayer, RawToken, Space } from "../src/index";
+import { naming } from "./sample";
+import { figmaLook, planLook, proposeFromFigma, styleFor, tokenOf, unaliased, withTokens } from "../src/figma-look";
 import { counter, simulate } from "./sim";
 
 const rgb = (r: number, g: number, b: number, a = 1) => ({ r, g, b, a });
@@ -10,7 +11,7 @@ const layer = (name: string, type: RawLayer["type"], values: RawLayer["values"] 
 const axes = (...list: [string, string, Record<string, string>][]): FigmaNames =>
   ({ axes: new Map(list.map(([key, label, options]) => [key, { label, options: new Map(Object.entries(options)) }])), props: new Map() });
 /** How many values a box and a text carry. */
-const [B, T] = [BOX_FIELDS.length, TEXT_FIELDS.length];
+const [B, T] = [BOX_FIELDS.length, TEXT_FIELDS.length - 1];
 const pads = { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 };
 /** A layer in its frame's layout has no place of its own. */
 const flow = { top: "auto", right: "auto", bottom: "auto", left: "auto" };
@@ -26,7 +27,7 @@ const corners = (n: number) => ({ topLeftRadius: n, topRightRadius: n, bottomRig
 const widths = (value: string) => Object.fromEntries(WIDTHS.map((field) => [field, value]));
 const radii = (value: string) => Object.fromEntries(RADII.map((field) => [field, value]));
 const box = { ...laid, ...limits, direction: "row", align: "center", gap: 8, paddingRight: 12.004, height: 40.004, minWidth: 64, maxWidth: 320, fill: rgb(37, 99, 235), stroke: rgb(15, 23, 42, 0.1599999964237213), ...plainEdge, ...weights(1), ...corners(6), shadow: "0px 4px 12px 0px #0f172a/16%", opacity: 1, turn: 0, display: "shown" };
-const text = { color: rgb(255, 255, 255), fontFamily: "Inter", fontSize: 14, fontWeight: 500, fontSlant: "normal", lineHeight: 20, letterSpacing: -0.2800000011920929, textCase: "uppercase", textDecoration: "underline", textAlign: "center", leadingTrim: "cap alphabetic", maxLines: 2, width: "fill", height: "hug", ...flow, opacity: 0.4000000059604645, display: "shown" };
+const text = { color: rgb(255, 255, 255), fontFamily: "Inter", fontSize: 14, fontWeight: 500, fontSlant: "normal", lineHeight: 20, letterSpacing: -0.2800000011920929, textCase: "uppercase", textDecoration: "underline", lineStyle: "dotted", lineColor: "auto", lineThickness: 2, lineOffset: 3, textAlign: "center", leadingTrim: "cap alphabetic", maxLines: 2, width: "fill", height: "hug", ...flow, opacity: 0.4000000059604645, display: "shown" };
 /** A text layer as it is first made, without its weight. */
 const bare = { color: rgb(0, 0, 0), fontFamily: "Inter", fontSize: 12, lineHeight: "normal", letterSpacing: 0, textCase: "none", textDecoration: "none", textAlign: "left", leadingTrim: "normal", maxLines: "none", width: "hug", height: "hug", ...flow, opacity: 1, display: "shown" };
 /** A button with a label, and an icon box that holds a glyph. In Figma: Size by State, a text and a true/false property. */
@@ -56,6 +57,8 @@ describe("tokens and font styles", () => {
     expect(tokenOf({ id: "V:2", name: "color/brand/strong", type: "COLOR" })).toBe("color-brand-strong");
     expect(tokenOf({ id: "V:4", name: "Typography/Font family/text", type: "STRING" })).toBe("Typography-Font-family-text");
     expect(tokenOf({ id: "V:3", name: "radius/md", syntax: "$radius-md", type: "FLOAT" })).toBe("radius-md");
+    // As a stylesheet writes it, with a backslash before a sign that is no part of a plain name (0427): code has the token without.
+    expect(tokenOf({ id: "V:5", name: "Space/0.5", syntax: "var(--space-0\\.5)", type: "FLOAT" })).toBe("space-0.5");
   });
   it("picks the style a font has for a weight", () => {
     const all = ["Thin", "ExtraLight", "Light", "Regular", "Medium", "Semi Bold", "Bold", "Extra Bold", "Black"];
@@ -87,12 +90,36 @@ describe("figmaLook: the values of a layer", () => {
       "root/flex-direction: row", "root/justify-content: flex-start", "root/align-items: center", "root/gap: 8px", "root/flex-wrap: nowrap", "root/row-gap: 0px", "root/grid-template-columns: none", "root/z-order: auto", "root/padding-top: 0px", "root/padding-right: 12px", "root/padding-bottom: 0px", "root/padding-left: 0px",
       "root/width: hug", "root/height: 40px", "root/min-width: 64px", "root/min-height: 0px", "root/max-width: 320px", "root/max-height: none", "root/shown-width: none", ...sides("root"),
       "root/background-color: #2563eb", "root/background-image: none", ...WIDTHS.map((field) => `root/${field}: 1px`), "root/border-color: #0f172a/16%", ...SIDE_COLORS.map((field) => `root/${field}: auto`), "root/border-style: solid", ...RADII.map((field) => `root/${field}: 6px`),
-      "root/outline-width: 0px", "root/outline-color: transparent", "root/outline-offset: 0px", "root/outline-style: solid", "root/overflow: visible", "root/box-shadow: 0px 4px 12px 0px #0f172a/16%", "root/opacity: 1", "root/rotate: 0deg", "root/display: shown",
-      "label/color: #ffffff", "label/font-family: Inter", "label/font-size: 14px", "label/font-weight: 500", "label/font-style: normal", "label/line-height: 20px", "label/letter-spacing: -0.28px",
-      "label/text-transform: uppercase", "label/text-decoration-line: underline", "label/text-align: center", "label/line-clamp: 2", "label/text-box: cap alphabetic", "label/width: fill", "label/height: hug", ...sides("label"), "label/opacity: 0.4", "label/display: shown",
+      "root/outline-width: 0px", "root/outline-color: transparent", "root/outline-offset: 0px", "root/outline-style: solid", "root/overflow: visible", "root/box-shadow: 0px 4px 12px 0px #0f172a/16%", "root/filter: none", "root/backdrop-filter: none", "root/opacity: 1", "root/rotate: 0deg", "root/display: shown",
+      "label/color: #ffffff", "label/font-family: Inter", "label/font-size: 14px", "label/font-weight: 500", "label/font-style: normal", "label/font-variation-settings: normal", "label/line-height: 20px", "label/letter-spacing: -0.28px",
+      "label/text-transform: uppercase", "label/text-decoration-line: underline", "label/text-decoration-style: dotted", "label/text-decoration-color: auto", "label/text-decoration-thickness: 2px", "label/text-underline-offset: 3px", "label/text-align: center", "label/line-clamp: 2", "label/text-box: cap alphabetic", "label/width: fill", "label/height: hug", ...sides("label"), "label/opacity: 0.4", "label/display: shown",
     ]);
     // A single component is its own one variant.
     expect([look.cant.size, look.undrawn.size, [...look.nodes]]).toEqual([0, 0, [["-/default", "1:1"]]]);
+  });
+  it("reads a frame that is blurred, and one that blurs what lies behind it (0460)", () => {
+    const { at } = read({ values: { ...box, blur: "blur(2px)", backdrop: "blur(8px)" } });
+    expect([at("root/filter"), at("root/backdrop-filter")]).toEqual(["blur(2px)", "blur(8px)"]);
+    // One the plugin cannot say is no blur that is gone.
+    expect(read({ values: box, cant: { backdrop: "it changes along the frame" } }).at("root/backdrop-filter")).toBe("! it changes along the frame");
+  });
+  it("says of a text with more than one font, or one underlined in part, that what goes with either can't be compared (0443, 0433)", () => {
+    const { fontFamily: _, fontSlant: __, textDecoration: ___, ...rest } = text as Record<string, unknown>;
+    const { at } = read({}, { values: rest as never, cant: { fontFamily: "it has more than one font", fontSlant: "it has more than one font", textDecoration: "it has more than one decoration" } });
+    expect(["font-family", "font-variation-settings", "text-decoration-line", "text-decoration-style", "text-decoration-thickness"].map((field) => at(`label/${field}`)))
+      .toEqual([...Array(2).fill("! it has more than one font"), ...Array(3).fill("! it has more than one decoration")]);
+  });
+  it("takes an underline in the browser's own pixels for the browser's, as thick and as far off as the tool draws one (0433)", () => {
+    const also = (over: RawLayer["values"]) => ((look) => ["text-decoration-thickness", "text-underline-offset"].map((field) => look.also.get(`look/-/default/label/${field}`)))(read({}, { values: { ...text, ...over } }).look);
+    // At 24px it is 2px thick and 2px off: half of 2.4 rounded up, not half of 2.
+    expect([also({ fontSize: 24, lineThickness: 2, lineOffset: 2 }), also({ fontSize: 16, lineThickness: 1, lineOffset: 1 }), also({ lineThickness: "from-font", lineOffset: "from-font" })]).toEqual([["auto", "auto"], ["auto", "auto"], ["auto", "auto"]]);
+    // One of 4px is not the browser's, and what is right under it is half as far off.
+    expect([also({ fontSize: 16, lineThickness: 4, lineOffset: 2 }), also({ fontSize: 16, lineThickness: 4, lineOffset: 1 })]).toEqual([[undefined, "auto"], [undefined, undefined]]);
+  });
+  it("takes the color a side of a border or an underline follows for as true as none of its own (0585)", () => {
+    const { look } = read({ values: { ...box, stroke: rgb(255, 0, 0), strokeBottom: rgb(0, 0, 255) } }, { values: { ...text, textDecoration: "underline" } });
+    const got = (part: string, field: string) => [look.facts, look.also].map((all) => all.get(`look/-/default/${part}/${field}`));
+    expect([got("root", "border-top-color"), got("root", "border-bottom-color"), got("label", "text-decoration-color")]).toEqual([["auto", "#ff0000"], ["#0000ff", undefined], ["auto", look.facts.get("look/-/default/label/color")]]);
   });
   it("turns the order of shadows around: Figma draws the last one on top, CSS the first", () => {
     expect(read({ values: { ...box, shadow: "0px 0px 0px 8px #0000ff, 0px 0px 0px 4px #ff0000" } }).at("root/box-shadow")).toBe("0px 0px 0px 4px #ff0000, 0px 0px 0px 8px #0000ff");
@@ -164,7 +191,12 @@ describe("figmaLook: variants and layers", () => {
       .toEqual(["not drawn yet", "the plugin did not read its layers", "Figma has no variant for this combination"]);
     // Every part of a variant that is not drawn yet has to be drawn in full.
     expect([...look.undrawn]).toEqual(["calm", "loud"].flatMap((tone) => ["root", "label", "icon", "glyph"].map((part) => `size=sm,tone=${tone}/hover/${part}`)));
-    expect(look.facts.size + look.cant.size).toBe(8 * 2 * (B + T));
+    // The glyph shows no prop, so which words it says is asked too (0437).
+    expect(look.facts.size + look.cant.size).toBe(8 * (2 * (B + T) + 1));
+  });
+  it("has a variant for the resting option alone of a prop the set does not get before a person has named something in it (0491)", () => {
+    const set: FigmaSet = { nodeId: "2:0", name: "Button", type: "COMPONENT_SET", properties: [], variants: [{ nodeId: "2:1", values: { Size: "Small" } }] };
+    expect([...figmaLook(set, { ...axes(["size", "Size", { sm: "Small" }]), waits: new Map([["tone", "calm"]]) }, parts, space, file).nodes.keys()]).toEqual(["size=sm,tone=calm/default"]);
   });
   it("has variants for the resting state only when Figma has no state property, or no option for the state", () => {
     const set: FigmaSet = { nodeId: "2:0", name: "Button", type: "COMPONENT_SET", properties: [], variants: [{ nodeId: "2:1", values: { Size: "Small", State: "Default" } }] };
@@ -218,6 +250,21 @@ describe("figmaLook: a layer's mark", () => {
     expect(look.notCarried).toEqual([]);
   });
 
+  it("takes a name with a bar in it for the layer that has all of it, before the layers it could stand for (0257, 0550)", () => {
+    const parts = (name: string): Anatomy => ({ root: { parts: { label: { text: "Home", bindings: { figma: { layer: name } } } } } });
+    const size = (...layers: RawLayer[]) => figmaLook({ nodeId: "2:0", name: "Button", type: "COMPONENT_SET", properties: [], variants: [{ nodeId: "2:1", values: { Size: "Small" }, layer: layer("Size=Small", "frame", box, { children: layers }) }] }, names, parts("Home | Label"), space, { variables: [], fonts: {} }).facts.get(at("label", "font-size"));
+    expect([size(layer("Home", "text", text), layer("Home | Label", "text", { ...text, fontSize: 9 })), size(layer("Label", "text", text))]).toEqual(["9px", "14px"]);
+  });
+  it("names a layer that is always shown where the contract does not say so, and one that goes by its property where the contract always shows it (0216)", () => {
+    const [axis, shown] = [{ ...axes(["size", "Size", { sm: "Small", md: "Medium" }]), props: new Map([["icon", { label: "Icon", kind: "BOOLEAN" as const }]]) }, { props: [{ name: "size", options: ["sm", "md"], default: "sm" }], states: [] }];
+    const said = (small: Partial<RawLayer>, always?: Record<string, string[]>) =>
+      figmaLook({ nodeId: "2:0", name: "Button", type: "COMPONENT_SET", properties: [], variants: [["Small", small], ["Medium", { visibleProperty: "Icon" }]].map(([size, more], n) => ({ nodeId: `2:${n + 1}`, values: { Size: size as string }, layer: layer(`Size=${size}`, "frame", box, { children: [layer("mark", "frame", box, more as Partial<RawLayer>)] }) })) }, axis, { root: { parts: { mark: { visible: { prop: "icon", ...(always && { always }) } } } } }, shown, { variables: [], fonts: {} }).notCarried;
+    const tied = { visibleProperty: "Icon" };
+    expect([said(tied), said({}, { size: ["sm"] })]).toEqual([[], []]);
+    expect(said({})).toEqual(['Figma: "mark" is shown in some variants whatever "Icon" says, and the contract shows it only with that prop. The contract can say where: "visible": { "prop": "icon", "always": { a prop: [its options] } }']);
+    expect(said(tied, { size: ["sm"] })).toEqual(['Figma: "mark" goes by "Icon" in some variants where the contract always shows it. Take that property off the layer there by hand']);
+  });
+
   it("finds a renamed layer by its mark, before a layer that only has the name", () => {
     const look = read(layer("label", "text", { ...text, fontSize: 9 }), layer("caption", "text", text, { part: "label" }), icon());
     expect([look.facts.get(at("label", "font-size")), look.notCarried]).toEqual(["14px", ['Figma: layer "label" has no part in the contract']]);
@@ -260,7 +307,7 @@ describe("proposeFromFigma: the parts of a set that has no contract yet", () => 
         "icon-box": { visible: { prop: "icon" }, bindings: { figma: { layer: "Icon box" } }, parts: { glyph: { text: "×" } } },
         label: { text: "Hi" },
       } } },
-      left: [], count: 0, total: 4, more: [], swaps: new Map(),
+      left: [], count: 0, total: 4, more: [], swaps: new Map(), lent: [],
     });
   });
   it("gives no part to a layer the tool could not keep in step, names each with why, and counts what that leaves out", () => {
@@ -270,19 +317,36 @@ describe("proposeFromFigma: the parts of a set that has no contract yet", () => 
     const { anatomy, left, count, total } = proposeFromFigma(setOf(first, second), names);
     // A layer the second variant does not have gets its part (0078): the part is not displayed there.
     expect(anatomy).toEqual({ root: { parts: { "only-here": { text: "Hi", bindings: { figma: { layer: "Only here" } } }, note: { text: "Hi" }, "note-2": { text: "Hi", bindings: { figma: { layer: "note[2]" } } }, slot: { bindings: { figma: { layer: "Slot" } } } } } });
-    expect(left).toEqual(['"Mark" (it is not a frame, a text or a drawing of one color)', '"Box" (it is another kind of layer in some variants)', '"blank" (it is a text with no words)']);
+    expect(left).toEqual(['"Mark" (it is not a frame, a text or a drawing the tool can read)', '"Box" (it is another kind of layer in some variants)', '"blank" (it is a text with no words)']);
     // "Box" takes the two layers in it along: five of nine did not come across. The second "note" is the second of that name (0193).
     expect([count, total]).toEqual([5, 9]);
   });
   it("gives a part to a layer only other variants have, after the default's, and names the ones it cannot (0078)", () => {
     // The default variant shows a picture and has no layer. Another has initials, a third an icon and a box with a note in it.
-    // A drawing a designer made of one color comes with its markup, and gets a part (0082). One the tool drew does not: its markup is not read back.
+    // A drawing a designer made comes with its markup, and gets a part (0082). One the tool drew long ago has none (0417).
     const drawn = [layer("Glyph", "other"), layer("Person", "icon", {}, { svg: "<svg/>", shape: true }), layer("Mark", "icon"), layer("Box", "frame", box, { children: [words("note")] })];
     const got = proposeFromFigma(setOf([], [words("Initials")], drawn), names);
     expect(got).toEqual({
       anatomy: { root: { parts: { initials: { text: "Hi", bindings: { figma: { layer: "Initials" } } }, person: { svg: "<svg/>", bindings: { figma: { layer: "Person" } } }, box: { bindings: { figma: { layer: "Box" } }, parts: { note: { text: "Hi" } } } } } },
-      left: [], count: 0, total: 0, more: ['"Glyph" (it is not a frame, a text or a drawing of one color)', '"Mark" (it is a drawing the tool drew, and its markup is not read back)'], swaps: new Map(),
+      left: [], count: 0, total: 0, more: ['"Glyph" (it is not a frame, a text or a drawing the tool can read)', '"Mark" (it is a drawing the tool drew before it kept what it was made from)'], swaps: new Map(), lent: [],
     });
+  });
+  it("takes a drawing's markup from what the tool made it from, or from the first variant that says it, and names one no variant says (0417)", () => {
+    const part = (...variants: RawLayer[]) => ((made) => [made.anatomy.root.parts?.mark?.svg, ...made.left])(proposeFromFigma(setOf(...variants.map((one) => [one])), names));
+    const mark = (more: Partial<RawLayer>) => layer("mark", "icon", {}, more);
+    // One the tool made in a single color of its own takes it as its text color, as a designer's drawing of one color does (0082).
+    expect(part(mark({ drawn: '<svg data-cut="native"><path d="M0" fill="#ff0000"/></svg>' }))).toEqual(['<svg><path d="M0" fill="currentColor"/></svg>']);
+    expect(part(mark({ drawn: '<svg><path d="M0" fill="#ff0000"/><path d="M1" fill="#00ff00"/></svg>' }))).toEqual(['<svg><path d="M0" fill="#ff0000"/><path d="M1" fill="#00ff00"/></svg>']);
+    // A shape that says no paint is black: beside a red one, that is two colors.
+    expect(part(mark({ drawn: '<svg><path d="M0" fill="#ff0000"/><path d="M1"/></svg>' }))).toEqual(['<svg><path d="M0" fill="#ff0000"/><path d="M1"/></svg>']);
+    expect(part(mark({ shape: true }), mark({ shape: true, svg: "<svg><path/></svg>" }))).toEqual(["<svg><path/></svg>"]);
+    expect(part(mark({ shape: true }))).toEqual([undefined, '"mark" (it is a drawing that is hidden in every variant, and Figma gives no shapes for it)']);
+  });
+  it("makes one drawing of a layer that is another icon in each variant, and a component of one that is the same in all (0417)", () => {
+    const others = { contracts: new Map([["ui.check", { contract: 1, id: "ui.check", name: "Check", props: [], states: [], bindings: { figma: { nodeId: "9:1" } } } as Contract]]), naming, sets: new Map() } as unknown as Others;
+    const mark = (of: string, svg: string) => layer("mark", "icon", {}, { shape: true, svg, instance: { of, properties: {} } });
+    const part = (...variants: RawLayer[]) => ((one) => one.svg ?? one.component)(proposeFromFigma(setOf(...variants.map((one) => [one])), names, others).anatomy.root.parts!.mark!);
+    expect([part(mark("9:1", "<svg>a</svg>"), mark("9:1", "<svg>a</svg>")), part(mark("9:1", "<svg>a</svg>"), mark("9:2", "<svg>b</svg>"))]).toEqual(["ui.check", "<svg>a</svg>"]);
   });
   it("puts such a part where the variant that has it puts it, before what stands after it there (0213)", () => {
     const keys = (...variants: RawLayer[][]) => Object.keys(proposeFromFigma(setOf(...variants), names).anatomy.root.parts!);
@@ -299,8 +363,38 @@ describe("proposeFromFigma: the parts of a set that has no contract yet", () => 
     expect(anatomy).toEqual({ root: { parts: { label: { text: "Marked" }, a: { text: "Hi" }, b: { text: "Hi" } } } });
     expect(left).toEqual(['"label" (the tool\'s mark for its name is on another layer beside it, so it would not be read)']);
   });
+  it("begins the name of a part with a letter, and keeps it where its layer stands (0550)", () => {
+    const { parts } = proposeFromFigma(setOf([words("$"), words("20"), words("2 days ago"), layer("99+", "frame", box)]), names).anatomy.root;
+    expect(Object.entries(parts!).map(([name, part]) => [name, part.bindings!.figma!.layer])).toEqual([["part", "$"], ["part-20", "20"], ["part-2-days-ago", "2 days ago"], ["part-99", "99+"]]);
+  });
+  it("takes Figma's break inside a paragraph for a line break and leaves a blank at the end of a line out, and holds words that were agreed as they are to those (0553)", () => {
+    const [set, its] = [setOf([{ ...words("it"), characters: "Two\u2028lines \nmore " }]), { props: new Map(), axes: new Map() }];
+    const { root } = proposeFromFigma(set, its).anatomy, said = Object.values(root.parts!)[0]!.text;
+    const read = (text: string) => [...figmaLook(set, its, { root: { parts: { it: { text, bindings: Object.values(root.parts!)[0]!.bindings } } } }, { props: [], states: [] } as never, { variables: [], fonts: {} }).facts].filter(([key]) => key.endsWith("/content")).map(([, value]) => value);
+    expect([said, read(said as string), read("Two\u2028lines \nmore "), read("Two")]).toEqual(["Two\nlines\nmore", ["auto"], ["auto"], [JSON.stringify("Two\nlines\nmore")]]);
+  });
+  it("has a text of its own for the words of a component in it that a designer exposed, and names what else can be set on that (0559)", () => {
+    const button = { contract: 1, id: "ui.btn", name: "Btn", props: [{ name: "label", type: "text" }, { name: "kind", type: { enum: ["a", "b"] } }], states: [], bindings: { figma: { nodeId: "5:0" } } } as Contract;
+    const others: Others = { contracts: new Map([[button.id, button]]), naming, disabledProp: "disabled" };
+    const at = (words: string, exposed?: string[]) => layer("Btn", "other", {}, { instance: { of: "5:0", properties: { Label: words, Kind: "A" }, ...(exposed && { exposed }) } });
+    const set = setOf([at("Buy\u2028now", ["Kind", "Label"]), at("Later", ["Label"]), at("Fixed")]);
+    const texts = (from: FigmaSet) => ((made) => [Object.values(made.anatomy.root.parts!).map((part) => part.texts!.label), made.lent])(proposeFromFigma(from, names, others));
+    const text = (name: string, said: string) => ({ name, type: "text", default: said, only: "code" });
+    expect(texts(set)).toEqual([[{ prop: "btnLabel" }, { prop: "btn2Label" }, "Fixed"], [text("btnLabel", "Buy\nnow"), text("btn2Label", "Later")]]);
+    // Nor is it called as a slot is that gets its name from its swap (0196), wherever that stands.
+    expect(texts({ ...set, properties: [{ name: "Btn label", kind: "INSTANCE_SWAP", default: "" }] })[0]).toEqual([{ prop: "btnLabel2" }, { prop: "btn2Label" }, "Fixed"]);
+    // A set the tool drew has each of them exposed by the tool, or by nobody's choice.
+    expect(texts({ ...set, made: true })).toEqual([["Buy\nnow", "Later", "Fixed"], []]);
+    const said = (label: Part["text"], more: Partial<FigmaSet> = {}, words?: string, slot?: string) => figmaLook({ ...setOf([at("Buy\u2028now", ["Kind", "Label"])]), ...more }, names, { root: { parts: { btn: { component: "ui.btn", texts: { label: label as string }, ...(slot && { slot }), bindings: { figma: { layer: "Btn" } } } } } }, { props: [], states: [] }, { variables: [], fonts: {} }, others, undefined, undefined, undefined, undefined, undefined, undefined, () => words).notCarried;
+    const open = (labels: string) => `Figma: "Btn" is exposed, so ${labels} can be set on each Chip, and the component has no prop for `;
+    expect(said({ prop: "btnLabel" })).toEqual([`${open('"Kind"')}it`]);
+    expect(said("Buy\nnow")).toEqual([`${open('"Kind", "Label"')}them. The contract can name one for the words: "texts": { "label": { "prop": a text prop } }`]);
+    expect([said("Buy\nnow", { made: true }), said("Buy\nnow", {}, undefined, "action")]).toEqual([[], []]);
+    // Words of an instance are compared nowhere: that the default of such a prop is another is said, and a line break is none.
+    expect([said({ prop: "btnLabel" }, { made: true }, "Buy\nnow"), said({ prop: "btnLabel" }, { made: true }, "Order")]).toEqual([[], ['Figma: label of "Btn" says "Buy\u2028now", and the contract "Order"']]);
+  });
   it("gives a set with no layers a root and nothing else", () => {
-    expect(proposeFromFigma(setOf([]), names)).toEqual({ anatomy: { root: {} }, left: [], count: 0, total: 0, more: [], swaps: new Map() });
+    expect(proposeFromFigma(setOf([]), names)).toEqual({ anatomy: { root: {} }, left: [], count: 0, total: 0, more: [], swaps: new Map(), lent: [] });
   });
 });
 
@@ -363,11 +457,11 @@ describe("planLook", () => {
     "space-2": token("length", "8px"), "space-3": token("length", "12px"), "color-brand": token("color", "rgb(37, 99, 235)"),
     "font-sans": token("family", '"Inter", system-ui, sans-serif'), "weight-medium": token("number", "500"),
   };
-  const BOX = { ...Object.fromEntries(BOX_FIELDS.map((field) => [field, "0px"])), "flex-direction": "row", "flex-wrap": "nowrap", "grid-template-columns": "none", "justify-content": "flex-start", "align-items": "flex-start", "background-color": "transparent", "border-color": "transparent", "box-shadow": "none", rotate: "0deg", opacity: "1", display: "shown",
+  const BOX = { ...Object.fromEntries(BOX_FIELDS.map((field) => [field, "0px"])), filter: "none", "backdrop-filter": "none", "flex-direction": "row", "flex-wrap": "nowrap", "grid-template-columns": "none", "justify-content": "flex-start", "align-items": "flex-start", "background-color": "transparent", "border-color": "transparent", "box-shadow": "none", rotate: "0deg", opacity: "1", display: "shown",
     width: "hug", height: "hug", "max-width": "none", "max-height": "none", "shown-width": "none", "outline-color": "transparent", ...flow, "z-order": "auto", overflow: "visible", "background-image": "none",
     ...Object.fromEntries(SIDE_COLORS.map((field) => [field, "auto"])), "border-style": "solid", "outline-style": "solid",
   };
-  const TEXT = { color: "#000000", "font-family": "Inter", "font-size": "12px", "font-weight": "400", "font-style": "normal", "line-height": "normal", "letter-spacing": "0px", "text-transform": "none", "text-decoration-line": "none", "text-align": "left", "line-clamp": "none", "text-box": "normal", width: "hug", height: "hug", ...flow, opacity: "1", display: "shown" };
+  const TEXT = { color: "#000000", "font-family": "Inter", "font-size": "12px", "font-weight": "400", "font-style": "normal", "font-variation-settings": "normal", "line-height": "normal", "letter-spacing": "0px", "text-transform": "none", "text-decoration-line": "none", ...Object.fromEntries(UNDERLINE.map((field) => [field, RESTING[field]!])), "text-align": "left", "line-clamp": "none", "text-box": "normal", width: "hug", height: "hug", ...flow, opacity: "1", display: "shown" };
   type Look = Record<"root" | "label" | "icon" | "glyph", Record<string, string | undefined>>;
   /** The address of one field of Small: "root/gap", in the resting state unless another is named. */
   const at = (where: string, state = "default") => lookAddr({ values: { size: "sm" }, state }, where.split("/")[0]!, where.split("/")[1]!);
@@ -379,7 +473,7 @@ describe("planLook", () => {
         root: { ...BOX, "justify-content": "flex-end", "align-items": "center", gap: "{space-2}", "padding-left": "12px", "background-color": "{color-brand}", ...widths("1px"), "border-color": "#0f172a/16%" },
         label: { ...TEXT, color: "#ffffff", "font-family": "{font-sans}", "font-size": "14px", "font-weight": "{weight-medium}", "line-height": "20px" },
         icon: { ...BOX, "flex-direction": "column", ...radii("6px"), "box-shadow": "inset 0px 1px 2px 0px #000000/20%, 0px 0px 0px 3px #2563eb" },
-        glyph: { ...TEXT },
+        glyph: { ...TEXT, content: "auto" },
       };
       change(look, cellKey(cell));
       for (const [part, fields] of Object.entries(look)) {
@@ -401,11 +495,74 @@ describe("planLook", () => {
     return { file, set: simulate(set, [plan(set, file, wanted()).op!], undefined, file) };
   };
 
+  it("binds each color of a gradient that is a token by its place, and reads the tokens back, the gradient at the bottom first (0587)", () => {
+    const { file, set } = drawn(), both = "linear-gradient(90deg, {color-brand} 0%, #ffffff 50%, {color-new} 100%), radial-gradient({color-brand} 0%, transparent 100%)";
+    const more = { tokens: { ...tokens, "color-new": token("color", "rgba(15, 23, 42, 0.5)") } };
+    const { op } = plan(set, file, wanted((look) => Object.assign(look.root, { "background-image": both })), [at("root/background-image")], more);
+    // Figma has the top one last. Each color is set as well, at what its token is worth.
+    expect([op!.variants[0]!.layers, op!.tokens["color-new"]]).toEqual([[{ path: [], set: { gradient: "radial-gradient(#2563eb 0%, transparent 100%), linear-gradient(90deg, #2563eb 0%, #ffffff 50%, #0f172a/50% 100%)" }, bind: { "gradient.0.0": "color-brand", "gradient.1.0": "color-brand", "gradient.1.2": "color-new" } }], { make: { type: "COLOR", value: { r: 15, g: 23, b: 42, a: 0.5 }, collection: "Tokens" } }]);
+    const next = simulate(set, [op!], undefined, file), look = figmaLook(next, names, parts, space, file);
+    expect([look.facts.get(at("root/background-image")), look.worth.get(at("root/background-image"))]).toEqual([both, "linear-gradient(90deg, #2563eb 0%, #ffffff 50%, #0f172a/50% 100%), radial-gradient(#2563eb 0%, transparent 100%)"]);
+    // One that names a token nobody has is not written at all, and the plan says so.
+    const lost = plan(set, file, wanted((look) => Object.assign(look.root, { "background-image": "linear-gradient(90deg, {gone} 0%, #ffffff 100%)" })), [at("root/background-image")]);
+    expect([lost.op, lost.problems]).toEqual([null, ["token {gone} is not in code and has no variable in Figma, so nothing is written for it"]]);
+  });
+  it("writes a part that shows again whole, with what is in it: what it had while it was hidden is nobody's word (0419)", () => {
+    const { file, set } = drawn();
+    const woken = (part: string, name = part) => {
+      const stale: FigmaSet = JSON.parse(JSON.stringify(set));
+      stale.variants[0]!.layer!.children.find((layer) => layer.name === name)!.values.display = "none";
+      const planned = plan(stale, file, wanted(), [at(`${part}/display`)]);
+      return planned.op!.variants.flatMap((variant) => variant.layers.map((layer) => [layer.path.join("/"), Object.keys({ ...layer.set, ...layer.bind }).length > 9, layer.make]));
+    };
+    expect([woken("label"), woken("icon", "Icon box")]).toEqual([[["label", true, undefined]], [["Icon box", true, undefined], ["Icon box/glyph", true, undefined]]]);
+  });
+
   it("makes a variable for a token where the file has one of that name and another kind (0152)", () => {
     // A color a designer named as code names a number: not the token's variable. One of the token's own kind is.
     const file: FigmaFile = { ...fresh(), variables: [...fresh().variables, { id: "V:9", name: "space/2", type: "COLOR" }, { id: "V:10", name: "weight-medium", type: "FLOAT" }] };
     const { op, variables } = plan(simulate(null, [create]), file, wanted());
     expect([op!.tokens["space-2"], op!.tokens["weight-medium"], variables.map((made) => made.id)]).toEqual([{ make: { type: "FLOAT", value: 8, collection: "Tokens" } }, { id: "V:10" }, ["space-2", "font-sans"]]);
+  });
+
+  it("sends a change of a text's words alone to a layer that is there (0437)", () => {
+    const { file, set } = drawn();
+    const { op, problems } = plan(set, file, wanted((look, cell) => void (cell === "size=sm/hover" && (look.glyph.content = '"+"'))), [at("glyph/content", "hover")]);
+    expect([op?.variants, problems]).toEqual([[{ nodeId: "sim:3", layers: [{ path: ["Icon box", "glyph"], characters: "+" }] }], []]);
+    expect(figmaLook(simulate(set, [op!], undefined, file), names, parts, space, file).facts.get(at("glyph/content", "hover"))).toBe('"+"');
+  });
+
+  it("sends an underline whole, with a token's length bound and the word for what the contract leaves to the browser, also where only the font size changes (0433)", () => {
+    const { file, set } = drawn();
+    const lined = (size: string) => wanted((look) => Object.assign(look.label, { "font-size": size, "text-decoration-line": "underline", "text-decoration-thickness": "{space-2}" }));
+    const line = { textDecoration: "underline", lineStyle: "solid", lineColor: "auto", lineThickness: 8, lineOffset: "auto" };
+    const { op, problems } = plan(set, file, lined("14px"), [at("label/text-decoration-line"), at("label/text-decoration-thickness")]);
+    expect([op!.variants[0]!.layers, problems]).toEqual([[{ path: ["label"], set: line, bind: { lineThickness: "space-2" } }], []]);
+    const now = simulate(set, [op!], undefined, file);
+    expect(["text-decoration-thickness", "text-underline-offset"].map((field) => figmaLook(now, names, parts, space, file).facts.get(at(`label/${field}`)))).toEqual(["{space-2}", "auto"]);
+    expect(plan(now, file, lined("20px"), [at("label/font-size")]).op!.variants[0]!.layers).toEqual([{ path: ["label"], set: { fontSize: 20, ...line }, bind: { lineThickness: "space-2" } }]);
+  });
+
+  it("leaves of an underline what Figma can't say, as where a designer gave one word a line of its own, and writes the rest (0433)", () => {
+    const { file, set } = drawn();
+    const lined = (size: string) => wanted((look) => Object.assign(look.label, { "font-size": size, "text-decoration-line": "underline" }));
+    const now = simulate(set, [plan(set, file, lined("14px"), [at("label/text-decoration-line")]).op!], undefined, file);
+    /** What code's new font size asks of the label, where Figma can't say one of its values. */
+    const asked = (key: string, reason: string) => {
+      const its = structuredClone(now);
+      const label = its.variants[0]!.layer!.children[0]!;
+      delete label.values[key];
+      label.cant[key] = reason;
+      return plan(its, file, lined("20px"), [at("label/font-size")]).op!.variants[0]!.layers[0]!.set;
+    };
+    const line = { textDecoration: "underline", lineStyle: "solid", lineColor: "auto", lineThickness: "auto", lineOffset: "auto" };
+    expect(asked("textDecoration", "it has more than one decoration")).toEqual({ fontSize: 20 });
+    for (const key of ["lineStyle", "lineColor", "lineThickness", "lineOffset"] as const) {
+      const { [key]: _, ...rest } = line;
+      expect(asked(key, "it has more than one underline")).toEqual({ fontSize: 20, ...rest });
+      // One that was drawn for another size, or not yet, is still to be written.
+      expect(asked(key, UNWRITTEN)).toEqual({ fontSize: 20, ...line });
+    }
   });
 
   it("draws a new set in full: every part of every variant, and the variables it needs", () => {
@@ -416,13 +573,13 @@ describe("planLook", () => {
       "weight-medium": { make: { type: "FLOAT", value: 500, collection: "Tokens" } }, "color-brand": { id: "V:1" },
     });
     expect(op!.variants.map((variant) => variant.nodeId)).toEqual(["sim:2", "sim:3", "sim:4", "sim:5"]);
-    const root = { ...laid, ...limits, direction: "row", justify: "flex-end", align: "center", gap: 8, paddingLeft: 12, fill: rgb(37, 99, 235), ...weights(1), ...plainEdge, stroke: rgb(15, 23, 42, 0.16), ...corners(0), shadow: "none", opacity: 1, turn: 0 };
+    const root = { ...laid, ...limits, direction: "row", justify: "flex-end", align: "center", gap: 8, paddingLeft: 12, fill: rgb(37, 99, 235), ...weights(1), ...plainEdge, stroke: rgb(15, 23, 42, 0.16), ...corners(0), shadow: "none", blur: "none", backdrop: "none", opacity: 1, turn: 0 };
     const label = { color: rgb(255, 255, 255), fontFamily: "Inter", fontStyle: "Medium", fontSize: 14, lineHeight: 20, letterSpacing: 0, textCase: "none", textDecoration: "none", textAlign: "left", leadingTrim: "normal", maxLines: "none", width: "hug", height: "hug", ...flow, opacity: 1, display: "shown" };
     expect(op!.variants[3]!.layers).toEqual([
       // Its layers are made in this write, so it also says the order they stand in.
       { path: [], set: root, bind: { gap: "space-2", fill: "color-brand" }, order: ["label", "Icon box"] },
       { path: ["label"], make: { type: "text", index: 0 }, set: label, bind: { fontFamily: "font-sans", fontWeight: "weight-medium" }, textProperty: "Label" },
-      { path: ["Icon box"], make: { type: "frame", index: 1 }, set: { ...laid, ...limits, direction: "column", gap: 0, fill: null, stroke: null, ...corners(6), shadow: "0px 0px 0px 3px #2563eb, inset 0px 1px 2px 0px #000000/20%", opacity: 1, turn: 0, display: "shown" }, visibleProperty: "Icon" },
+      { path: ["Icon box"], make: { type: "frame", index: 1 }, set: { ...laid, ...limits, direction: "column", gap: 0, fill: null, stroke: null, ...corners(6), shadow: "0px 0px 0px 3px #2563eb, inset 0px 1px 2px 0px #000000/20%", blur: "none", backdrop: "none", opacity: 1, turn: 0, display: "shown" }, visibleProperty: "Icon" },
       { path: ["Icon box", "glyph"], make: { type: "text", index: 0 }, set: { ...bare, fontStyle: "Regular" }, characters: "×" },
     ]);
   });
@@ -663,6 +820,15 @@ describe("planLook", () => {
     expect([font("Inter", "450"), font("Inter", "600")]).toEqual([[{ fontFamily: "Inter", fontStyle: "Regular", fontWeight: 450 }, undefined, []], [{ fontFamily: "Inter", fontStyle: "Medium", fontWeight: 600 }, undefined, []]]);
     file.fonts.Inter!.pop();
     expect(font("Arial", "400")).toEqual([undefined, undefined, ['"Arial" is not a font this Figma file can use. Name the family Figma draws in its place in the setup file (figma.fonts)']]);
+    // Any other axis the family has is written with it, and one it lacks is named (0443).
+    file.fonts.Inter!.push("opsz");
+    const moved = (axes: string) => {
+      const planned = plan(set, file, wanted((look) => Object.assign(look.label, { "font-variation-settings": axes })), [at("label/font-variation-settings")]);
+      return [planned.op?.variants[0]!.layers[0]!.set, planned.problems, planned.op && figmaLook(simulate(set, [planned.op], undefined, file), names, parts, space, file).facts.get(at("label/font-variation-settings"))];
+    };
+    expect(moved('"opsz" 32')).toEqual([{ fontFamily: "Inter", fontStyle: "Medium", fontAxes: '"opsz" 32' }, [], '"opsz" 32']);
+    expect(moved('"FILL" 1, "opsz" 32')).toEqual([{ fontFamily: "Inter", fontStyle: "Medium", fontAxes: '"opsz" 32' }, ["Inter does not move along FILL in this Figma file: name in figma.fonts a family that does"], '"opsz" 32']);
+    file.fonts.Inter!.pop();
     // An italic text is written as the italic style of its weight, and reads back as italic at that weight. Where the family has none, the text stays upright and it is said.
     file.fonts.Inter!.push("Italic", "Bold Italic");
     const slant = (weight: string) => {
@@ -729,6 +895,51 @@ describe("planLook", () => {
     after.variants[0]!.layer!.children[0]!.type = "other";
     expect(read().cant.get("look/-/default/mark/color")).toBe('layer "mark" is not a drawing the tool made');
   });
+  it("gives a copy that is not drawn yet its own drawing in the write that draws it, and leaves the one it has where that is its own (0492)", () => {
+    const anatomy: Anatomy = { root: { parts: { mark: { svg: "<svg/>" } } } };
+    const tones: Space = { props: [{ name: "tone", options: ["calm", "loud", "glad"], default: "calm" }], states: [] };
+    const label = axes(["tone", "Tone", { calm: "Calm", loud: "Loud", glad: "Glad" }]);
+    const [loud, other] = ["<svg><path/></svg>", "<svg><rect/></svg>"];
+    /** What is written to the mark of "Glad", a copy of "Loud", and which drawing is read there after it. */
+    const copied = (glad: string) => {
+      const [file, id, own] = [fresh(), counter("t"), { calm: "auto", loud, glad } as Record<string, string>];
+      const contract = new Map(cells(tones).flatMap((cell) => Object.entries({ color: "#2563eb", drawing: own[cell.values.tone!]!, width: "16px", height: "16px", ...flow, opacity: "1", display: "shown" }).map(([field, value]): [string, string] => [lookAddr(cell, "mark", field), value])));
+      const look = (set: FigmaSet) => figmaLook(set, label, anatomy, tones, file);
+      const plan = (set: FigmaSet) => planLook({ anatomy, contract, set, file, tokens, space: tones, write: new Set(), labels: new Map(), look: look(set) }).op!;
+      const two = simulate(null, [{ op: "create", name: "Dot", axes: [{ property: "Tone", options: ["Calm", "Loud"], default: "Calm" }], props: [] }], id);
+      const three = simulate(simulate(two, [plan(two)], id, file), [{ op: "addOption", property: "Tone", option: "Glad", cloneFrom: "Loud" }], id);
+      const { variants } = plan(three);
+      const mark = variants[0]!.layers.at(-1)!;
+      return [variants.length, mark.path, mark.svg, look(simulate(three, [plan(three)], id, file)).facts.get(lookAddr({ values: { tone: "glad" }, state: "default" }, "mark", "drawing"))];
+    };
+    expect([other, "auto", loud].map(copied)).toEqual([[1, ["mark"], other, other], [1, ["mark"], "<svg/>", "auto"], [1, ["mark"], undefined, loud]]);
+  });
+  it("reads which drawing a layer is, in the words the contract has for it, and a circle as the drawing its part is (0417)", () => {
+    const none: Space = { props: [], states: [] };
+    const read = (svg: string, more: Partial<RawLayer>, type: RawLayer["type"] = "icon") => {
+      const set = { nodeId: "1:0", name: "Dot", type: "COMPONENT", properties: [], variants: [{ nodeId: "1:1", values: {}, layer: layer("Dot", "frame", box, { children: [layer("mark", type, { fill: rgb(255, 0, 0), display: "shown" }, { laidOut: [8, 8], ...more })] }) }] } as FigmaSet;
+      const look = figmaLook(set, axes(), { root: { parts: { mark: { svg } } } }, none, fresh());
+      const at = (field: string) => `look/-/default/mark/${field}`;
+      return [look.facts.get(at("drawing")) ?? look.cant.get(at("drawing")), look.facts.get(at("color")), look.facts.get(at("width")), look.sketched.has(at("drawing"))];
+    };
+    const [red, plain] = ['<svg><path fill="#ff0000"/></svg>', '<svg><path fill="currentColor"/></svg>'];
+    // One the tool made in a color of its own, for a part that has the color as its text color: the same shapes, in that color.
+    expect(read(plain, { drawn: red, cant: { color: "nothing in it takes the text color" } }).slice(0, 2)).toEqual(["auto", "#ff0000"]);
+    expect(read(red, { drawn: red, cant: { color: "nothing in it takes the text color" } }).slice(0, 2)).toEqual(["auto", undefined]);
+    // A designer's is held by where it changes, so where it is one is told; a hidden one says nothing.
+    expect([read(plain, { shape: true, svg: "<svg><path/><path/></svg>" })[3], read(plain, { shape: true })[0]]).toEqual([true, "it is hidden in Figma, which gives no shapes for it"]);
+    // A circle is a box to a new contract, and to one that has it as a drawing it is that: in its fill, as large as it stands.
+    expect(read(plain, { shape: true, svg: plain }, "frame")).toEqual(["auto", "#ff0000", "8px", true]);
+  });
+  it("has a straight line as a box in a new contract, and says the room it takes in code; one that has it as a drawing goes on reading that (0557)", () => {
+    const [none, svg]: [Space, string] = [{ props: [], states: [] }, '<svg viewBox="0 1 200 0"><path stroke="currentColor"/></svg>'];
+    const line = layer("rule", "icon", { color: rgb(1, 2, 3), width: "fill", height: 0, display: "shown" }, { svg, shape: true, box: layer("rule", "frame", { ...box, fill: rgb(1, 2, 3), width: "fill", height: 1, display: "shown" }, { shape: true, roomless: true, laidOut: [200, 1] }) });
+    const set = { nodeId: "1:0", name: "Card", type: "COMPONENT", properties: [], variants: [{ nodeId: "1:1", values: {}, layer: layer("Card", "frame", box, { children: [line, layer("words", "text", TEXT, { characters: "Hi" })] }) }] } as unknown as FigmaSet;
+    expect(proposeFromFigma(set, axes()).anatomy).toEqual({ root: { parts: { rule: {}, words: { text: "Hi" } } } });
+    const seen = (parts: Record<string, Part>) => ((look) => [["rule/height", "rule/background-color", "rule/color", "root/z-order"].map((at) => look.facts.get(`look/-/default/${at}`)), look.notCarried])(figmaLook(set, axes(), { root: { parts } }, none, fresh()));
+    const said = 'Figma: "rule" is a line, which takes no room in its layout, and in code it takes the 1px it is thick';
+    expect([seen({ rule: {}, words: { text: "Hi" } }), seen({ words: { text: "Hi" }, rule: {} })[0], seen({ rule: { svg }, words: { text: "Hi" } })]).toEqual([[["1px", "#010203", undefined, "auto"], [said]], ["1px", "#010203", undefined, "rule words"], [["0px", undefined, "#010203", "auto"], []]]);
+  });
   it("draws a part in full where its layer is missing or its variant is a new copy, and names a property Figma lacks", () => {
     const { set, file } = drawn();
     set.variants[0]!.layer!.children.pop(); // Small, Default: someone deleted "Icon box".
@@ -739,11 +950,11 @@ describe("planLook", () => {
       [write.path.join("/"), write.make ? `made at ${write.make.index}` : "there", write.characters ?? write.textProperty ?? "", Object.keys(write.set ?? {}).length, ...(write.order ? [write.order.join(" ")] : [])];
     expect(op!.variants.map((variant) => [variant.nodeId, variant.layers.map(shape)])).toEqual([
       // A box with no border is written with no stroke, in place of four widths, a color, four sides' own colors and a style. A text is written
-      // with one style of its font, in place of its weight and its slant. The order of its layers is no value of its own:
+      // with one style of its font, in place of its weight and its slant, and says nothing of other axes or of an underline it does not have. The order of its layers is no value of its own:
       // the frame a layer is made in is told the order, and so is a frame that is drawn in full. A variant's own frame is never told whether it
       // is displayed: Figma cannot hide a variant in one variant. The width a root that fills is shown at is its frame's width, and says nothing anywhere else (0050).
-      ["sim:2", [["", "there", "", 0, "label Icon box"], ["Icon box", "made at 1", "", B - 11], ["Icon box/glyph", "made at 0", "×", T - 1]]],
-      ["sim:3", [["", "there", "", B - 3, "label Icon box"], ["label", "there", "Label", T - 1], ["Icon box", "there", "", B - 11], ["Icon box/glyph", "there", "×", T - 1]]],
+      ["sim:2", [["", "there", "", 0, "label Icon box"], ["Icon box", "made at 1", "", B - 11], ["Icon box/glyph", "made at 0", "×", T - 2 - UNDERLINE.length]]],
+      ["sim:3", [["", "there", "", B - 3, "label Icon box"], ["label", "there", "Label", T - 2 - UNDERLINE.length], ["Icon box", "there", "", B - 11], ["Icon box/glyph", "there", "×", T - 2 - UNDERLINE.length]]],
     ]);
     expect(problems).toEqual(["icon: Figma has no property for icon yet"]);
     expect(op!.variants.flatMap((variant) => variant.layers).some((write) => "visibleProperty" in write)).toBe(false);

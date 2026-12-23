@@ -21,7 +21,8 @@ pictures allow 4px for the width of words. Measured on the kit's Code set on 202
   variables. A component written from the set has the size the set has.
 - Where the contract or code has a border on the part, Figma's border is compared as a border, as
   before: a person who writes `border` in code means this border. Where the box hugs, "Not carried"
-  says the box in code is larger by it.
+  says the box in code is larger by it. Since 0554 each combination is asked by itself, and a border
+  that code gets after the two agreed on an outline is a new one, not Figma's.
 - Where the contract has an outline on the part and no border, Figma's border is that outline. What
   sync writes to it goes into the designer's own border, as in 0189. Given another distance, the
   outline moves to the layer the tool draws outlines as.
@@ -31,4 +32,6 @@ pictures allow 4px for the width of words. Measured on the kit's Code set on 202
 
 Padding less the border (`calc(var(--space) - 1px)`) gives the same box, but the contract would lose
 the variable of every padding, and an outlined variant would need its own padding at every size. An
-inner shadow gives the same picture, but a shadow's color is no variable in the contract.
+inner shadow gives the same picture, but a shadow's color was no variable in the contract then. Since 0243 it can be one, and a border on some
+sides alone, which no outline can say, is read as inner shadows ([0554](0554-a-line-on-one-side-that-takes-no-room.md)). A dashed border is an outline
+too since that record.

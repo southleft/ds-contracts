@@ -146,6 +146,15 @@ describe("settle", () => {
     const each = ["default", "active", "disabled"].map((state) => ({ size: "sm", state }));
     expect([sm.styles, sm.when.map((rule) => rule.if)]).toEqual([{}, [{ state: "hover" }, ...each]]);
   });
+  it("gives an address nobody has a word on what the others change to from the value it has, and a free one anything (0551)", () => {
+    // Drawn: both sizes, the error in one of them, and the pointer over one that has none.
+    const field: Space = { props: [{ name: "error", options: ["false", "true"], default: "false" }, { name: "size", options: ["sm", "md"], default: "md" }], states: ["hover"] };
+    const drawn: Record<string, string> = { "false md default": "#cccccc", "false sm default": "#cccccc", "true md default": "#ff0000", "false md hover": "#333333" };
+    const wanted = new Map(cells(field).flatMap((cell) => ((value) => (value ? [[lookAddr(cell, "root", BG), value] as const] : []))(drawn[`${cell.values.error} ${cell.values.size} ${cell.state}`])));
+    const [along, free] = (["along", true] as const).map((how) => settle(empty(), wanted, field, (at) => !wanted.has(at) && how));
+    expect([along!.when, free!.when].map((when) => when.map((rule) => rule.if))).toEqual([[{ error: "true" }, { error: "false", state: "hover" }], [{ error: "true" }, { state: "hover" }]]);
+    expect([along, free].map((rules) => cells(field).filter((cell) => cell.state === "hover").map((cell) => unfold(rules!, field).get(lookAddr(cell, "root", BG))))).toEqual([["#333333", "#333333", "#ff0000", "#ff0000"], Array(4).fill("#333333")]);
+  });
   it("treats a part or a field named like a built-in as any other, and stops at a prop named state, which a rule cannot name", () => {
     const odd = ([["constructor", "name"], ["__proto__", "gap"], ["root", "__proto__"]] as const).map(([part, field]) => lookAddr(cells(space)[0]!, part, field));
     expect(odd.map((at) => [...unfold(settle(empty(), new Map([[at, "4px"]]), space), space)])).toEqual(odd.map((at) => [[at, "4px"]]));
@@ -170,7 +179,7 @@ describe("prune", () => {
       ],
     };
     const before = JSON.stringify(rules);
-    expect(prune(rules, space, ["root", "label"])).toEqual({ styles: { root: { gap: "8px" } }, when: [{ if: { variant: "ghost" }, set: { root: { gap: "4px" } } }, kept, blank] });
+    expect(prune(rules, space, ["root", "label"].map((name) => ({ name, fields: ["gap"] })))).toEqual({ styles: { root: { gap: "8px" } }, when: [{ if: { variant: "ghost" }, set: { root: { gap: "4px" } } }, kept, blank] });
     expect(JSON.stringify(rules)).toBe(before);
   });
 });

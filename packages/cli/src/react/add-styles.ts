@@ -90,10 +90,10 @@ export interface Styled {
 const MOST_BLOCKS = 4;
 const plainly = (text: string) => text.replace(/[^a-z0-9]/gi, "").toLowerCase();
 
-/** The blocks that can be the one for the combinations asked, the likeliest first: the words around it name the options these have and no other. */
+/** The blocks that can be the one for the combinations asked, the likeliest first: the words around it name the options these have and no other. Last, one that names none: it is for more than these (0529). */
 export function blocksFor(asked: LineWanted, lines: [string, string][], blocks: Block[], seen: Seen): Styled[][] {
   const cells = [...seen].filter(([, one]) => one.parts.has(asked.part)).map(([cell, one]) => [asked.cells.includes(cell), { ...one.values, "": one.state }] as const);
-  const names = [...new Set(cells.flatMap(([, values]) => Object.keys(values)))];
+  const names = [...new Set(cells.flatMap(([, values]) => Object.keys(values)))], end = [...seen.values()].find((one) => one.parts.has(asked.part))?.parts.get(asked.part)!.end;
   const its = (name: string, mine: boolean) => [...new Set(cells.filter(([one]) => one || !mine).map(([, values]) => (values as Record<string, string>)[name] ?? ""))];
   /** A word an option is told by: its own, and for one that is on the prop's. */
   const word = (name: string, value: string) => plainly(value === "true" ? name : value);
@@ -107,7 +107,8 @@ export function blocksFor(asked: LineWanted, lines: [string, string][], blocks: 
   const score = ({ told, says }: Block) => {
     const said = new Set(told.map(plainly));
     const [hits, off] = [[...wanted].filter((one) => said.has(one)).length, [...not].filter((one) => said.has(one) && !wanted.has(one)).length];
-    return (wanted.size && !hits) || off ? -1 : hits + (lines.some(([name]) => [...says.keys()].some((one) => name.startsWith(one) || one.startsWith(name))) ? 0.5 : 0);
+    // What stands before an element's words has a block that says so (0532).
+    return off || (end && !said.has(end.slice(2))) ? -1 : hits + (lines.some(([name]) => [...says.keys()].some((one) => name.startsWith(one) || one.startsWith(name))) ? 0.5 : 0);
   };
   return blocks.map((block) => ({ block, n: score(block) })).filter(({ block, n }) => n >= 0 && lines.every(([, value]) => !compiled.test(value) || spoken(value, block.roots))).sort((a, b) => b.n - a.n).slice(0, MOST_BLOCKS).map(({ block }) => [{ block, styles: lines }]);
 }

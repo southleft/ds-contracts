@@ -221,8 +221,9 @@ export function Broken({ tone, label }: { tone?: Tone; label?: string }) {
     expect(sized.props).toEqual([
       { name: "size", type: "enum", options: ["1", "2", "3"], optional: true },
       { name: "tone", type: "enum", options: ["a", "b"], default: "b", optional: true },
-      { name: "list", type: "enum", options: ["x", "y"], optional: true },
-      { name: "deep", type: "enum", options: ["p", "q"], optional: true },
+      // Not taken apart in its parameters, which have no rest: not used yet (0477).
+      { name: "list", type: "enum", options: ["x", "y"], optional: true, unused: true, unset: "the component does not take it apart in its parameters yet" },
+      { name: "deep", type: "enum", options: ["p", "q"], optional: true, unused: true, unset: "the component does not take it apart in its parameters yet" },
     ]);
     // A table that takes a word the prop does not, any text or true/false, and a list of other words: as before.
     // A list of its own words, and a table whose keys take a word, a list or a table again, leave it a choice (0136).
@@ -289,6 +290,27 @@ export function Broken({ tone, label }: { tone?: Tone; label?: string }) {
   });
 });
 
+describe("readComponent on a default it cannot read (0538)", () => {
+  const props = "{ tone?: \"info\" | \"bad\"; open?: boolean; label?: string }";
+  const inner = `import { createContext, forwardRef, memo, useContext } from "react";\nimport type { ComponentType } from "react";\ntype Props = ${props};\nconst OPEN = true;\nfunction Base({ tone = "info", open = false, label = "Go" }: Props) {\n  return <b data-tone={tone}>{open ? label : ""}</b>;\n}\n`;
+  const dir = scratch({
+    "src/said/Const.tsx": `${inner}export const Const = ({ tone, open = OPEN }: Props) => <b data-tone={tone}>{open}</b>;\n`,
+    "src/said/Given.tsx": `${inner}const Theme = createContext({ open: true });\nexport function Given(props: Props) {\n  const theme = useContext(Theme);\n  const { tone, open = theme.open } = props;\n  return <b data-tone={tone}>{open}</b>;\n}\n`,
+    "src/said/Around.tsx": `${inner}const withDefaults = (Inner: ComponentType<Props>, given: Props) => (props: Props) => <Inner {...given} {...props} />;\nexport const Around = withDefaults(Base, { tone: "bad", open: true, label: "Stop" });\n`,
+    "src/said/Assigned.tsx": `${inner}export const Assigned = Object.assign(Base, { Icon: () => <i /> });\n`,
+    "src/said/Kept.tsx": `${inner}const typedMemo: <T>(component: T) => T = memo as never;\nexport const Kept = typedMemo(forwardRef<HTMLElement, Props>(({ tone = "bad", open = false, label = "Go" }, ref) => <b ref={ref} data-tone={tone}>{open ? label : ""}</b>));\n`,
+  });
+  const project = loadProject(dir, "tsconfig.json");
+  const read = (name: string) => readComponent(project, `src/said/${name}.tsx`).props.map((prop) => [prop.name, prop.default, prop.absent]);
+  it("leaves a true/false prop out of a mount at rest where its default is a constant or a context's, and says no default: the look has it", () => {
+    for (const name of ["Const", "Given"]) expect(read(name)).toEqual([["tone", undefined, undefined], ["open", undefined, true], ["label", undefined, undefined]]);
+  });
+  it("takes no default from a function behind a call that can give props of its own, and goes on to look through memo, forwardRef and Object.assign", () => {
+    expect(read("Around")).toEqual([["tone", undefined, undefined], ["open", undefined, true], ["label", undefined, undefined]]);
+    expect([read("Assigned"), read("Kept")]).toEqual([[["tone", "info", undefined], ["open", false, undefined], ["label", "Go", undefined]], [["tone", "bad", undefined], ["open", false, undefined], ["label", "Go", undefined]]]);
+  });
+});
+
 describe("readComponent on a file that is not spelled like its component", () => {
   // Seen on the first real system (Stage 4): button.tsx exports Button, icon-button.tsx exports IconButton.
   const dir = scratch({
@@ -309,11 +331,17 @@ describe("readComponent on a component that takes a package's props as they are 
     "node_modules/kit/package.json": '{ "name": "kit", "types": "index.d.ts" }\n',
     "node_modules/kit/index.d.ts": 'import type { ButtonHTMLAttributes } from "react";\nexport interface KitProps extends ButtonHTMLAttributes<HTMLButtonElement> { tone?: "info" | "bad"; size?: "sm" | "lg"; }\n',
     "src/kit/Wrap.tsx": 'import type { KitProps } from "kit";\nexport function Wrap(props: KitProps) {\n  return <button {...props} />;\n}\n',
+    "src/kit/Notice.tsx": 'import type { HTMLAttributes } from "react";\nexport function Notice({ title, className, id, onClick, children, "aria-label": label, ...rest }: HTMLAttributes<HTMLDivElement>) {\n  return <div className={className} id={id} onClick={onClick} aria-label={label} {...rest}>{title}{children}</div>;\n}\n',
+    "src/kit/Check.tsx": 'import { forwardRef, type ComponentPropsWithoutRef } from "react";\nexport const Check = forwardRef<HTMLInputElement, ComponentPropsWithoutRef<"input"> & { label: string }>((props, ref) => {\n  return <label>{props.required && "*"}<input ref={ref} {...props} type="checkbox" />{props.checked ? "on" : props.label}</label>;\n});\n',
   });
 
   it("names the package's props, and not React's own", () => {
     const wrap = readComponent(loadProject(dir, "tsconfig.json"), "src/kit/Wrap.tsx");
     expect([wrap.props.map((prop) => prop.name), wrap.packaged, wrap.inherited > 100]).toEqual([[], ["size", "tone"], true]);
+  });
+  it("names those of React's own that the component uses by name, but not what every element takes, nor what the setup file calls an attribute (0542)", () => {
+    const project = loadProject(dir, "tsconfig.json"), used = (name: string, attributes: string[] = []) => readComponent(project, `src/kit/${name}.tsx`, undefined, [], attributes).used;
+    expect([used("Wrap"), used("Notice"), used("Check"), used("Check", ["src/kit/Check.tsx:required"])]).toEqual([[], ["title"], ["checked", "required"], ["checked"]]);
   });
 });
 

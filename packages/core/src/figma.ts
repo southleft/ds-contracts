@@ -2,9 +2,9 @@
 import type { Base } from "./base";
 import { STATES, kindFor } from "./contract";
 import type { Names, Naming, TypeName, Value } from "./contract";
-import { addr, defaultFor, optionKeys, propKeys, stateLabel } from "./facts";
+import { addr, defaultFor, optionKeys, parts, propKeys, stateLabel } from "./facts";
 import type { Facts, Reading } from "./facts";
-import { REST } from "./look";
+import { REST, lined } from "./look";
 import type { LookOp, RawLayer } from "./look";
 import { capital, nameInContract, toLabel, toPropName, toValueName, words } from "./naming";
 
@@ -37,6 +37,8 @@ export interface FigmaSet {
   defaultNodeId?: string;
   /** The names the set was last written under, as the plugin noted them on it. Left out: nothing the tool knows of was written to it. */
   names?: Names;
+  /** The tool made the set, and no designer. */
+  made?: true;
 }
 
 /** The only things the plugin can be asked to do. Data, never script. All names are Figma's own. */
@@ -49,13 +51,16 @@ export type Op =
     }
   | { op: "renameProperty"; from: string; to: string; kind: FigmaPropKind; id?: string }
   | { op: "renameOption"; property: string; from: string; to: string }
+  /** With the last one a set keeps the one variant, under the names Figma gives (0490). */
   | { op: "removeAxis"; property: string; keep: string }
   | { op: "removeOption"; property: string; option: string }
   | { op: "removeProperty"; name: string; kind: PlainKind; id?: string }
-  | { op: "addAxis"; property: string; options: string[]; default: string }
+  /** `around`: the name of the single component the set is made around. It is the variant at the default (0490). */
+  | { op: "addAxis"; property: string; options: string[]; default: string; around?: string }
   | { op: "addOption"; property: string; option: string; cloneFrom: string }
   | { op: "addProperty"; name: string; kind: PlainKind; default: Value }
-  | { op: "setDefault"; name: string; kind: PlainKind; default: Value }
+  /** `of`: the name of the component a slot is shown with from now on, whose set `default` is then (0552). */
+  | { op: "setDefault"; name: string; kind: PlainKind | "INSTANCE_SWAP"; default: Value; of?: string }
   | { op: "defaultVariant"; values: Record<string, string> }
   /** Deletes a set this plugin made, and only if it carries this mark. Sync never plans it; the loop script cleans up with it. */
   | { op: "remove"; marker: string }
@@ -65,10 +70,16 @@ export type Op =
 export interface FigmaNames {
   axes: Map<string, { label: string; options: Map<string, string> }>;
   props: Map<string, { label: string; id?: string; kind: PlainKind }>;
+  /** Each property left out for its name, with the option the component itself has: the variants there are the ones that are looked at (0491). */
+  left?: [label: string, option: string][];
+  /** There where a name is missing in Figma (0491): nothing is added to the set before that. The option props it has not, each with its resting option, the one its variants show. */
+  waits?: Map<string, string>;
 }
 export interface FigmaReading extends Reading {
   names: FigmaNames;
   notCarried: string[];
+  /** What a person has to name in Figma before anything can be read from it (0491). */
+  hands: string[];
 }
 
 /** States are drawn in Figma as one variant property. Inside the tool it has this name. */
@@ -87,6 +98,9 @@ interface Expected {
 export const own = <T>(bag: Record<string, T> | undefined, key: string): T | undefined =>
   bag !== undefined && Object.prototype.hasOwnProperty.call(bag, key) ? bag[key] : undefined;
 
+/** The names Figma gives a variant property and its options where a person gives none (0491). */
+const [UNNAMED, BLANK] = [/^Property \d+$/, /^(Default|Variant\d+)$/];
+const said = (list: string[]) => list.map((one) => `"${one}"`).join(", ");
 /** The two options of a true/false prop that is drawn as a variant property. */
 const SWITCH = ["false", "true"];
 /** The option of a switch a label says, whatever its case (0199). Undefined: neither. */
@@ -118,7 +132,9 @@ export function withStates(set: FigmaSet, contract: Facts, base: Base | null, na
   const rest = label("states/figma/default", naming.stateDefault).find((one) => property.options!.includes(one)) ?? String(property.default ?? "");
   // A state a designer gave another name is told by its variants, which the last agreed copy knows.
   const was = (option: string) => set.variants.some((one) => one.values[property.name] === option && ((had) => had?.[STATE_AXIS] !== undefined && !Object.entries(had).some(([key, value]) => value === "true" && String(contract.get(addr("props", key, "figma", "label"))).includes("=")))(own(base?.figma.variants, one.nodeId)));
-  const known = [rest, ...property.options.filter((option) => option !== rest && (STATES.some((state) => label(addr("states", "figma", "values", state), stateLabel(state, naming)).includes(option)) || was(option)))];
+  // Figma's own name for an option ("Variant3") is no word for a prop (0491). It stays an option of the state property, unless the contract has it as a prop already.
+  const unsaid = (option: string) => BLANK.test(option) && ![...contract.values(), ...Object.values(base?.facts ?? {})].includes(`${property.name}=${option}`);
+  const known = [rest, ...property.options.filter((option) => option !== rest && (unsaid(option) || STATES.some((state) => label(addr("states", "figma", "values", state), stateLabel(state, naming)).includes(option)) || was(option)))];
   const free = property.options.filter((option) => !known.includes(option));
   const ons = free.filter((option) => stateParts(option, known, free).on === option);
   if (!ons.length) return set;
@@ -184,15 +200,48 @@ function expected(contract: Facts, base: Base | null, naming: Naming): Expected[
  * Reads a component set into facts under the contract's names. A property or option is
  * found by its label in the contract, then by its last agreed label, then by identity:
  * the same property id, or the same variant nodes under a new name. That last step is
- * how a rename in Figma is told apart from a delete and an add.
+ * how a rename in Figma is told apart from a delete and an add. `code`: what code has, for a prop or a state no other side knows yet.
  */
-export function readFigma(set: FigmaSet, contract: Facts, base: Base | null, naming: Naming, disabledProp?: string): FigmaReading {
+export function readFigma(set: FigmaSet, contract: Facts, base: Base | null, naming: Naming, disabledProp?: string, code: Facts = new Map()): FigmaReading {
   const facts: Facts = new Map();
-  const notCarried: string[] = [];
+  const [notCarried, hands]: [string[], string[]] = [[], []];
   const names: FigmaNames = { axes: new Map(), props: new Map() };
   const known = base?.figma.variants ?? {};
   const was = (variant: FigmaVariant, key: string) => own(own(known, variant.nodeId), key);
   const want = expected(contract, base, naming);
+  // The names Figma gives by itself ("Property 1", "Default", "Variant2") are nobody's words, and one of them is enough to make a property no prop yet (0491): "Property 1", and in a set that is
+  // the component's own also one that a person named, where its options have only such names, or where it is for a prop that waits (in the contract or in code, and never in this set).
+  const mine = set.variants.filter((one) => one.nodeId === base?.figma.nodeId || own(known, one.nodeId) !== undefined);
+  const ours = set.nodeId === base?.figma.nodeId || mine.length > 0;
+  const chosen = new Set<unknown>([...contract.values(), ...Object.values(base?.facts ?? {})]);
+  const waits = wanted(new Map([...code, ...contract]), naming).axes.filter((a) => !set.variants.some((v) => was(v, a.key) !== undefined)).map((a) => ({ ...a, labels: a.options.map((one) => one.label) }));
+  const unnamed = set.properties.filter(({ kind, name, options = [] }) => kind === "VARIANT" && (UNNAMED.test(name) ? !chosen.has(name)
+    : ours && (waits.some((a) => a.label === name && options.some((one) => BLANK.test(one) && !a.labels.includes(one))) || (options.length > 1 && options.every((one) => BLANK.test(one)) && !chosen.has(name)))));
+  for (const p of unnamed) {
+    const { name, options = [] } = p;
+    // Which option the component itself has is known by its id: a copy that was moved to the top left is the set's default, and says nothing by that.
+    const home = ((at) => (at.length === 1 ? at[0]! : options.includes("Default") ? "Default" : String(p.default)))([...new Set(mine.map((one) => one.values[name]!))]);
+    // It is taken for what waits only where nothing is guessed: one property, one prop that fits it and on which code and the contract agree, the component itself at rest, any other option by the
+    // prop's own name for it, or as the one left over, while it still looks as the component does. Then it is read under the names that wait, and the plan writes them.
+    const fits = waits.filter((a) => options.length <= a.labels.length && options.every((one) => BLANK.test(one) || a.labels.includes(one)) && (UNNAMED.test(name) ? !set.properties.some((one) => one.name === a.label) : a.label === name));
+    const a = unnamed.length === 1 && (fits.length === 1 || options.length === 1) ? fits.find((one) => ![...code].some(([at, value]) => parts(at)[1] === one.key && (contract.get(at) ?? value) !== value)) : undefined;
+    const rest = a?.options.find((one) => one.key === a.preset)?.label ?? "";
+    const to = new Map(options.flatMap((one): [string, string][] => (one === home && BLANK.test(one) ? [[one, rest]] : a?.labels.includes(one) ? [[one, one]] : [])));
+    const [open, left] = [options.filter((one) => !to.has(one)), (a?.labels ?? []).filter((label) => ![...to.values()].includes(label))];
+    const drawn = (one: FigmaVariant | undefined) => JSON.stringify(one?.layer && { ...one.layer, name: "" });
+    const twin = (one: FigmaVariant) => set.variants.find((other) => Object.entries({ ...one.values, [name]: home }).every(([key, value]) => other.values[key] === value));
+    if (open.length === 1 && left.length === 1 && set.variants.every((one) => one.values[name] !== open[0] || drawn(one) === drawn(twin(one)))) to.set(open[0]!, left[0]!);
+    if (a && to.size === options.length && [...to].every(([one, label]) => one === label || !options.includes(label))) {
+      const named = { ...set, properties: set.properties.map((one) => (one === p ? { ...p, name: a.label, options: options.map((one) => to.get(one)!), default: rest } : one)), variants: set.variants.map((one) => ({ ...one, values: { ...one.values, [a.label]: to.get(one.values[name]!)! } })) };
+      const read = readFigma(named, new Map([...[...code].filter(([address]) => parts(address)[1] === a.key), ...contract]), base, naming, disabledProp), axis = read.names.axes.get(a.key)!;
+      [axis.label, axis.options] = [name, new Map([...axis.options].map(([option, label]) => [option, [...to].find(([, one]) => one === label)![0]]))];
+      return read;
+    }
+    set = { ...set, properties: set.properties.filter((one) => one !== p) };
+    (names.left ??= []).push([name, home]);
+    if (options.length > 1) hands.push(`Figma has the variant property "${name}" with the options ${said(options)}. It still has a name Figma gives by itself, so it is no prop yet. Name the property and its options in Figma, then run this again.`);
+    else notCarried.push(`${name}: it has no name of its own, and one option`);
+  }
   const free = new Set(set.properties);
   const isAxis = (p: FigmaProperty) => p.kind === "VARIANT";
   const isPlain = (p: FigmaProperty) => p.kind === "BOOLEAN" || p.kind === "TEXT";
@@ -245,12 +294,13 @@ export function readFigma(set: FigmaSet, contract: Facts, base: Base | null, nam
     }
     for (const label of property.options ?? []) {
       if (!labels.has(label)) continue;
-      if (e.key !== STATE_AXIS) {
-        const key = toValueName(label, naming.labelCase);
-        if (map.has(key)) notCarried.push(`option "${label}" of ${property.name}: its code name "${key}" is already used`);
-        else give(key, label);
-      } else if (!map.has(REST) && label === property.default) give(REST, label);
-      else notCarried.push(`state "${label}": not one of ${STATES.join(", ")}`);
+      const [key, state] = [toValueName(label, naming.labelCase), e.key === STATE_AXIS];
+      if (state && !map.has(REST) && label === property.default) give(REST, label);
+      // Figma's own name for an option says nothing of what it is (0491). In a set that was never agreed on, an option prop takes it all the same.
+      else if (label !== "Default" && BLANK.test(label) && (ours || state)) hands.push(`Figma has the option "${label}" of "${property.name}". That is a name Figma gives by itself, so it is no ${state ? "state" : "option"} yet. Name it in Figma, then run this again.`);
+      else if (state) notCarried.push(`state "${label}": not one of ${STATES.join(", ")}`);
+      else if (map.has(key)) notCarried.push(`option "${label}" of ${property.name}: its code name "${key}" is already used`);
+      else give(key, label);
     }
     return map;
   };
@@ -292,7 +342,7 @@ export function readFigma(set: FigmaSet, contract: Facts, base: Base | null, nam
     if (!isAxis(property)) {
       names.props.set(e.key, { label: property.name, id: property.id, kind: property.kind as PlainKind });
       facts.set(at("type"), property.kind === "BOOLEAN" ? "boolean" : "text");
-      facts.set(at("default"), property.default);
+      facts.set(at("default"), typeof property.default === "string" ? lined(property.default, contract.get(at("default"))) : property.default);
       facts.set(at("figma", "label"), property.name);
       if (property.kind === "BOOLEAN") facts.set(at("figma", "kind"), "BOOLEAN");
       continue;
@@ -334,7 +384,8 @@ export function readFigma(set: FigmaSet, contract: Facts, base: Base | null, nam
     if (rest !== undefined) facts.set("states/figma/default", rest);
     for (const state of states) facts.set(addr("states", "figma", "values", state), stateAxis.options.get(state)!);
   }
-  return { facts, cant: new Map(), names, notCarried };
+  if (hands.length) names.waits = new Map(waits.filter((a) => !names.axes.has(a.key)).map((a) => [a.key, a.preset]));
+  return { facts, cant: new Map(), names, notCarried, hands };
 }
 
 interface WantAxis {
@@ -410,6 +461,7 @@ const kindWord = (kind: string) => (kind === "BOOLEAN" ? "a true/false" : kind =
  * Plans the smallest list of operations that takes a set from what it is to what the
  * facts in `want` describe. Existing layers are edited in place; nothing is rebuilt.
  * What cannot be done yet comes back as a named problem, and then nothing is planned.
+ * `late`: what waits until a person has given the names that are missing (0491).
  */
 export function planFigma(
   set: FigmaSet | null,
@@ -417,12 +469,14 @@ export function planFigma(
   want: Facts,
   naming: Naming,
   name: string,
-): { ops: Op[]; problems: string[] } {
+): { ops: Op[]; problems: string[]; late?: string } {
   const ops: Op[] = [];
   const problems: string[] = [];
-  const { axes, props } = wanted(want, naming);
+  const { axes: all, props } = wanted(want, naming);
+  // While a name is missing, the set gets no property and no option (0491): the variant with no name may be meant for it, or would be copied along, into one nobody draws after that. The rest goes on.
+  const axes = names?.waits ? all.flatMap((a) => ((h) => (h ? [{ ...a, stated: a.stated && h.options.has(a.preset), options: a.options.filter((one) => h.options.has(one.key)) }] : []))(names.axes.get(a.key))) : all;
   const labelOf = (axis: WantAxis, key: string) => axis.options.find((option) => option.key === key)?.label ?? "";
-  for (const axis of axes) if (!axis.options.length) problems.push(`"${axis.label}" has no options`);
+  for (const axis of all) if (!axis.options.length) problems.push(`"${axis.label}" has no options`);
   if (problems.length) return { ops, problems };
 
   if (!set) {
@@ -456,16 +510,10 @@ export function planFigma(
     if (axis && !(p.kind === "BOOLEAN" && turns(p.key))) mismatch(axis.label, "VARIANT", p.kind);
     else if (plainProp && plainProp.kind !== p.kind) mismatch(plainProp.label, plainProp.kind, p.kind);
   }
-  if (set.type === "COMPONENT" && axes.length) {
-    problems.push(`"${set.name}" is a single component; make it a component set in Figma before adding a variant property`);
-  }
   // A state property left with only its resting option says the same as no states. Nobody
   // decided to remove it, so it is not removed; a new state is added to it as an option.
   const idle = (key: string, h: { options: Map<string, string> }) => key === STATE_AXIS && [...h.options.keys()].every((option) => option === REST);
   const leaving = [...have.axes].filter(([key, h]) => !axes.some((axis) => axis.key === key) && !idle(key, h));
-  if (leaving.length && leaving.length === have.axes.size && !axes.length) {
-    problems.push(`removing the last variant property of "${set.name}" is not supported yet; do it by hand in Figma`);
-  }
   if (problems.length) return { ops, problems };
 
   // Renames first, so every later operation can use the new names.
@@ -490,7 +538,8 @@ export function planFigma(
       // The true/false property it replaces goes first, so the two never stand side by side under one name.
       const was = have.props.get(a.key);
       if (was) ops.push({ op: "removeProperty", name: was.label, kind: was.kind, id: was.id });
-      ops.push({ op: "addAxis", property: a.label, options: a.options.map((o) => o.label), default: labelOf(a, a.preset) });
+      const around = set.type === "COMPONENT" && !ops.some((op) => op.op === "addAxis") ? { around: set.name } : {};
+      ops.push({ op: "addAxis", property: a.label, options: a.options.map((o) => o.label), default: labelOf(a, a.preset), ...around });
       continue;
     }
     if (a.flag) continue;
@@ -503,7 +552,7 @@ export function planFigma(
   for (const p of props) {
     const h = have.props.get(p.key);
     if (!h) ops.push({ op: "addProperty", name: p.label, kind: p.kind, default: p.preset });
-    else if (current(h.label, h.kind) !== p.preset) ops.push({ op: "setDefault", name: p.label, kind: p.kind, default: p.preset });
+    else if (((now) => (typeof now === "string" ? lined(now, p.preset) : now))(current(h.label, h.kind)) !== p.preset) ops.push({ op: "setDefault", name: p.label, kind: p.kind, default: p.preset });
   }
 
   // Removals come after additions, so a property never loses its last option, and a set never its last property.
@@ -518,7 +567,7 @@ export function planFigma(
     }
   }
   for (const [key, h] of have.props) {
-    if (!props.some((p) => p.key === key) && !axes.some((a) => a.key === key)) ops.push({ op: "removeProperty", name: h.label, kind: h.kind, id: h.id });
+    if (!props.some((p) => p.key === key) && !all.some((a) => a.key === key)) ops.push({ op: "removeProperty", name: h.label, kind: h.kind, id: h.id });
   }
 
   // An option of the state property is its designer's (0198): nothing here makes one, renames one or takes one away.
@@ -541,8 +590,9 @@ export function planFigma(
     const values = Object.fromEntries(axes.map((a) => [a.label, preset(a)]));
     // A variant property the facts do not describe keeps the value the default variant has now.
     const told = new Set([...have.axes].filter(([key, h]) => !idle(key, h) || axes.some((a) => a.key === key)).map(([, h]) => h.label));
-    for (const p of set.properties) if (p.kind === "VARIANT" && !told.has(p.name)) values[p.name] = String(p.default ?? "");
+    for (const p of set.properties) if (p.kind === "VARIANT" && !told.has(p.name)) values[p.name] = names?.left?.find(([label]) => label === p.name)?.[1] ?? String(p.default ?? "");
     ops.push({ op: "defaultVariant", values });
   }
-  return { ops, problems };
+  const late = axes === all ? [] : all.flatMap((a) => ((h) => (!h ? [`"${a.label}" (${said(a.options.map((one) => one.label))})`] : a.flag ? [] : a.options.filter((one) => !h.options.has(one.key)).map((one) => `"${one.label}" of "${h.label}"`)))(have.axes.get(a.key)));
+  return { ops, problems, ...(late.length ? { late: `Figma does not get ${late.join(", ")} until then: a variant with no name may be meant for that, or would be copied along. Where it is meant for that, give it that name.` } : {}) };
 }

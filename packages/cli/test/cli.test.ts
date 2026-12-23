@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { BOX_FIELDS, ICON_FIELDS, RADII, TEXT_FIELDS, WIDTHS } from "@dsc/core";
+import { BOX_FIELDS, ICON_FIELDS, RADII, TEXT_FIELDS, UNDERLINE, WIDTHS } from "@dsc/core";
 import { loadConfig, main } from "../src/cli";
 import { between } from "../src/report";
 import { change, contract, file, run, withFigma } from "./run";
@@ -14,7 +14,8 @@ const BUTTON = "src/Button/Button.tsx";
 const NAMES = ["alert", "badge", "button", "toast"];
 /** How many values a box and a text carry. */
 // Compared with code alone, a box has every field but the width it is shown at, which is no fact of code's (0050).
-const [B, T] = [BOX_FIELDS.length - 1, TEXT_FIELDS.length];
+// Of a text that shows a prop and has no underline, neither its words nor how the line is drawn is asked (0433, 0437).
+const [B, T] = [BOX_FIELDS.length - 1, TEXT_FIELDS.length - 1 - UNDERLINE.length];
 
 describe("dsc init (0062)", () => {
   /** A project with components and no setup file yet, in a folder with a name of its own. */
@@ -28,6 +29,7 @@ describe("dsc init (0062)", () => {
     "  code.styles: empty. Name the stylesheets every component needs, such as the tokens",
     "  code.wrapper: not set. A system that needs a theme or a provider around every component names it there",
     "  code.attributes: not set. Props that are attributes and no text that is shown (an address, a class name, an id) are named there",
+    '  code.modes: not set. A dark theme, or any other, is compared once it is named there with what switches code to it: { "Dark": ".dark" }',
     "  figma.file: empty. Figma is not read until it names the file",
     "Then: dsc generate",
   ];
@@ -153,14 +155,16 @@ describe("dsc generate", () => {
       styles: { color: "{color-info-fg}", width: "{space-4}", height: "{space-4}" },
       bindings: { code: { selector: "svg" } },
     });
-    expect(Object.keys(root.parts!.div!.parts!)).toEqual(["title", "children", "p"]);
+    // Without its body the title still has its room under it, and so has the hint what is over it: each stands in a box with its own margin (0569, 0576).
+    const column = root.parts!.div!.parts!;
+    expect([Object.keys(column), column.margin!.styles!["padding-bottom"], column["margin-2"]!.styles!["padding-top"]]).toEqual([["margin", "children", "margin-2"], "{space-1}", "{space-1}"]);
     // The title's words and the note beside them stand in one line: a box that is a row on the baseline, with a text for the words, which still show the prop,
     // and a text for the note. The room of the space between them is the row's gap, as wide as a space is in the title's font.
-    const title = root.parts!.div!.parts!.title!;
+    const title = column.margin!.parts!.title!;
     expect(title).toMatchObject({ styles: { "flex-direction": "row", "align-items": "baseline" }, parts: { "title-text": { text: { prop: "title" } }, span: { text: "now", bindings: { code: { selector: "span" } } } } });
     expect([Object.keys(title.parts!), /^\d\.\d+px$/.test(title.styles!.gap!)]).toEqual([["title-text", "span"], true]);
     // A sentence with a key in it is one text with all its words. The key's own styles are not carried, and a line says so.
-    expect(root.parts!.div!.parts!.p).toMatchObject({ text: "Press Esc to dismiss.", visible: { prop: "dismissible" } });
+    expect(column["margin-2"]).toMatchObject({ visible: { prop: "dismissible" }, parts: { p: { text: "Press Esc to dismiss." } } });
     expect(root.parts!.button).toMatchObject({ visible: { prop: "dismissible" }, parts: { "button-text": { text: "×" } }, bindings: { code: { selector: "button" } } });
     // The close button takes the system's font from the alert around it.
     expect(root.parts!.button!.parts!["button-text"]!.styles!["font-family"]).toBe("{font-family-body}");
@@ -282,9 +286,9 @@ describe("dsc check", () => {
     const ok = await run(dir, "check");
     expect(ok.code).toBe(0);
     expect(ok.text).toContain("4 components: all in agreement");
-    // The look counts fact by fact: 4 tones of four boxes, five texts and a drawing for Alert, 10 combinations of a box, its dot and a text for Badge.
+    // The look counts fact by fact: 4 tones of six boxes (two hold a text with its own margin, 0576), five texts and a drawing for Alert, three of the texts with words of their own (0437), 10 combinations of a box, its dot and a text for Badge.
     expect(ok.text).toContain("p: its words have elements in them, whose own styles are not carried (kbd)");
-    expect(ok.text).toContain(`Facts\n  Alert: 0 differ, ${16 + 4 * (4 * B + 5 * T + ICON_FIELDS.length)} match, 1 can't compare\n  Badge: 0 differ, ${15 + 10 * (2 * B + T)} match, 1 can't compare\n`);
+    expect(ok.text).toContain(`Facts\n  Alert: 0 differ, ${16 + 4 * (6 * B + 5 * T + 3 + ICON_FIELDS.length)} match, 1 can't compare\n  Badge: 0 differ, ${15 + 10 * (2 * B + T)} match, 1 can't compare\n`);
     change(dir, BUTTON, '"sm" | "md" | "lg"', '"sm" | "md" | "lg" | "xl"');
     const bad = await run(dir, "check");
     expect(bad.code).toBe(1);
@@ -455,6 +459,23 @@ describe("dsc", () => {
     expect(later.text).not.toContain("all in agreement");
   });
 
+  it("says which true/false prop a component that shows nothing at rest waits for, and the key that gives it (0541)", async () => {
+    const dir = scratch({ "src/Shut/Shut.tsx": `export function Shut({ tone = "calm", open = false }: { tone?: "calm" | "loud"; open?: boolean }) {\n  return open ? <p style={{ margin: 0, color: tone === "calm" ? "#111111" : "#ff0000" }}>one</p> : null;\n}\n` });
+    const none = await run(dir, "generate src/Shut/Shut.tsx");
+    expect([none.code, existsSync(path.join(dir, "contracts/shut.contract.json"))]).toEqual([1, false]);
+    expect(none.text).toContain('Shut: no contract is written for it: it shows nothing the way it is mounted. It shows with open on: give it that under "code" in the setup file, "samples": { "src/Shut/Shut.tsx:open": true }. Put that right and run dsc generate again.');
+    // A contract that was made so has no look, and the line says to make it again.
+    const at = path.join(dir, "contracts/shut.contract.json"), props = [{ name: "open", type: "boolean", default: false }, { name: "tone", type: { enum: ["calm", "loud"] }, default: "calm" }];
+    mkdirSync(path.dirname(at), { recursive: true });
+    writeFileSync(at, JSON.stringify({ contract: 1, id: "ui.shut", name: "Shut", bindings: { code: { file: "src/Shut/Shut.tsx", export: "Shut" } }, props, states: [], anatomy: { root: {} } }));
+    const old = await run(dir, "status");
+    expect([old.code, old.text.includes('"samples": { "src/Shut/Shut.tsx:open": true }. Its contract was made while it showed nothing: delete it, its copy in contracts/.base and the set in Figma, and run dsc generate again.')]).toEqual([1, true]);
+    rmSync(at);
+    const setup = JSON.parse(file(dir, "dsc.config.json"));
+    writeFileSync(path.join(dir, "dsc.config.json"), JSON.stringify({ ...setup, code: { ...setup.code, samples: { "src/Shut/Shut.tsx:open": true } } }));
+    expect([(await run(dir, "generate src/Shut/Shut.tsx")).code, contract(dir, "shut").when]).toEqual([0, [{ if: { tone: "loud" }, set: { "root-text": { color: "#ff0000" } } }]]);
+  });
+
   it("reads what a component draws elsewhere in the page, also where an effect brings it (0412)", async () => {
     const dir = scratch({ "src/Over/Over.tsx": `import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -607,11 +628,12 @@ export function Pop({ tone = "calm" }: { tone?: "calm" | "loud" }) {
     expect(stopped.text).toContain("code.width: must be pixels (such as 320px) or a token (such as {space-80})");
     expect(stopped.text).toContain('figma.stateLabel: not a key the setup file has under "figma". The keys there are: file, page, collection, variables, fonts, labelCase, stateProperty, stateDefault, stateLabels');
     // Which variable stands for which token (0058): names, with one star on each side or on neither.
-    const lines = { "Spacing/*": "space-*", "A/*/*": "a-*", "B/*": "b", "C": "c-*", "D/1": "d 1", "E/1": 1 };
+    const lines = { "Spacing/*": "space-*", "A/*/*": "a-*", "B/*": "b", "C": "c-*", "D/1": "d 1", "E/1": 1, "F/1_5": "f-1.5" };
     writeFileSync(path.join(dir, "dsc.config.json"), JSON.stringify({ ...setup, figma: { ...setup.figma, variables: lines } }));
     const named = (await run(dir, "status")).text;
     for (const key of ["A/*/*", "B/*", "C", "D/1", "E/1"]) expect(named).toContain(`figma.variables: "${key}" must name a variable and its token ("Spacing/2": "space-2"), with one * in both or in neither ("Spacing/*": "space-*")`);
-    expect(named).not.toContain('"Spacing/*" must');
+    // Figma takes no dot in a name, and code does (0137, 0550).
+    expect(named).not.toMatch(/"(Spacing\/\*|F\/1_5)" must/);
     // One level down, the labels of the states are keyed by the tool's own names too, and checked the same way.
     writeFileSync(path.join(dir, "dsc.config.json"), JSON.stringify({ ...setup, figma: { ...setup.figma, stateLabels: { hovered: "Over" } } }));
     expect((await run(dir, "status")).text).toContain('figma.stateLabels: "hovered" is not one of hover, active, focus-visible, disabled');

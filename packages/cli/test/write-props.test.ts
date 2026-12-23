@@ -1,19 +1,19 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { CodeEdit, Contract } from "@dsc/core";
 import { loadProject, readComponent } from "../src/react/read-props";
-import { applyEdits, declarationsOf, draftComponent, sheetText } from "../src/react/write-props";
-import { cleanup, scratch } from "./scratch";
+import { applyEdits, createComponent, draftComponent } from "../src/react/write-props";
+import { cleanup, fixture, scratch } from "./scratch";
 
 afterAll(cleanup);
 const BUTTON = "src/Button/Button.tsx";
 const BADGE = "src/Badge/Badge.tsx";
 
-function edit(file: string, exportName: string, edits: CodeEdit[], dir = scratch()) {
+function edit(file: string, exportName: string, edits: CodeEdit[], dir = scratch(), contract?: Contract, others: { file: string; export: string }[] = []) {
   const text = () => readFileSync(path.join(dir, file), "utf8");
   const before = text();
-  const result = applyEdits(loadProject(dir, "tsconfig.json"), file, exportName, ["disabled"], edits);
+  const result = applyEdits(loadProject(dir, "tsconfig.json"), file, exportName, ["disabled"], edits, [], contract, () => others);
   return { ...result, before, after: text(), dir };
 }
 
@@ -32,11 +32,12 @@ describe("applyEdits", () => {
   });
 
   it("undoes an edit that breaks the type check, and names both places", () => {
-    const r = edit(BADGE, "Badge", [{ kind: "addOption", prop: "size", option: "lg" }]);
+    const text = readFileSync(path.join(fixture, BADGE), "utf8").replace("export function", 'const all: BadgeSize extends "sm" | "md" ? true : false = true;\nexport function');
+    const r = edit(BADGE, "Badge", [{ kind: "addOption", prop: "size", option: "lg" }], scratch({ [BADGE]: text }));
     expect(r.after).toBe(r.before);
     expect(r.done).toEqual([]);
     expect(r.todo).toHaveLength(1);
-    expect(r.todo[0]).toMatch(/^src\/Badge\/Badge\.tsx:5: add "lg" to size\. Not done for you: it breaks src\/Badge\/Badge\.tsx:13: Property 'lg' is missing/);
+    expect(r.todo[0]).toMatch(/^src\/Badge\/Badge\.tsx:5: add "lg" to size\. Not done for you: it breaks src\/Badge\/Badge\.tsx:15: Type 'true' is not assignable to type 'false'/);
   });
 
   it("removes an option, first, middle or last", () => {
@@ -109,11 +110,63 @@ describe("applyEdits", () => {
     expect(r.after).toBe(text(""));
   });
 
-  it("leaves a default alone when it is written in another file", () => {
+  it("sets a default in the file that has it, also where another file hands the component on (0543)", () => {
     const REEXPORT = "src/edge/Reexport.ts";
     const r = edit(REEXPORT, "Badge", [{ kind: "setDefault", prop: "size", value: "sm" }], scratch({ [REEXPORT]: 'export { Badge } from "../Badge/Badge";\n' }));
-    expect(r.after).toBe(r.before);
-    expect(r.todo).toEqual([`${REEXPORT}: set the default of size to "sm". Not done for you: its default is not written in this file.`]);
+    expect([r.after, r.done, r.todo]).toEqual([r.before, [`${BADGE}: set the default of size to "sm"`], []]);
+  });
+
+  /** One component a row (0543): its file, what `lg` as a new option of size and its default make of it, and what the lines say beside "added". */
+  const FORMS: Record<string, [string, string, string?]> = {
+    "a list": ["const SIZES = ['sm', 'md'] as const;\nexport function F(props: { size?: (typeof SIZES)[number] }) {\n  const { size = 'md' } = props;\n  return <i data-size={size} />;\n}\n", "const SIZES = ['sm', 'md', 'lg'] as const;\nexport function F(props: { size?: (typeof SIZES)[number] }) {\n  const { size = 'lg' } = props;\n  return <i data-size={size} />;\n}\n"],
+    "a table's names": ['const PAD = { sm: 4, md: 8 };\nexport function F({ size = "md" }: { size?: keyof typeof PAD }) {\n  return <i style={{ padding: PAD[size] }} />;\n}\n', 'const PAD = { sm: 4, md: 8, lg: 8 };\nexport function F({ size = "lg" }: { size?: keyof typeof PAD }) {\n  return <i style={{ padding: PAD[size] }} />;\n}\n', ', with what "md" has there'],
+    "a table's values": ['const SIZES = { SM: "sm", MD: "md" } as const;\nexport function F({ size = SIZES.MD }: { size?: (typeof SIZES)[keyof typeof SIZES] }) {\n  return <i data-size={size} />;\n}\n', 'const SIZES = { SM: "sm", MD: "md", LG: "lg" } as const;\nexport function F({ size = SIZES.LG }: { size?: (typeof SIZES)[keyof typeof SIZES] }) {\n  return <i data-size={size} />;\n}\n'],
+    "an enum": ['enum Size {\n  Sm = "sm", // small\n  Md = "md", // middle\n}\nexport function F(props: { size?: Size }) {\n  return <i data-size={props.size ?? Size.Md} />;\n}\n', 'enum Size {\n  Sm = "sm", // small\n  Md = "md", // middle\n  Lg = "lg",\n}\nexport function F(props: { size?: Size }) {\n  return <i data-size={props.size ?? Size.Lg} />;\n}\n'],
+    "a table of variants": [
+      'declare function cva<V>(config: { variants: V; defaultVariants?: { [K in keyof V]?: keyof V[K] } }): (props: { [K in keyof V]?: keyof V[K] }) => string;\nconst look = cva({\n  variants: { size: { sm: "p-1", md: "p-2" } },\n  defaultVariants: { size: "md" },\n});\nexport function F({ size }: Parameters<typeof look>[0]) {\n  return <i className={look({ size })} />;\n}\n',
+      'declare function cva<V>(config: { variants: V; defaultVariants?: { [K in keyof V]?: keyof V[K] } }): (props: { [K in keyof V]?: keyof V[K] }) => string;\nconst look = cva({\n  variants: { size: { sm: "p-1", md: "p-2", lg: "p-2" } },\n  defaultVariants: { size: "lg" },\n});\nexport function F({ size }: Parameters<typeof look>[0]) {\n  return <i className={look({ size })} />;\n}\n', ', with what "md" has there'],
+    "a class": ['import { Component } from "react";\nexport class F extends Component<{ size: "sm" | "md" }> {\n  static defaultProps = { size: "md" };\n  render() {\n    return <i data-size={this.props.size} />;\n  }\n}\n', 'import { Component } from "react";\nexport class F extends Component<{ size: "sm" | "md" | "lg" }> {\n  static defaultProps = { size: "lg" };\n  render() {\n    return <i data-size={this.props.size} />;\n  }\n}\n'],
+  };
+  it("adds an option and sets a default in the form each has (0543)", () => {
+    const F = "src/edge/F.tsx";
+    for (const [form, [text, then, more = ""]] of Object.entries(FORMS)) {
+      const r = edit(F, "F", [{ kind: "addOption", prop: "size", option: "lg" }, { kind: "setDefault", prop: "size", value: "lg" }], scratch({ [F]: text }));
+      expect([form, r.after, r.done, r.todo]).toEqual([form, then, [`${F}: added "lg" to size${more}`, `${F}: set the default of size to "lg"`], []]);
+    }
+  });
+
+  it("goes to the file of types, gives each table with a line for every option one more, named or filled as the nearest option's is, and takes it out again (0543)", () => {
+    const [F, TYPES] = ["src/edge/F.tsx", "src/edge/F.types.ts"];
+    const types = 'export type Size =\n  | "sm"\n  | "md";\nexport type FProps = { size?: Size };\n';
+    const text = 'import type { FProps, Size } from "./F.types";\nconst look: Record<Size, string> = {\n  sm: "f-sm",\n  md: "f-md",\n};\nconst pad = { sm: 4, md: 8 };\nexport function F({ size = "md" }: FProps) {\n  return <i className={look[size]} style={{ padding: pad[size] }} />;\n}\n';
+    const dir = scratch({ [F]: text, [TYPES]: types }), now = () => [F, TYPES].map((one) => readFileSync(path.join(dir, one), "utf8"));
+    const contract: Contract = { contract: 1, id: "ui.f", name: "F", bindings: {}, states: [], props: [{ name: "size", type: { enum: ["sm", "md", "lg"] } }], anatomy: { root: {} }, rules: [{ if: { size: "sm" }, set: { root: { gap: "2px" } } }, { if: { size: "lg" }, set: { root: { gap: "2px" } } }] } as never;
+    const added = edit(F, "F", [{ kind: "addOption", prop: "size", option: "lg" }], dir, contract);
+    expect([added.done, added.todo]).toEqual([[`${TYPES}: added "lg" to size`, `${F}: added "lg" on line 5 too`, `${F}: added "lg" on line 7 too, with what "sm" has there`], []]);
+    expect(now()).toEqual([text.replace('md: "f-md",\n', 'md: "f-md",\n  lg: "f-lg",\n').replace("md: 8 }", "md: 8, lg: 4 }"), types.replace('"md";', '"md"\n  | "lg";')]);
+    edit(F, "F", [{ kind: "removeOption", prop: "size", option: "lg" }], dir);
+    expect(now()).toEqual([text.replace("md: 8 }", "md: 8, lg: 4 }"), types]);
+  });
+
+  it("changes nothing another contract's component is made of, and says which it is: a new prop goes beside such a type (0543)", () => {
+    const [F, G] = ["src/edge/F.tsx", "src/edge/G.tsx"];
+    const text = 'import type { Base } from "./base";\nexport const F = ({ size = "md" }: Base) => <i data-size={size} />;\n';
+    const dir = scratch({ "src/edge/base.ts": 'export type Size = "sm" | "md";\nexport interface Base {\n  size?: Size;\n}\n', [G]: 'import type { Size } from "./base";\nexport const G = ({ size }: { size?: Size }) => <i data-size={size} />;\n', [F]: text, "src/edge/H.tsx": 'import type { Base } from "./base";\nexport const H = ({ size }: Base) => <i data-size={size} />;\n' });
+    const edits: CodeEdit[] = [{ kind: "addOption", prop: "size", option: "lg" }, { kind: "removeProp", prop: "size" }, { kind: "addProp", prop: "note", type: "text", options: [] }];
+    const r = edit(F, "F", edits, dir, undefined, [{ file: G, export: "G" }, { file: "src/edge/H.tsx", export: "H" }]);
+    expect(r.todo).toEqual([`${F}: add "lg" to size. Not done for you: it is written in src/edge/base.ts, for G (${G}) as well.`, `${F}: remove prop size. Not done for you: it is written in src/edge/base.ts, for H (src/edge/H.tsx) as well.`]);
+    expect(r.after).toBe(text.replace("}: Base)", "}: Base & { note?: string })"));
+    // Where the other one wants the option too, it is written once, for both.
+    expect(edit(F, "F", edits.slice(0, 1), dir).done).toEqual(['src/edge/base.ts: added "lg" to size']);
+    expect(edit(G, "G", edits.slice(0, 1), dir)).toMatchObject({ done: [`${G}: added "lg" to size`], todo: [] });
+  });
+
+  it("adds a prop to the component's own props type, not to one that type is made from (0543)", () => {
+    const F = "src/edge/F.tsx", own = (props: string) => `import type { FC, PropsWithChildren } from "react";\ninterface Base {\n  label?: string;\n}\n${props}`;
+    for (const [text, then] of [
+      ['interface FProps extends Base {\n  size?: "sm" | "md";\n}\nexport function F({ size }: FProps) {\n  return <i data-size={size} />;\n}\n', 'interface FProps extends Base {\n  size?: "sm" | "md";\n  note?: string;\n}\nexport function F({ size }: FProps) {\n  return <i data-size={size} />;\n}\n'],
+      ["export const F: FC<PropsWithChildren<Base & { wide?: boolean }>> = ({ label }) => <i>{label}</i>;\n", "export const F: FC<PropsWithChildren<Base & { wide?: boolean; note?: string }>> = ({ label }) => <i>{label}</i>;\n"],
+    ] as const) expect(edit(F, "F", [{ kind: "addProp", prop: "note", type: "text", options: [] }], scratch({ [F]: own(text) })).after).toBe(own(then));
   });
 
   it("passes on what only a person can do, and says why", () => {
@@ -127,13 +180,11 @@ describe("applyEdits", () => {
     const r = edit(DIRECT, "Direct", [
       { kind: "manual", text: 'rename prop "size" to "scale"' },
       { kind: "setDefault", prop: "open", value: true },
-      { kind: "removeOption", prop: "size", option: "xl" },
       { kind: "addProp", prop: "wide", type: "boolean", options: [] },
     ], dir);
     expect(r.todo).toEqual([
       `${DIRECT}: rename prop "size" to "scale"`,
-      `${DIRECT}: set the default of open to true. Not done for you: the component does not take "open" apart in its parameters, so there is no default to change.`,
-      `${DIRECT}: remove "xl" from size. Not done for you: that option is not written in this file.`,
+      `${DIRECT}: set the default of open to true. Not done for you: the component does not say it in its parameters, or once in its body.`,
     ]);
     expect(r.after).toContain('props: { open?: boolean; size?: "sm" | "md"; wide?: boolean }');
   });
@@ -216,9 +267,96 @@ describe("the text of a new component", () => {
     const drafted = [inset("true"), inset("false")].map((one) => (typeof one === "string" ? one : one.text));
     expect(drafted[0]).toContain("{(closable || inset) ? (");
     expect(drafted[1]).toContain("{(closable || !inset) ? (");
-    // A drawing whose markup has a style of its own gets no element. It is named, with the mark a person gives the element: the contract finds it by that mark, and until then by nothing.
-    const styled = draftComponent(template, { ...card, anatomy: { root: { parts: { icon: { svg: '<svg><mask style="mask-type:alpha"/></svg>' } } } } }, how, "disabled");
-    expect(typeof styled === "string" ? styled : styled.left).toEqual(['icon: its drawing has a style or a class of its own in its markup, and is not written into a new component. Add it by hand, as an element with data-scope="TrialCard" data-part="icon"']);
+    // A drawing whose markup has a class of its own gets no element. It is named, with the mark a person gives the element: the contract finds it by that mark, and until then by nothing.
+    const styled = draftComponent(template, { ...card, anatomy: { root: { parts: { icon: { svg: '<svg><path class="a"/></svg>' } } } } }, how, "disabled");
+    expect(typeof styled === "string" ? styled : styled.left).toEqual(['icon: its drawing has a class of its own in its markup, and is not written into a new component. Add it by hand, as an element with data-scope="TrialCard" data-part="icon"']);
+  });
+
+  it("writes the drawing each option and the disabled state ask for, and leaves what a hover changes by hand (0417)", () => {
+    const mark = (d: string) => `<svg viewBox="0 0 8 8"><path d="${d}"/></svg>`;
+    const icon = (when: Contract["when"], visible?: { prop: string }) => {
+      const made = draftComponent(template, { ...card, anatomy: { root: { parts: { icon: { svg: mark("M0"), ...(visible ? { visible } : {}) } } } }, when }, how, "disabled");
+      if (typeof made === "string") throw new Error(made);
+      return [made.text.split("return (\n")[1]!.split("\n").slice(1, -4).map((line) => line.slice(6).replace(' data-scope="TrialCard" data-part="icon" viewBox="0 0 8 8"', "")), made.left];
+    };
+    const changes = (option: Record<string, string>, d: string) => ({ if: option, set: { icon: { drawing: d === "auto" ? d : mark(d) } } });
+    expect(icon([changes({ tone: "loud" }, "M1")])).toEqual([['{tone === "loud" ? (', '  <svg><path d="M1"/></svg>', ") : (", '  <svg><path d="M0"/></svg>', ")}"], []]);
+    // The later rule speaks over the one before it, and two options with one drawing are asked together.
+    expect(icon([changes({ kind: "a" }, "M1"), changes({ tone: "loud" }, "M1"), changes({ state: "disabled" }, "M2"), changes({ state: "hover" }, "M3")])).toEqual([
+      ["{disabled ? (", '  <svg><path d="M2"/></svg>', ') : tone === "loud" || kind === "a" ? (', '  <svg><path d="M1"/></svg>', ") : (", '  <svg><path d="M0"/></svg>', ")}"],
+      ["icon: which drawing it is changes with a state, which a component is not told. Change it by hand."],
+    ]);
+    // A state that only paints it another color is the stylesheet's, where there is one (0463).
+    const painted = (more: object) => ((made) => (typeof made === "string" ? made : made.left))(draftComponent(template, { ...card, anatomy: { root: { parts: { icon: { svg: mark("M0") } } } }, when: [changes({ state: "hover" }, 'M0" fill="#ff0000')] }, { ...how, ...more }, "disabled"));
+    expect([painted({}).length, painted({ styles: "src/{Name}.module.css" })]).toEqual([1, []]);
+    // Under a prop that shows it, it is asked for there.
+    expect(icon([changes({ tone: "loud" }, "M1")], { prop: "closable" })[0]).toEqual(["{closable ? (", '  tone === "loud" ? (', '    <svg><path d="M1"/></svg>', "  ) : (", '    <svg><path d="M0"/></svg>', "  )", ") : null}"]);
+  });
+
+  it("gives a drawing's markup JSX's words, and every id in it one that no other drawing has (0417)", () => {
+    const svg = '<svg aria-labelledby="dsc-1"><title id="dsc-1">Info</title><mask id="m" style="mask-type:alpha;opacity:.5"><path fill="rgb(255, 0, 0)" stroke-width="2px"/></mask><g id="layer" mask="url(#m)"/></svg>';
+    const made = (text = template, hooks = true) => ((draft) => (typeof draft === "string" ? draft : draft.text))(draftComponent(text, { ...card, anatomy: { root: { parts: { icon: { svg } } } } }, how, "disabled", new Map(), hooks));
+    // Two copies on one page would have the same ids: each asks React for its own (0432).
+    expect(made()).toContain('data-part="icon" aria-labelledby={`${id}-icon-1`}><title id={`${id}-icon-1`}>Info</title><mask id={`${id}-icon-2`} style={{ maskType: "alpha", opacity: ".5" }}><path fill="#ff0000" strokeWidth="2"/></mask><g mask={`url(#${id}-icon-2)`}/></svg>');
+    expect(made()).toMatch(/^import \{ useId \} from "react";\n[^]*\n  const id = useId\(\);\n  return \(/);
+    // A template that has the name in use, or the import, is left its own.
+    const busy = made(`import { useId } from "react";\n${template.replace(/^( *)return/m, "$1const id = 1;\n$1return")}`);
+    expect([busy.match(/import \{ useId \}/g)!.length, busy.includes("const ids = useId();"), busy.includes("id={`${ids}-icon-1`}")]).toEqual([1, true, true]);
+    // With a React that has no such hook the ids are the same in every copy.
+    expect(made(template, false)).toContain('data-part="icon" aria-labelledby="TrialCard-icon-1"><title id="TrialCard-icon-1">Info</title><mask id="TrialCard-icon-2" style={{ maskType: "alpha", opacity: ".5" }}><path fill="#ff0000" strokeWidth="2"/></mask><g mask="url(#TrialCard-icon-2)"/></svg>');
+  });
+
+  const SAME = "icon: every copy of the component has the same ids in this drawing, since React's useId could not be used. Where the first copy on a page is hidden, the others can draw wrong. Give each its own by hand.";
+  it("asks for a copy's own id at the top of the function that takes the props, and nowhere else (0432)", () => {
+    const svg = '<svg><mask id="m"><path d="M0"/></mask><g mask="url(#m)"/></svg>';
+    const draft = (text: string, hooks = true, more: Partial<Contract> = {}) => draftComponent(text, { ...card, props: [], states: [], anatomy: { root: { parts: { icon: { svg } } } }, ...more }, how, "disabled", new Map(), hooks) as Exclude<ReturnType<typeof draftComponent>, string>;
+    const made = (text: string) => draft(text).text;
+    // Without semicolons a helper's return looked like the one of the markup, and an import looked as if it ended after the hook.
+    const plain = made('import { box } from "./box"\n\nfunction cx(...names: string[]) {\n  return names.join(" ")\n}\n\nexport function {{Name}}({ {{params}} }: Props) {\n  return (\n    {{markup}}\n  )\n}\n');
+    expect(plain).toMatch(/^import \{ useId \} from "react";\nimport \{ box \}[^]*names: string\[\]\) \{\n  return names[^]*Props\) \{\n  const id = useId\(\);\n  return \(\n/);
+    // Before a return of its own that comes first: a hook after one is not called in every render.
+    const body = '  const [ready, setReady] = useState(false);\n  if (!ready) return null;\n  return (\n    {{markup}}\n  );\n}';
+    expect(made(`export function {{Name}}({ {{params}} }: Props) {\n${body}`)).toContain("Props) {\n  const id = useId();\n  const [ready");
+    expect(made(`export const {{Name}} = memo(({ {{params}} }: Props) => {\n  "use no memo";\n${body});`)).toContain('{\n  "use no memo";\n  const id = useId();\n  const [ready');
+    // No hook can stand in a class, whichever way its markup is written there, or in an arrow with no body. The ids are made of the names there.
+    const inClass = (head: string) => `export class {{Name}} extends Component<Props> {\n  ${head} {\n    const { {{params}} } = this.props;\n    return {{markup}};\n  }\n}`;
+    for (const text of ["export const {{Name}} = ({ {{params}} }: Props) => (\n  {{markup}}\n);", ...["render()", "render = () =>", "get body()", "draw = function ()"].map(inClass)]) expect([made(text).includes("useId"), made(text).includes('<mask id="TrialCard-icon-1">'), draft(text).left]).toEqual([false, true, [SAME]]);
+    // A person is told that every copy has the same ones, once for a part, also with a React that has no such hook. Where each has its own there is nothing to say.
+    const loud = { props: [card.props[0]!], when: [{ if: { tone: "loud" }, set: { icon: { drawing: svg.replace("M0", "M1") } } }] };
+    expect([draft(template, false).left, draft(template, false, loud).text.match(/<mask id="[^"]*"/g), draft(template, false, loud).left, draft(template, true, loud).left]).toEqual([[SAME], ['<mask id="TrialCard-icon-2-1"', '<mask id="TrialCard-icon-1"'], [SAME], []]);
+    // A name is found also where the template has the first ones in use. An import under another name, or a call through React's own, takes none.
+    const busy = made('import React, { useId as useOwn } from "react";\nexport function {{Name}}({ {{params}} }: Props) {\n  const [id, ids, uid] = [useOwn(), React.useId(), ""];\n  return {{markup}};\n}');
+    expect(busy).toMatch(/^import \{ useId \} from "react";\nimport[^]*\{\n  const (\w+) = useId\(\);\n[^]*<mask id=\{`\$\{\1\}-icon-1`\}/);
+    // What has to stand first in a file stays there, whichever quotes and line ends it is written with.
+    const first = made("'use client';\r\n\r\nexport function {{Name}}({ {{params}} }: Props) {\r\n  return {{markup}};\r\n}");
+    expect(first).toMatch(/^'use client';\r\nimport \{ useId \} from "react";\n\r\nexport function/);
+    // Comments stay there with it, before it or behind it, and one that is read by its place. A comment about the code below it stays with that.
+    const [take, rest] = ['import { useId } from "react";\n', "export function {{Name}}({ {{params}} }: Props) {\n  return {{markup}};\n}"];
+    const under = (top: string, more = "") => ((text) => text.slice(0, text.indexOf("export function")))(made(`${top}${more}${rest}`)) === `${top}${take}${more}`;
+    const heads: [string, string?][] = [
+      ['/* Copyright 2026 */\n"use client";\n', "\n"], ['/**\n * Copyright 2026. "use" it as you like.\n */\n\n"use client";\n', "\n"], ['/* eslint-disable */\n// One more.\n"use client";\n'], ["/* a */ /* b */\r\n'use client'\r\n", "\r\n"],
+      ['"use client"; // Next.js\n', "\n"], ['"use client"; /* Next.js */\n'], ['"use client" /* one\n  two */\n', "\n"], ['// a\n"use client";\n// b\n', "\n"], ['"use client";\n"use no memo";\n', "\n"],
+      ['/* In use:\nimport { a } from "b";\n*/\n"use client";\n', "\n"], ["/* Copyright 2026 */\n", "\n"], ["/** @jsxImportSource preact */\n"], ["// @ts-nocheck\n"], ["", ""], ["", "\n"],
+      ['"use client";\n', "\n/** A card. */\n"], ['/* Copyright 2026 */\n"use client";\n', "\n/** A card. */\n"], ["", "/** A card. */\n"],
+    ];
+    expect(heads.filter(([top, more]) => !under(top, more))).toEqual([]);
+  });
+
+  it("takes React's hook by another name beside a function of its name, and writes the ids of the names where the project has none (0432)", () => {
+    const contract: Contract = { ...card, states: [], anatomy: { root: { parts: { icon: { svg: '<svg><mask id="m"><path d="M0"/></mask><g mask="url(#m)"/></svg>' } } } } };
+    const written = (files: Record<string, string>) => {
+      const dir = scratch(files);
+      const made = createComponent(loadProject(dir, "tsconfig.json"), { ...how, template: "own.template" }, contract, "disabled", new Map());
+      if ("problem" in made) throw new Error(made.problem);
+      return { text: readFileSync(path.join(dir, made.file), "utf8"), left: made.left };
+    };
+    const own = 'const useId = (of: string) => `${of}-1`;\n';
+    const [mine, theirs] = [written({ "own.template": `${own}\n${template}export const label = useId("a");\n` }), written({ "src/hooks.ts": `export ${own}`, "own.template": `import { useId } from "./hooks";\n\n${template}export const label = useId("a");\n` })];
+    for (const { text, left } of [mine, theirs]) expect([text.includes('import { useId as useReactId } from "react";\n'), text.includes("  const id = useReactId();\n  return ("), text.includes("<mask id={`${id}-icon-1`}>"), left]).toEqual([true, true, true, []]);
+    // Types of React from before the hook.
+    const config = JSON.parse(readFileSync(path.join(fixture, "tsconfig.json"), "utf8"));
+    const older = written({ "own.template": template, "old/react.d.ts": "export {};\n", "tsconfig.json": JSON.stringify({ ...config, compilerOptions: { ...config.compilerOptions, paths: { react: ["./old/react.d.ts"] } } }) });
+    expect([older.text.includes("useId"), older.text.includes('<mask id="TrialCard-icon-1">'), older.left]).toEqual([false, true, [SAME]]);
   });
 
   it("quotes a part's name where it is written, so that no name ends its attribute", () => {
@@ -226,7 +364,7 @@ describe("the text of a new component", () => {
     const hostile = 'x" data-y={(() => { /* any JavaScript */ return ""; })()} data-z="';
     const draft = draftComponent(template, { ...card, anatomy: { root: { parts: { [hostile]: { text: "hi" } } } } }, how, "disabled");
     if (typeof draft === "string") throw new Error(draft);
-    expect(draft.text).toContain(`<span data-scope="TrialCard" data-part={${JSON.stringify(hostile)}}>{"hi"}</span>`);
+    expect(draft.text).toContain(`<span data-scope="TrialCard" data-part={${JSON.stringify(hostile)}}>hi</span>`);
     expect(draft.text).not.toContain('data-part="x" data-y=');
   });
 
@@ -247,147 +385,6 @@ describe("the text of a new component", () => {
     ]);
     // Every place of the template itself is filled: its name stands nowhere else.
     expect(draft.text.split("\n").filter((line) => line.includes("TrialCard") && !line.includes("data-scope")).length).toBe(template.split("\n").filter((line) => line.includes("{{Name}}")).length);
-  });
-
-  const ruled = (when: Contract["when"], props = card.props): Contract => ({ ...card, props, anatomy: { root: { styles: { "flex-direction": "row" } } }, when });
-  it("gives a part in the layout that is turned on its side the room it then covers, and a square or one out of the layout none (0233)", () => {
-    const said = (styles: Record<string, string>, set: Record<string, string>) =>
-      declarationsOf({ ...ruled([{ if: { tone: "loud" }, set: { bar: set } }]), anatomy: { root: { styles: { "flex-direction": "row" }, parts: { bar: { styles } } } } }, "disabled").filter((one) => one.part === "bar" && one.field !== "").map((one) => [one.rule, ...one.lines]);
-    expect(said({ width: "300px", height: "6px" }, { rotate: "-90deg", height: "{space-2}" })).toEqual([
-      [-1, "width: 300px;", "flex-shrink: 0;", "--width: 300px;"],
-      [-1, "height: 6px;", "flex-shrink: 0;", "--height: 6px;"],
-      [0, "rotate: -90deg;", "margin: calc((var(--width) - var(--height)) / 2) calc((var(--height) - var(--width)) / 2);"],
-      [0, "height: var(--space-2);", "align-self: auto;", "flex-shrink: 0;", "--height: var(--space-2);"],
-    ]);
-    expect([said({ width: "6px", height: "6px" }, { rotate: "90deg" }).at(-1), said({ width: "9px", height: "6px" }, { rotate: "180deg" }).at(-1), said({ width: "9px", height: "6px", top: "0px" }, { rotate: "90deg" }).at(-1)]).toEqual([[0, "rotate: 90deg;"], [0, "rotate: 180deg;"], [0, "rotate: 90deg;"]]);
-  });
-  it("clips along the outer edge of a border where a part reaches into it, and inside it where a shadow lies around the box (0217)", () => {
-    const clips = (styles: Record<string, string>, left = "-1px") =>
-      declarationsOf({ ...card, anatomy: { root: { styles: { width: "80px", overflow: "hidden", "border-left-width": "1px", ...styles }, parts: { bar: { styles: { top: "-1px", left } } } } } }, "disabled").find((one) => one.part === "root" && one.field === "overflow")!.lines;
-    expect([clips({}), clips({ "box-shadow": "0px 1px 2px 0px #000000" }), clips({ "outline-width": "1px" }), clips({ "border-left-width": "0px" })]).toEqual([["clip-path: border-box;"], ["overflow: hidden;"], ["overflow: hidden;"], ["overflow: hidden;"]]);
-  });
-
-  const gaps = (contract: Contract) => declarationsOf(contract, "disabled").filter((one) => one.field === "gap");
-
-  it("writes a rule for the resting state as none of the states the contract has", () => {
-    // It was written as the disabled state, where it never held.
-    const rest = ruled([{ if: { state: "default" }, set: { root: { gap: "4px" } } }, { if: { state: "default", tone: "loud" }, set: { root: { gap: "8px" } } }, { if: { state: "hover" }, set: { root: { gap: "2px" } } }]);
-    expect(gaps(rest).map((one) => one.selector)).toEqual(['.root:where(:not(:hover, [data-disabled="true"]))', '.root:where(:not(:hover, [data-disabled="true"])[data-tone="loud"])', ".root:where(:hover)"]);
-    // A press is read with hover on. A rule for hover alone must not hold while pressed: where the contract says nothing for the press, it
-    // has what rest has. Seen on a kit's Button on 2026-12-12, whose pressed color is its resting one.
-    expect(gaps({ ...rest, states: ["hover", "active"] }).map((one) => one.selector).at(-1)).toBe(".root:where(:hover:not(:active))");
-    // A contract with no states has nothing to tell the resting state from.
-    expect(gaps({ ...rest, states: [], when: rest.when!.slice(0, 2) }).map((one) => one.selector)).toEqual([".root", '.root:where([data-tone="loud"])']);
-  });
-
-  it("writes every value from the form the contract's check reads it in: a generic family as its keyword, a color no parser drops", () => {
-    const said = (field: string, value: string) => declarationsOf({ ...card, anatomy: { root: { styles: { "flex-direction": "row", [field]: value } } } }, "disabled").filter((one) => one.field === field).flatMap((one) => one.lines);
-    // 4k2-1: in quotes a generic family would be a font of that name. A named font is a string, also one whose name is a generic word in quotes.
-    expect([said("font-family", "sans-serif"), said("font-family", "system-ui"), said("font-family", "Inter"), said("font-family", '"sans-serif"')]).toEqual([["font-family: sans-serif;"], ["font-family: system-ui;"], ['font-family: "Inter";'], ['font-family: "sans-serif";']]);
-    // 4k2-2: a color with no alpha at all is transparent, however it is written (the word itself is at rest and needs no line). Capitals
-    // and the like are the form the check reads.
-    expect([said("background-color", "#ff0000/0%"), said("background-color", "transparent"), said("background-color", "#FF0000"), said("background-color", "#ff0000/50%")])
-      .toEqual([["background-color: transparent;"], [], ["background-color: #ff0000;"], ["background-color: rgb(255 0 0 / 50%);"]]);
-  });
-
-  it("keeps each rule's place in the stylesheet, also where an earlier rule has the same conditions", () => {
-    // The later rule has to win, as in the contract. Rules with one selector were written as one, at the place of the first.
-    const twin = ruled([{ if: { tone: "loud" }, set: { root: { gap: "4px" } } }, { if: { kind: "b" }, set: { root: { gap: "8px" } } }, { if: { tone: "loud" }, set: { root: { gap: "12px" } } }]);
-    expect([...sheetText("TrialCard", gaps(twin)).matchAll(/^(\.root.*) \{\n  gap: (\w+);\n\}/gm)].map((hit) => `${hit[1]} ${hit[2]}`)).toEqual(['.root:where([data-tone="loud"]) 4px', '.root:where([data-kind="b"]) 8px', '.root:where([data-tone="loud"]) 12px']);
-  });
-
-  it("writes an option into a rule as a string nothing in it can end", () => {
-    const honest = '12" screen';
-    const hostile = 'x"]){} :root{background-image:url(https://attacker.example/p)} .root:where([data-tone^="x';
-    const named = ruled([{ if: { kind: honest }, set: { root: { gap: "12px" } } }, { if: { kind: hostile }, set: { root: { gap: "16px" } } }], [...card.props.slice(0, -1), { name: "kind", type: { enum: [honest, hostile] } }]);
-    expect(gaps(named).map((one) => one.selector)).toEqual(['.root:where([data-kind="12\\" screen"])', `.root:where([data-kind="${hostile.replaceAll('"', '\\"')}"])`]);
-  });
-
-  it("says a part's size as the reader reads it: a length, growing along the box above, stretching across it", () => {
-    const sized: Contract = {
-      ...card,
-      anatomy: { root: { styles: { "flex-direction": "row", width: "hug" }, parts: {
-        body: { styles: { "flex-direction": "column", width: "fill", height: "fill" }, parts: { title: { text: { prop: "title" }, styles: { width: "fill" } }, note: { text: "Note", styles: { width: "hug" } } } },
-        close: { styles: { "flex-direction": "row", width: "24px", height: "hug" } },
-      } } },
-      when: [
-        { if: { kind: "b" }, set: { root: { width: "fill", height: "fill" }, body: { width: "hug" }, close: { width: "fill" } } },
-        { if: { tone: "loud" }, set: { body: { "flex-direction": "row" }, note: { width: "fill" } } },
-      ],
-    };
-    const all = declarationsOf(sized, "disabled");
-    const lines = (rule: number, part: string, field: string) => all.find((one) => one.rule === rule && one.part === part && one.field === field)?.lines;
-    // In a part's own styles: a length is itself, a fill grows along the row above and stretches across it, and a hug says nothing.
-    expect([lines(-1, "body", "width"), lines(-1, "body", "height"), lines(-1, "close", "width"), lines(-1, "close", "height"), lines(-1, "note", "width")]).toEqual([["flex: 1;"], ["align-self: stretch;"], ["width: 24px;"], undefined, undefined]);
-    // A rule says the whole size, because it may be taking any of it back. The root fills as a block. What it would fill in height is outside it.
-    expect([lines(0, "body", "width"), lines(0, "close", "width"), lines(0, "root", "width"), lines(0, "root", "height")]).toEqual([["width: auto;", "flex: 0 1 auto;"], ["width: auto;", "flex: 1;"], ["width: auto;", "display: flex;"], undefined]);
-    // The box above is a row where this rule gives the size, so the fill lies along it.
-    expect(lines(1, "note", "width")).toEqual(["width: auto;", "flex: 1;"]);
-    // The title's own width holds where its box is a column and where it is a row: it is said once for each (0204).
-    expect(all.filter((one) => one.part === "title" && one.field === "width").map((one) => [one.rule, one.selector.split(" ")[0], one.lines])).toEqual([[-1, '.root:where([data-tone="plain"])', ["align-self: stretch;"]], [-1, '.root:where([data-tone="loud"])', ["flex: 1;"]]]);
-  });
-
-  it("says the rest of a part's look: where it stands out of the flow, the order of layers, a cut-off text, gradients, shadows and a picture with a file", () => {
-    const hash = "afd37676bdf9163b8c6d5bc1e885489603941e37";
-    const rest: Contract = {
-      ...card,
-      anatomy: { root: {
-        styles: { "flex-direction": "row", "z-order": "body close badge", "box-shadow": "inset 0px 1px 0px 0px #ffffff/40%, 0px 4px 12px 0px #0f172a/16%", "background-image": `linear-gradient(160deg, #ffffff/16% 0%, transparent 100%), url(src/Alert/pattern.png#${hash}) cover` },
-        parts: {
-          badge: { styles: { "flex-direction": "row", top: "center", left: "center", width: "fill", height: "8px" } },
-          body: { styles: { "flex-direction": "column", "background-image": `url(#${hash}) repeat` }, parts: { title: { text: { prop: "title" }, styles: { "line-clamp": "2" } } } },
-          close: { styles: { "flex-direction": "row", top: "{space-2}", right: "-4px", "background-image": `url(src/gone.png#${hash}) repeat` } },
-        },
-      } },
-      when: [
-        { if: { kind: "b" }, set: { badge: { left: "8px" }, close: { right: "auto" } } },
-        { if: { tone: "loud" }, set: { root: { "z-order": "auto", "background-image": "none" }, title: { "line-clamp": "none" } } },
-        { if: { kind: "c" }, set: { root: { "background-image": `url(src/Alert/pattern.png#${hash}) 100% 147.49% at 50% 0%` } } },
-      ],
-    };
-    const lost = new Set<string>();
-    const all = declarationsOf(rest, "disabled", { root: scratch(), sheet: "src/TrialCard/TrialCard.module.css", lost });
-    const lines = (rule: number, part: string, field: string) => all.find((one) => one.rule === rule && one.part === part && one.field === field)?.lines;
-    // A box that holds an out-of-flow part has a position of its own. The part has its position and its side; a token is a var().
-    expect(all.find((one) => one.rule === -2 && one.part === "root")?.lines).toEqual(["box-sizing: border-box;", "border: 0 solid transparent;", "position: relative;"]);
-    expect([lines(-1, "close", "top"), lines(-1, "close", "right"), lines(0, "close", "right")]).toEqual([["position: absolute;", "top: var(--space-2);"], ["position: absolute;", "right: -4px;"], ["right: auto;"]]);
-    // Held to the middle: half of the box in, and one way back for both directions, from what the contract has for both where the rule gives the side.
-    // The top's own rule holds where the left is in the middle and where it is not, so it says no way back: the left's rules give it.
-    expect([lines(-1, "badge", "top"), lines(-1, "badge", "left"), lines(0, "badge", "left")]).toEqual([["position: absolute;", "top: 50%;"], ["position: absolute;", "left: 50%;", "translate: -50% -50%;"], ["position: absolute;", "left: 8px;", "translate: 0 -50%;"]]);
-    // Out of the flow nothing is said of a fill: two stated sides give it. A length is still written.
-    expect([lines(-1, "badge", "width"), lines(-1, "badge", "height")]).toEqual([undefined, ["height: 8px;"]]);
-    // The order of layers: each part of the box has its place as its z-index. With "auto" they lie in their own order.
-    const order = (rule: number) => all.filter((one) => one.rule === rule && one.field === "z-order").map((one) => `${one.selector} ${one.lines}`);
-    expect(order(-1)).toEqual([".root > .badge z-index: 3;", ".root > .body z-index: 1;", ".root > .close z-index: 2;"]);
-    expect(order(1)).toEqual(['.root:where([data-tone="loud"]) > .badge z-index: 1;', '.root:where([data-tone="loud"]) > .body z-index: 2;', '.root:where([data-tone="loud"]) > .close z-index: 3;']);
-    expect([lines(-1, "title", "line-clamp"), lines(1, "title", "line-clamp")]).toEqual([["display: -webkit-box;", "-webkit-box-orient: vertical;", "-webkit-line-clamp: 2;", "overflow: hidden;"], ["-webkit-line-clamp: none;", "overflow: visible;"]]);
-    // Shadows and gradients are the contract's text, with each color as CSS has it. A picture is the way to its file from the stylesheet.
-    expect(lines(-1, "root", "box-shadow")).toEqual(["box-shadow: inset 0px 1px 0px 0px rgb(255 255 255 / 40%), 0px 4px 12px 0px rgb(15 23 42 / 16%);"]);
-    expect([lines(-1, "root", "background-image"), lines(1, "root", "background-image")]).toEqual([
-      ['background-image: linear-gradient(160deg, rgb(255 255 255 / 16%) 0%, transparent 100%), url("../Alert/pattern.png");', "background-size: auto, cover;", "background-position: 0% 0%, center;", "background-repeat: repeat, no-repeat;"],
-      ["background-image: none;"],
-    ]);
-    // A cropped one is said with its size and its place (0214).
-    expect(lines(2, "root", "background-image")).toEqual(['background-image: url("../Alert/pattern.png");', "background-size: 100% 147.49%;", "background-position: 50% 0%;", "background-repeat: no-repeat;"]);
-    // A picture the contract names no file for, or one that is not there, is not written, and the report says what a person does.
-    expect([lines(-1, "body", "background-image"), lines(-1, "close", "background-image")]).toEqual([undefined, undefined]);
-    expect([...lost].map((line) => line.split(". A picture is written only")[0])).toEqual([
-      "the background of body is left By hand: the contract has its picture's hash and names no file for it",
-      "the background of close is left By hand: the contract names src/gone.png for its picture, and no such file is in this folder",
-    ]);
-  });
-
-  it("writes a token only where its name is a name, and a picture only from inside the folder once its path is resolved", () => {
-    // A token is written as var(--name). A name with a bracket in it would end that, and what follows would be a declaration of its own.
-    const tokens = ruled([{ if: { kind: "b" }, set: { root: { gap: "{space-2); background: url(https://attacker.example/p}" } } }, { if: { tone: "loud" }, set: { root: { gap: "{space-2}" } } }]);
-    expect(gaps(tokens).map((one) => one.lines)).toEqual([["gap: var(--space-2);"]]);
-    // A path that starts inside the folder and leaves it on the way is outside.
-    const dir = scratch();
-    writeFileSync(path.join(dir, "../outside.png"), "not a picture");
-    const lost = new Set<string>();
-    const out = declarationsOf({ ...card, anatomy: { root: { styles: { "background-image": `url(src/../../outside.png#${"a".repeat(40)}) repeat` } } } }, "disabled", { root: dir, sheet: "src/TrialCard/TrialCard.module.css", lost });
-    rmSync(path.join(dir, "../outside.png"));
-    expect([out.some((one) => one.field === "background-image"), [...lost][0]?.split(". A picture")[0]]).toEqual([false, "the background of root is left By hand: the contract names src/../../outside.png for its picture, and no such file is in this folder"]);
   });
 
   it("gives no component for a name that is no identifier, and makes no guess at one", () => {
@@ -418,15 +415,25 @@ describe("the text of a new component with others in it, or that is an icon", ()
 
   it("writes an icon as its one drawing, which is the component's own element (0195)", () => {
     expect(draft(icon).text).toContain('    <svg className={styles.root} data-scope="Check" data-part="root" viewBox="0 0 16 16"><path d="M2 8h12" stroke="currentColor"/></svg>\n');
-    const lines = declarationsOf(icon, "disabled", undefined, others);
-    expect(lines.filter((one) => one.part === "mark" && ["width", "height"].includes(one.field))).toEqual([]);
-    expect(lines.flatMap((one) => one.lines)).toContain("overflow: visible;");
+  });
+
+  it("writes a set of drawings as the one its options say, with no braces where that is what the function returns (0556)", () => {
+    const arrow = { ...icon, props: [{ name: "to", type: { enum: ["left", "right"] }, default: "left" }], when: [{ if: { to: "right" }, set: { mark: { drawing: '<svg viewBox="0 0 16 16"><path d="M14 8H2"/></svg>' } } }] } as Contract;
+    expect(draft(arrow).text).toMatch(/return \(\n    to === "right" \? \(\n      <svg [^{]*\{styles\.root\}[^]*\n    \) : \(\n      <svg [^]*\n    \)\n  \);/);
+    const held = draftComponent(template.replace("{{markup}}", "<Theme>\n      {{markup}}\n    </Theme>"), arrow, how, "disabled", others);
+    expect(typeof held === "string" ? held : held.text).toMatch(/<Theme>\n      \{to === "right" \? \([^]*\n      \)\}\n    <\/Theme>/);
   });
 
   it("asks for what a slot always has, and shows none of it where a rule hides it (0196)", () => {
     const { text } = draft(key);
     expect(text).toContain('  icon: import("react").ReactNode;');
     expect(text).toContain("{!lit ? icon : null}");
+  });
+
+  it("takes a component under another name where the template has its name in use (0432)", () => {
+    const bar = made("Bar", { anatomy: { root: { parts: { check: { component: icon.id, styles: { width: "own", height: "own" } } } } } });
+    const out = draftComponent(`import { Check } from "./marks";\n${template}`, bar, how, "disabled", others);
+    expect(typeof out === "string" ? out : [/import .*Check\/Check";/.exec(out.text)?.[0], /<Check.*>/.exec(out.text)?.[0]]).toEqual(['import { Check as CheckPart } from "../Check/Check";', "<CheckPart />"]);
   });
 
   it("fills the slot of one in it, and does not tell it of a state it has not (0194, 0201)", () => {
@@ -441,45 +448,5 @@ describe("the text of a new component with others in it, or that is an icon", ()
     // What no contract in the folder is for is left to a person, by its name.
     const lost = draft({ ...bar, when: [{ if: { mood: "off" }, set: { key: { "prop:icon": "ui.gone" } } }] });
     expect(lost.left).toEqual(["key: its icon holds a component whose contract (ui.gone) names none in code. Add it by hand."]);
-  });
-
-  it("gives one in it its own size and color again where a rule says so, with what its contract has (0203)", () => {
-    const tag = (other: Contract) => made("Tag", { props: [{ name: "size", type: { enum: ["sm", "md"] }, default: "sm" }], anatomy: { root: { styles: { "flex-direction": "row" }, parts: { check: { component: other.id, styles: { color: "#ff0000", width: "12px", height: "own" } } } } }, when: [{ if: { size: "md" }, set: { check: { color: "own", width: "own" } } }] });
-    const lines = (other: Contract) => declarationsOf(tag(other), "disabled", undefined, new Map([[other.id, other]])).filter((one) => one.part === "check" && one.rule === 0).map((one) => [one.field, one.lines[0]]);
-    expect(lines(icon)).toEqual([["color", "color: #000000;"], ["width", "width: 16px;"]]);
-    // One whose size changes with its own options is as large as it is at the ones it is given (0212).
-    expect(lines({ ...icon, props: [{ name: "big", type: "boolean", default: false }], when: [{ if: { big: "true" }, set: { root: { width: "24px" } } }] })).toEqual([["color", "color: #000000;"], ["width", "width: 16px;"]]);
-  });
-
-  it("finds each of two of a component side by side by which of them it is (0208)", () => {
-    const bars = made("Area", { anatomy: { root: { styles: { "flex-direction": "row" }, parts: { body: { styles: { width: "20px" } }, down: { component: icon.id, styles: { width: "own", height: "40px" } }, across: { component: icon.id, styles: { width: "40px", height: "own" } } } } } });
-    const found = declarationsOf(bars, "disabled", undefined, new Map([[icon.id, icon]])).filter((one) => one.rule === -1 && one.part !== "root" && one.part !== "body").map((one) => [one.selector, one.lines[0]]);
-    const mark = `[data-scope="${icon.name}"]`;
-    expect(found).toEqual([[`.root > :nth-child(1 of ${mark})`, "height: 40px;"], [`.root > :nth-child(2 of ${mark})`, "width: 40px;"]]);
-  });
-
-  it("says a size again where a rule turns the box around it, and over the length of a part that is out of the layout (0212)", () => {
-    const area = made("Area", {
-      props: [{ name: "way", type: { enum: ["side", "down"] }, default: "side", bindings: { code: { prop: "way" } } }],
-      anatomy: { root: { styles: { "flex-direction": "row" }, parts: { body: { styles: { width: "fill", height: "hug" } }, thumb: { styles: { width: "fill", height: "64px", top: "0px", left: "0px", right: "0px" } } } } },
-      when: [{ if: { way: "down" }, set: { root: { "flex-direction": "column" }, body: { width: "hug" }, thumb: { width: "64px", height: "fill", right: "auto", bottom: "0px" } } }],
-    });
-    const down = declarationsOf(area, "disabled").filter((one) => one.rule === 0 && ["width", "height"].includes(one.field)).map((one) => [one.part, one.lines, one.where !== undefined]);
-    expect(down).toEqual([["body", ["height: auto;", "flex: 0 1 auto;"], true], ["body", ["width: auto;", "align-self: auto;"], false], ["thumb", ["width: 64px;"], false], ["thumb", ["height: auto;"], false]]);
-  });
-
-  it("says a size once for each direction, where the box around the part turns with a prop (0204)", () => {
-    const turns = made("Turns", { props: [{ name: "tone", type: { enum: ["a", "b"] }, default: "a" }, { name: "way", type: { enum: ["across", "down"] }, default: "across" }], anatomy: { root: { styles: { "flex-direction": "row", width: "300px" }, parts: { body: { styles: { "flex-direction": "row", width: "fill" } } } } }, when: [{ if: { way: "down" }, set: { root: { "flex-direction": "column" } } }] });
-    const widths = (contract: Contract) => declarationsOf(contract, "disabled").filter((one) => one.part === "body" && one.field === "width").map((one) => [one.rule, one.selector, one.lines]);
-    expect(widths(turns)).toEqual([[-1, '.root:where([data-way="across"]) > .body', ["flex: 1;"]], [-1, '.root:where([data-way="down"]) > .body', ["align-self: stretch;"]]]);
-    // Where it takes two props to tell, it is said as the box is at rest, and again where the rule turns it (0212).
-    expect(widths({ ...turns, when: [{ if: { way: "down", tone: "b" }, set: { root: { "flex-direction": "column" } } }] })).toEqual([[-1, ".root > .body", ["flex: 1;"]], [0, '.root:where([data-way="down"][data-tone="b"]) > .body', ["width: auto;", "align-self: stretch;"]]]);
-  });
-
-  it("finds a component in it by that component's own mark, and what a slot is given by having neither its own nor its neighbor's (0194)", () => {
-    const row = made("Row", { props: [{ name: "lead", type: { slot: icon.id }, default: false }], anatomy: { root: { styles: { "flex-direction": "row" }, parts: { lead: { component: icon.id, slot: "lead", visible: { prop: "lead" }, styles: { color: "own", width: "20px", height: "own" } }, key: { component: key.id, styles: { "prop:icon": "true", "prop:lit": "false", width: "fill", height: "own" } } } } } });
-    const at = (part: string) => declarationsOf(row, "disabled", undefined, others).find((one) => one.part === part && one.field === "width")!.selector;
-    expect(at("key")).toContain('[data-scope="Key"]');
-    expect(at("lead")).toContain('[data-scope]:not([data-scope="Row"]):not([data-scope="Key"])');
   });
 });

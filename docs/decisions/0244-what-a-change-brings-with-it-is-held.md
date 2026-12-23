@@ -35,7 +35,10 @@ styles are the component's own. Three faults, by name:
    `["{name}-[{value}]", "[{property}:{value}]"]` every property Tailwind can say has a class, also where the project has none for it yet.
    A token that has a class of its own name is said by it: `border-primary`.
 7. **A name is taken from a class only where the rule bears it out**: `text-primary` with `var(--primary)`, `p-4` with `* 4`. A library's
-   `alert-warning` sets a color too, and no build makes `alert-[#7a1f5c]`. Such a class is never taken out either.
+   `alert-warning` sets a color too, and no build makes `alert-[#7a1f5c]`. Such a class is never taken out either, but for one that hides
+   an element and does no more ([0530](0530-a-line-can-go.md)). One that a build puts together from pieces (`shadow-sm`, `ring-2`) can go too
+   ([0534](0534-under-zero-in-pieces-and-left-out.md)).
+   [0527](0527-a-class-the-build-makes.md) says where in the name the value begins.
 8. **Layers count.** Which of two rules wins is told by the layer before it is told by the order, so a new class's rule is tried
    in the layer it will be built into.
 9. **What a component only wraps** (`forwardRef(Plain)`, `memo`) is the component, so its stylesheet is its own.
@@ -51,6 +54,8 @@ trial could: see [0245](0245-a-shadow-that-draws-nothing.md).
 ## What it does not do
 
 - A value held is a plain line. `line-height: 1` is not turned into another share of the letters.
-- What moves on another part is not held. A padding that makes a child narrower stays by hand.
+- What else moves on another part is not held. A padding that makes a child narrower stays by hand. A child that turns from "hug" to "fill" does not
+  stop a change ([0528](0528-what-goes-by-another-value.md)), and the same value in another combination, or on a part it is handed down to, is said again
+  ([0529](0529-the-default-look-alone.md)).
 - A class that a project's own merge drops or a size's class speaks over (shadcn/ui's Button) stays by hand: its sizes are set by another prop.
 - An option that no class and no attribute tells (a check box that is checked by the browser alone) stays by hand.

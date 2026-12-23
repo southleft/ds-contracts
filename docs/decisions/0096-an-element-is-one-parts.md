@@ -34,4 +34,14 @@ one class, a reset. The words then got a part under the edge too.
 
 ## What it does not do
 
-- Two parts both found by their place can still meet on one element.
+- Two parts both found by their place can still meet on one element. Since
+  [0537](0537-an-element-told-by-what-it-shows.md) they do so only where neither
+  has the words of a text prop or a drawing of its own.
+
+## Changed since
+
+"Is not there" was said too soon: the element had only moved, because an option
+brought another of its tag before it. Since
+[0537](0537-an-element-told-by-what-it-shows.md) a part found by its place is
+first looked for among the elements that no other part finds, and only where
+that tells nothing is it not there.

@@ -65,6 +65,12 @@ describe("readCode", () => {
     expect(readCode({ ...component(), packaged: ["size", "tone"] }, none, none, "disabled").notCarried).toContain(
       "3 props declared outside the project (DOM attributes and the like), among them size, tone from a package: name them under code.props to read them",
     );
+    // So are those of React's own that the component uses by name (0542).
+    const line = (more: Partial<CodeComponent>) => readCode({ ...component(), ...more }, none, none, "disabled").notCarried.at(-1)!.split(", among them ")[1];
+    expect([line({ packaged: [], used: ["checked", "title"] }), line({ packaged: ["tone"], used: ["title"] })]).toEqual([
+      "checked, title, which the component uses by name: name them under code.props to read them",
+      "tone from a package, and title, which the component uses by name: name them under code.props to read them",
+    ]);
   });
 
   it("says more than ten props that are not carried for one reason in one line (0151)", () => {

@@ -19,6 +19,8 @@ exports DEFAULT_AVATAR_SIZE, which it may style". A number is styled by nothing.
 
 **An export that is a text, a number or true/false does not count as another
 export.** Anything else does, as before: a function, a class, an object, a list.
+(An enum counts no more either, since [0543](0543-an-edit-of-the-props-goes-where-they-are-declared.md):
+its members are words.)
 
 ## What it does not do
 

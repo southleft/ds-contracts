@@ -21,7 +21,10 @@ In a component the tool writes, with its stylesheet:
   the tool puts on each component it writes: `.root > .content > [data-scope="Spinner"]`. It says the
   size (a length, or that it fills or hugs), the place where it is out of the layout, and the color.
   As for every other line, only what a render reads back is kept. A component without the mark (one a
-  person wrote) keeps its `By hand` line, and so do two of the same component with different sizes.
+  person wrote) keeps its `By hand` line. Two of the same component are told apart by which of those
+  that are there each is (0208, 0558).
+  What a slot is given is any component, so its rule is for whatever has neither this component's mark
+  nor its neighbors'. Two slots in one box are told apart by what stands around each (0552).
 - **Whether it is there.** Where the set hides it for an option, the component is written with the
   question: `{loading === "true" ? <Spinner /> : null}`.
 - **Disabled.** A component is told that the one around it is disabled, since that is a prop in code.

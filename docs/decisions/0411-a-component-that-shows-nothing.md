@@ -17,6 +17,8 @@ says why. `status`, `sync` and `check` say `How it looks in code was not read: i
 attention` for one that has a contract, and end with code 1. Where some of its mounts threw and the others are empty, the reason is
 what was thrown. The line names the two keys that can help: `code.samples` and `code.parents` (0413).
 
+Since [0541](0541-a-component-a-prop-opens.md) the mounts that count are those with nothing switched, and the line names the true/false prop that brings the component.
+
 It is one condition in `readLooks` in `sync.ts`.
 
 ## Costs

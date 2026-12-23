@@ -18,3 +18,7 @@ block holding a line for 0360: the row is read with each item where the browser 
 
 The icon box's own shift (`position: relative`, one pixel up) is in where the browser put it, so the set has it; the report still names
 the shift under "Not carried", as it did before, which says more than is so.
+
+## Since 2026-12-22
+
+The exception this record made an exception to is gone: [0360](0360-a-baseline-with-no-words.md) counts every block that holds a line.

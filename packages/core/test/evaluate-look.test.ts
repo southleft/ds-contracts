@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { BOX_FIELDS, DEFAULTS, DEFAULT_NAMES, withNone, NOTHING_SELECTED, NOT_JSON, NO_STEM, RADII, RESTING, TEXT_FIELDS, WIDTHS, cellKey, cells, contractOf, copyLines, emptyBase, evaluate, fieldsOf, atItsWidths, renderPlan, tokenOf, withTokens, withWidths, formatContract, lookParts, parseContract, partsOf, pasteLines, pasteRound, proves, rested, rulesOf, spaceOf, stemOf, swapsWanted, takenLine, tokensOf, twinsLine, unfold, unreadLine, validateContract } from "../src/index";
+import { BOX_FIELDS, DEFAULTS, DEFAULT_NAMES, withNone, NOTHING_SELECTED, NOT_JSON, NO_STEM, RADII, RESTING, TEXT_FIELDS, UNDERLINE, UNWRITTEN, WIDTHS, cellKey, cells, contractOf, copyLines, emptyBase, evaluate, fieldsOf, atItsWidths, renderPlan, tokenOf, withTokens, withWidths, formatContract, lookParts, parseContract, partsOf, pasteLines, pasteRound, proves, rested, rulesOf, spaceOf, stemOf, swapsWanted, takenLine, tokensOf, twinsLine, unfold, unreadLine, validateContract } from "../src/index";
 import type { Base, CodeComponent, Contract, Evaluation, FigmaFile, FigmaSet, LookOp, Names, Op, Pasted, RawLook, RawValue, RenderCase, Rules, Seen } from "../src/index";
 import { component, el, look, prop, tokens } from "./raw";
 import { naming } from "./sample";
 import { counter, simulate } from "./sim";
 
+/** What the last agreed copy holds of each side's look. What it keeps of code's elements and of the set's layers has tests of its own. */
+const sidesOf = ({ look }: { look?: { code: unknown; figma: unknown } }) => look && { code: look.code, figma: look.figma };
+
+/** The fields of a box and a text that have a side: of a text that shows a prop and has no underline, neither its words nor how the line is drawn is asked (0433, 0437). */
+const ASKED = BOX_FIELDS.length + TEXT_FIELDS.length - 1 - UNDERLINE.length;
 /** How the button is styled in code. A test changes it to stand for an edit of the CSS. */
 interface Theme {
   pad: Record<string, string>;
   radius: string;
   hoverMd?: string;
+  /** What a press fills it with, by its size, where that is not what hover does. */
+  press?: Record<string, string>;
   /** The size at which the button is not a flex box, so it has no gap or direction to read. */
   block?: string;
   /** The button is a block-level flex box: it fills the width it is given. */
@@ -22,6 +29,18 @@ interface Theme {
   bare?: string;
   /** The size at which the component is not displayed at all. */
   gone?: string;
+  /** The color of its words, where that is another. */
+  ink?: string;
+  /** Words of its own after the label, by its size. */
+  note?: (size: string) => string;
+  /** How those look, by its size and whether it is disabled. */
+  small?: (size: string, disabled: boolean) => Record<string, string>;
+  /** How its words are underlined. */
+  pen?: Record<string, string>;
+  /** The size at which its label says a word of its own, and the words it is given stand after it. */
+  busy?: string;
+  /** More styles of the button's own, by its size and whether it is disabled. */
+  more?: (size: string, disabled: boolean) => Record<string, string>;
 }
 interface World {
   contract: Contract;
@@ -49,11 +68,11 @@ const draw = (theme: Theme) => ({ values: asked, state, props, without }: Render
   // A size code is not given is left out: also the word for it left out (0263).
   const values = without === "size" || !("size" in props) ? { ...asked, size: theme.bare ?? "sm" } : asked;
   const over = state === "hover" || state === "active";
-  const fill = props.disabled ? "{color-disabled}" : over ? ((values.size === "md" && theme.hoverMd) || "{color-primary-hover}") : "{color-primary}";
+  const fill = props.disabled ? "{color-disabled}" : state === "active" && theme.press?.[values.size!] ? theme.press[values.size!]! : over ? ((values.size === "md" && theme.hoverMd) || "{color-primary-hover}") : "{color-primary}";
   const box = { display: values.size === theme.gone ? "none" : values.size === theme.block ? "inline-block" : theme.wide || props.wide ? "flex" : "inline-flex", width: theme.wide || props.wide ? "100%" : "auto", gap: "{space-2}", padding: theme.pad[values.size!] ?? "0px", "background-color": fill, "border-radius": values.round === "yes" ? "{space-4}" : theme.radius, overflow: theme.clips ? "hidden" : "visible" };
   // Where the button is not a flex box, its label is an inline element in a line of text, which is no row and no column.
   const line = theme.line ? [el("::after", "", "", { content: '""', position: "absolute", height: "2px", ...theme.line })] : [];
-  return el("button", "Button_button", "", { ...box, position: "relative" }, [el("span", "Button_label", String(props.children), { ...TEXT, ...(values.size === theme.block ? { display: "block", float: "left" } : { display: "block" }) }), ...line]);
+  return el("button", "Button_button", "", { ...box, position: "relative", ...theme.more?.(values.size!, !!props.disabled) }, [el("span", "Button_label", values.size === theme.busy ? "Loading" : String(props.children), { ...TEXT, ...theme.pen, ...(theme.ink && { color: theme.ink }), ...(values.size === theme.block ? { display: "block", float: "left" } : { display: "block" }) }), ...(values.size === theme.busy ? [el("em", "Button_after", String(props.children), { ...TEXT, display: "block" })] : []), ...(theme.note ? [el("small", "Button_note", theme.note(values.size!), { ...TEXT, display: "block", ...theme.small?.(values.size!, !!props.disabled) })] : []), ...line]);
 };
 
 const id = counter("node");
@@ -114,6 +133,7 @@ function sync(w: World, how: How = {}): Evaluation[] {
     for (const edit of e.edits) {
       const found = w.code.props.find((p) => edit.kind !== "manual" && p.name === edit.prop);
       if (edit.kind === "addOption") found!.options!.push(edit.option);
+      if (edit.kind === "addProp") w.code.props.push(prop(edit.prop, edit.type, { options: edit.options }));
     }
     if (e.ops.length) [w.figma, drawn] = [simulate(w.figma, e.ops, id, w.file), e.drawn];
     if (e.edits.some((edit) => edit.kind !== "manual") && !how.noBrowser) raw = shown(w, how);
@@ -151,6 +171,37 @@ const pads = (value: string) => Object.fromEntries(PADS.map((field) => [field, v
 const radii = (value: string) => Object.fromEntries(RADII.map((field) => [field, value]));
 const corners = (n: number) => ({ topLeftRadius: n, topRightRadius: n, bottomRightRadius: n, bottomLeftRadius: n });
 
+describe("a state the last agreed copy does not have (0536)", () => {
+  // Code shows under a press what it does under hover, until it has a look of its own there.
+  const pressed = (...sizes: string[]) => {
+    const w = synced();
+    w.figma = simulate(w.figma, [{ op: "addOption", property: "State", option: "Active", cloneFrom: "Hover" }], id, w.file);
+    for (const size of sizes) designer(w, size, "Active", { fill: { r: 0, g: 0, b: 0, a: 1 } });
+    return w;
+  };
+  const asks = (where: string) => ({ kind: "manual", text: `change background-color of root from {color-primary-hover} to #000000 (${where}state=active)` });
+  const read = (w: World) => evaluate({ contract: w.contract, base: w.base, naming, disabledProp: "disabled", code: w.code, figma: w.figma, raw: look(w.code, draw(w.theme)), file: w.file });
+
+  it("is asked of code as the designer who adds it drew it, in this run and in the next", () => {
+    const w = pressed("Sm", "Md");
+    for (const rounds of [sync(w), sync(w)]) expect([rounds.flatMap(conflicts), rounds.at(-1)!.edits]).toEqual([[], [asks("")]]);
+    w.theme.press = { md: "rgb(0, 0, 0)" };
+    expect(sync(w).at(-1)!.edits).toEqual([asks("size=sm, ")]);
+  });
+
+  it("is asked of code still where the run has written a part of it", () => {
+    const w = pressed("Sm", "Md"), first = read(w);
+    [w.contract, w.base, w.theme.press] = [first.contract, { ...w.base, relayed: first.relays }, { md: "rgb(0, 0, 0)" }];
+    expect([conflicts(read(w)), read(w).edits]).toEqual([[], [asks("size=sm, ")]]);
+  });
+
+  it("is a conflict where a developer adds it too, with another look", () => {
+    const w = pressed("Md");
+    w.theme.press = { md: "{color-disabled}" };
+    expect(conflicts(sync(w).at(-1)!)).toEqual(["look/size=md/active/root/background-color"]);
+  });
+});
+
 describe("the look, from code through the contract into Figma", () => {
   it("reads the look from code, writes it into the contract as parts and rules, and draws it in Figma", () => {
     const w = world();
@@ -180,8 +231,8 @@ describe("the look, from code through the contract into Figma", () => {
 
     expect(settled(last!)).toBe(true);
     expect(last!.decisions.filter((d) => d.address.startsWith("look/")).every((d) => d.result === "match")).toBe(true);
-    expect(last!.decisions.filter((d) => d.address.startsWith("look/"))).toHaveLength(6 * (BOX_FIELDS.length + TEXT_FIELDS.length));
-    expect(w.base.look).toEqual({ code: rulesOf(w.contract), figma: rulesOf(w.contract) });
+    expect(last!.decisions.filter((d) => d.address.startsWith("look/"))).toHaveLength(6 * ASKED);
+    expect(sidesOf(w.base)).toEqual({ code: rulesOf(w.contract), figma: rulesOf(w.contract) });
     expect(sync(w)).toHaveLength(1);
   });
 
@@ -227,7 +278,7 @@ describe("the look, from code through the contract into Figma", () => {
     w.theme.hoverMd = "rgb(0, 0, 0)";
     const [followed] = sync(w);
     expect(settled(followed!)).toBe(true);
-    expect(w.base.look).toEqual({ code: rulesOf(w.contract), figma: rulesOf(w.contract) });
+    expect(sidesOf(w.base)).toEqual({ code: rulesOf(w.contract), figma: rulesOf(w.contract) });
   });
 
   it("carries a hand edit of the contract to Figma, twice in a row, without calling it a conflict", () => {
@@ -291,6 +342,24 @@ describe("the look, from code through the contract into Figma", () => {
     expect(settled(rounds.at(-1)!)).toBe(true);
   });
 
+  it("takes how a part looks under a new option too where that part is hidden at rest, from the side that brings the option", () => {
+    for (const side of ["code", "figma"]) {
+      const w = world();
+      // The note shows only where the button is disabled, at each size in a size of its own: the last agreed copy holds it size by size, and has no word on another size.
+      Object.assign(w.theme, { note: () => "New", small: (size: string, disabled: boolean) => ({ "font-size": { sm: "10px", md: "12px", lg: "20px" }[size]!, ...(disabled ? {} : { display: "none" }) }) });
+      sync(w);
+      if (side === "code") w.code.props[0]!.options!.push("lg");
+      else {
+        w.figma = simulate(w.figma, [{ op: "addOption", property: "Size", option: "Lg", cloneFrom: "Md" }], id, w.file);
+        for (const state of ["Default", "Hover", "Disabled"]) w.figma = simulate(w.figma, [{ op: "look", tokens: {}, variants: [{ nodeId: variant(w, "Lg", state).nodeId, layers: [{ path: ["small"], set: { fontSize: 20 } }] }] }], id, w.file);
+      }
+      w.theme.pad.lg = "{space-2}";
+      const rounds = sync(w);
+      expect([side, rounds.flatMap(conflicts), w.contract.when!.filter((rule) => rule.if.size === "lg")]).toEqual([side, [], [{ if: { size: "lg" }, set: { small: { "font-size": "20px" } } }]]);
+      expect(settled(rounds.at(-1)!)).toBe(true);
+    }
+  });
+
   it("writes a rule that says \"nothing here\" where code has no value to read, and the contract stays valid", () => {
     const w = world();
     // At sm the button is not a flex box, and its label is a block that floats: it has no direction there. (Alone in the line off the baseline it is a row, 0130.)
@@ -340,6 +409,35 @@ describe("the look, from code through the contract into Figma", () => {
     // What it changes is a rule like any other. One thing is left to name: no width is declared for the form that fills (0050).
     expect(w.contract.when).toContainEqual({ if: { wide: "true" }, set: { root: { width: "fill" } } });
     expect([settled(rounds.at(-1)!), rounds.at(-1)!.notCarried.code]).toEqual([true, ["root: it is as wide as what holds it, and no width is declared for it (shown-width), so code shows it as wide as the page, and Figma as wide as what is in it or as a designer made it"]]);
+    expect(sync(w)).toHaveLength(1);
+  });
+
+  it("draws a text whose look neither code nor the contract can say as the nearest combination has it, and takes that for nobody's word (0540)", () => {
+    const w = world(), START = { color: "#000000", "font-family": "Inter", "font-size": "12px", "font-weight": "400", "line-height": "normal" };
+    const labels = (of: World, size: string) => of.figma!.variants.filter((one) => one.values.Size === size).map((one) => one.layer!.children[0]!);
+    w.theme.busy = "sm";
+    const last = sync(w).at(-1)!, ruled = (rules: Rules) => rules.when!.find((rule) => rule.if.size === "sm")!.set.children!;
+    expect([labels(w, "Sm").map((one) => one.bound), ruled(rulesOf(w.contract))["font-size"], last.decisions.filter((d) => d.cant.figma)]).toEqual([labels(w, "Md").map((one) => one.bound), null, []]);
+    expect(sync(w)).toHaveLength(1);
+    // What a designer changes there is a word, and so is what code says once it can: no conflict. Nor is there one in a set drawn before, where the text stands
+    // in the style Figma starts one in and the contract took that.
+    const [was, set] = [JSON.stringify(w), (of: World, more: Record<string, RawValue>) => labels(of, "Sm").forEach((one) => Object.assign(one, { values: { ...one.values, ...more }, bound: {} }))];
+    const older = JSON.parse(was) as World, now = JSON.parse(was) as World;
+    set(older, { color: { r: 0, g: 0, b: 0, a: 1 }, fontFamily: "Inter", fontSize: 12, fontWeight: 400, lineHeight: "normal" });
+    for (const rules of [older.contract, older.base.look!.figma] as Rules[]) Object.assign(ruled(rules), START);
+    for (const it of [now, older]) {
+      it.theme = { ...it.theme, busy: undefined, ink: "{color-disabled}" };
+      expect([sync(it).flatMap(conflicts), rulesOf(it.contract).styles.children!.color, labels(it, "Sm")[0]!.bound]).toEqual([[], "{color-disabled}", labels(it, "Md")[0]!.bound]);
+    }
+    set(w, { fontSize: 20 });
+    expect([sync(w).flatMap(conflicts), ruled(rulesOf(w.contract))["font-size"]]).toEqual([[], "20px"]);
+  });
+
+  it("draws one that comes later as a variant too, in the set that is there (0476)", () => {
+    const w = synced();
+    w.code.props.push(prop("wide", "boolean", { default: false }));
+    const rounds = sync(w);
+    expect([w.contract.props.find((p) => p.name === "wide")!.bindings!.figma!.kind, w.figma!.properties.find((p) => p.name === "Wide")!.kind, w.figma!.variants.length, settled(rounds.at(-1)!), conflicts(rounds[1]!)]).toEqual(["VARIANT", "VARIANT", 2 * 3 * 2, true, []]);
     expect(sync(w)).toHaveLength(1);
   });
 
@@ -542,7 +640,7 @@ describe("the look when a side cannot be read or cannot follow", () => {
     const rounds = sync(w, { offline: true });
     expect(rounds).toHaveLength(2);
     expect(w.contract.anatomy!.root.parts!.children!.text).toEqual({ prop: "children" });
-    expect(w.base.look).toEqual({ code: rulesOf(w.contract), figma: { styles: {}, when: [] } });
+    expect(sidesOf(w.base)).toEqual({ code: rulesOf(w.contract), figma: { styles: {}, when: [] } });
     expect(rounds[1]!.decisions.find((d) => d.address === "look/size=md/default/root/gap")).toMatchObject({ result: "cant", cant: { figma: "Figma was not read" } });
   });
 
@@ -587,6 +685,80 @@ describe("the look when a side cannot be read or cannot follow", () => {
     expect([rounds.at(-1)!.ops, rounds.at(-1)!.problems]).toEqual([[], [line]]);
     const [again, more] = sync(w);
     expect([again!.ops, again!.problems, conflicts(again!), more]).toEqual([[], [line], [], undefined]);
+  });
+});
+
+describe("a combination the set does not draw (0551)", () => {
+  it("looks as its options do elsewhere, and under a state only where one is drawn to change from the same value", () => {
+    const w = synced();
+    designer(w, "Sm", "Default", { fill: { r: 255, g: 0, b: 0, a: 1 } });
+    w.figma!.variants = w.figma!.variants.filter((one) => one.values.Size === "Md" || one.values.State === "Default");
+    expect(contractOf(w.figma!, w.file, naming, { id: "button", fileKey: "FILE", disabledProp: "disabled" }).contract.when).toEqual([
+      { if: { size: "sm" }, set: { root: { ...pads("{space-1}"), "background-color": "#ff0000" } } },
+      { if: { size: "md", state: "hover" }, set: { root: { "background-color": "{color-primary-hover}" } } },
+      { if: { size: "md", state: "disabled" }, set: { root: { "background-color": "{color-disabled}" } } },
+    ]);
+  });
+  it("looks as an option does that a designer added in one state alone", () => {
+    const w = synced();
+    w.figma = simulate(w.figma, [{ op: "addOption", property: "Size", option: "Lg", cloneFrom: "Md" }], id, w.file);
+    designer(w, "Lg", "Default", corners(2));
+    w.figma!.variants = w.figma!.variants.filter((one) => one.values.Size !== "Lg" || one.values.State === "Default");
+    sync(w);
+    expect(w.contract.when!.at(-1)).toEqual({ if: { size: "lg" }, set: { root: radii("2px") } });
+  });
+  it("asks nothing of code where a new option is not drawn with another that has a look of its own, or in a state that has one", () => {
+    const w = world();
+    w.code.props.push(prop("round", "enum", { options: ["no", "yes"], default: "no" }));
+    Object.assign(w.theme, { pad: { ...w.theme.pad, lg: "{space-2}" }, more: (_: string, disabled: boolean) => (disabled ? { "border-radius": "16px" } : {}) });
+    sync(w);
+    w.figma = simulate(w.figma, [{ op: "addOption", property: "Size", option: "Lg", cloneFrom: "Md" }], id, w.file);
+    w.figma.variants = w.figma.variants.filter(({ values }) => values.Size !== "Lg" || (values.State === "Default" && values.Round === "No"));
+    designer(w, "Lg", "Default", corners(2));
+    const last = sync(w).at(-1)!;
+    // Under the pointer the new size keeps the corners it has at rest: that state changes none.
+    const of = (round: string) => ["default", "hover", "disabled"].map((state) => last.decisions.find((d) => d.address === `look/round=${round},size=lg/${state}/root/border-top-left-radius`)!.values.contract);
+    expect([of("no"), of("yes")]).toEqual([["2px", "2px", "16px"], ["{space-4}", "{space-4}", "16px"]]);
+    expect(last.edits).toEqual([{ kind: "manual", text: "change border-radius of root from {radius-md} to 2px (2 of 18 combinations)" }]);
+  });
+});
+
+describe("a line that takes no room in its layout, in each combination by itself (0554)", () => {
+  const SHADOW = "inset 0px -2px 0px 0px #7f56d9", line = { "box-shadow": "rgb(127, 86, 217) 0px -2px 0px 0px inset" };
+  /** The button with a line a designer drew at the bottom of each frame, and code's inner shadow for it, agreed. `ring`: with an outline of its own besides. */
+  const tabs = (ring = false) => {
+    const w = world(), outlined = { "outline-width": "2px", "outline-style": "solid", "outline-color": "rgb(217, 45, 32)", "outline-offset": "2px" };
+    const more = (...bordered: string[]) => (size: string) => ({ ...line, ...(ring && outlined), ...(bordered.includes(size) && { "border-width": "1px", "border-style": "solid", "border-color": "rgb(208, 213, 221)" }) });
+    w.theme.more = more();
+    sync(w);
+    for (const { layer } of w.figma!.variants) Object.assign(layer!, { roomless: true, values: { ...layer!.values, shadow: "none", strokeTopWeight: 0, strokeRightWeight: 0, strokeBottomWeight: 2, strokeLeftWeight: 0, stroke: { r: 127, g: 86, b: 217, a: 1 } } });
+    expect(sync(w)).toHaveLength(1);
+    return { w, more };
+  };
+  const reads = (e: Evaluation, size: string) => ["border-bottom-width", "box-shadow"].map((field) => e.decisions.find((d) => d.address === `look/size=${size}/default/root/${field}`)!.values.figma);
+
+  it("stays the line it is where a developer adds a border, and goes into the frame's shadows with it, also where Figma was closed at first", () => {
+    for (const [ring, offline, sizes] of [[false, false, ["sm", "md"]], [false, false, ["md"]], [false, true, ["md"]], [true, false, ["md"]]] as const) {
+      const { w, more } = tabs(ring);
+      w.theme.more = more(...sizes);
+      if (offline) sync(w, { offline });
+      const rounds = sync(w), last = rounds.at(-1)!;
+      const set = { stroke: { r: 208, g: 213, b: 221, a: 1 }, strokeTopWeight: 1, strokeRightWeight: 1, strokeBottomWeight: 1, strokeLeftWeight: 1, shadow: SHADOW };
+      expect(rounds.flatMap((e) => [...conflicts(e), ...lookOps(e).flatMap((op) => op.variants.flatMap((one) => one.layers))])).toEqual(Array(3 * sizes.length).fill({ path: [], own: true, set: expect.objectContaining(set) }));
+      expect([settled(last), reads(last, "md"), reads(last, "sm")]).toEqual([true, ["1px", SHADOW], [sizes.length > 1 ? "1px" : "0px", SHADOW]]);
+    }
+  });
+
+  it("is a border in the size alone where a designer gives it room, and the others keep their line", () => {
+    const { w } = tabs();
+    for (const { layer, values } of w.figma!.variants) if (values.Size === "Md") delete layer!.roomless;
+    // A contract made from such a set says both, and reads the set as it says.
+    const { contract } = contractOf(w.figma!, w.file, naming, { id: "button", fileKey: "FILE", disabledProp: "disabled" }), same = pasteRound(contract, w.figma!, w.file, tokens, [], []);
+    expect("ops" in same ? [same.ops, same.seen.differs] : same).toEqual([[], 0]);
+    for (const _ of [1, 2]) {
+      const last = sync(w).at(-1)!;
+      expect([conflicts(last), reads(last, "md"), reads(last, "sm"), differing(last).filter((at) => !at.includes("size=md"))]).toEqual([[], ["2px", "none"], ["0px", SHADOW], []]);
+    }
   });
 });
 
@@ -654,6 +826,27 @@ describe("Copy and Paste: the plugin by itself, with no code and no setup file",
     expect("ops" in same ? [same.ops, same.seen.differs] : same).toEqual([[], 0]);
   });
 
+  it("Copy: such a border on some sides alone is an inner shadow for each line, on top of the others, and what is written to one goes as the shadows (0554)", () => {
+    const lined = (over: Record<string, RawValue> = {}) => {
+      const w = synced();
+      w.file.variables.push({ id: "V:line", name: "color/line", type: "COLOR" }, { id: "V:thin", name: "border/thin", type: "FLOAT" });
+      for (const { layer } of w.figma!.variants) Object.assign(layer!, { roomless: true, bound: { ...layer!.bound, stroke: "V:line", strokeTopWeight: "V:thin", strokeBottomWeight: "V:thin" }, values: { ...layer!.values, height: "hug", strokeTopWeight: 1, strokeRightWeight: 0, strokeBottomWeight: 2, strokeLeftWeight: 0, stroke: { r: 255, g: 0, b: 0, a: 1 }, shadow: "0px 1px 2px 0px #000000", ...over } });
+      return { ...w, copied: contractOf(w.figma!, w.file, naming, { id: "button", fileKey: "FILE", disabledProp: "disabled" }) };
+    };
+    const { copied, figma, file } = lined(), root = copied.contract.anatomy!.root.styles!;
+    expect([root["box-shadow"], root["border-bottom-width"], root["outline-width"]]).toEqual(["inset 0px -2px 0px 0px {color-line}, inset 0px {border-thin} 0px 0px {color-line}, 0px 1px 2px 0px #000000", "0px", "0px"]);
+    expect(copied.seen.notCarried).toContain("Figma: the variable of its border's width on the variants' own frame");
+    root["box-shadow"] = "inset 0px -3px 0px 0px #0000ff";
+    const round = pasteRound(copied.contract, figma!, file, tokens, [], []);
+    const writes = ("ops" in round ? round.ops : []).flatMap((op) => (op.op === "look" ? op.variants.flatMap((variant) => variant.layers) : []));
+    expect([writes.length, writes[0]]).toEqual([figma!.variants.length, { path: [], own: true, set: { shadow: "inset 0px -3px 0px 0px #0000ff" } }]);
+    // Dashes, or more colors than one, are no shadow. The border then stays one, and where the box hugs on that side the report says what is larger.
+    const larger = expect.stringContaining("takes no room in its layout, and in code it does: the box is larger in code by it");
+    const said = (over: Record<string, RawValue>) => ((one) => [one.contract.anatomy!.root.styles!["border-bottom-width"], one.seen.notCarried])(lined(over).copied);
+    expect(said({ strokeStyle: "dashed" })).toEqual(["{border-thin}", expect.arrayContaining([larger])]);
+    expect(said({ strokeStyle: "dashed", height: 40, width: "hug" })).toEqual(["{border-thin}", expect.not.arrayContaining([larger])]);
+  });
+
   it("Paste: draws nothing, and lists the tokens, unless every token the contract names has a variable in the file", () => {
     const w = synced();
     const all = [...tokensOf(w.contract).keys()].sort();
@@ -719,7 +912,7 @@ describe("Copy and Paste: the plugin by itself, with no code and no setup file",
     // Two combinations, two boxes and a text: every field that has a resting value is read on each, and is at rest.
     // Paste writes each of them outright, so this holds whatever the placeholder a new variant starts as looks like.
     const resting = (fields: readonly string[]) => fields.filter((field) => RESTING[field] !== undefined).length;
-    expect(unrested(quiet, pasted.set!, w.file)).toEqual({ count: 2 * (2 * resting(BOX_FIELDS) + resting(TEXT_FIELDS)), off: [] });
+    expect(unrested(quiet, pasted.set!, w.file)).toEqual({ count: 2 * (2 * resting(BOX_FIELDS) + resting(TEXT_FIELDS) - UNDERLINE.length), off: [] });
   });
 
   it("Paste and Copy: names cross as the set was last written under, and a set nothing was written to gets no new options", () => {
@@ -947,6 +1140,20 @@ describe("a change of code's styles, proved by a trial", () => {
     expect(conflicts(decide(w, { ...w.theme, pad: { sm: "0px", md: "19.2px" } }))).toEqual([]);
   });
 
+  it("takes a line that a browser cut to half a pixel for the one its styles state, and no other (0489, 0555)", () => {
+    const w = world();
+    // What is stated is told beside what is drawn where the two are not one.
+    const cut = (field: string, stated: string, sign = "", drawn = `${Math.floor(parseFloat(stated) * 2) / 2}px`) => ({ [field]: sign + drawn, ...(drawn !== stated ? { [`dsc-cut-${field}`]: sign + stated } : {}) });
+    const ring = (wide: string, by = wide): Theme => ({ ...w.theme, line: { left: "0px", bottom: "0px", width: "100%", "outline-style": "solid", "outline-color": "rgb(15, 23, 42)", ...cut("outline-width", wide), ...cut("outline-offset", by, "-") } });
+    w.theme = ring("1px");
+    sync(w);
+    const off = (theme: Theme) => [...new Set(decide(w, theme).decisions.filter(({ values }) => values.code !== undefined && values.code !== values.contract).map((d) => d.address.split("/").at(-1)))];
+    const asked = (theme: Theme) => proves(decide(w, ring("1px")), decide(w, theme))?.length;
+    // Someone writes 0.75px into the contract. Code's 1px is another line, and so is its 0.5px, though a browser draws the one asked for as wide as that.
+    edited(w, (contract) => Object.assign(contract.anatomy!.root.parts!.after!.styles!, { "outline-width": "0.75px", "outline-offset": "-0.75px" }));
+    expect([off(ring("1px")), off(ring("0.75px")), off(ring("0.75px", "1px")), asked(ring("0.75px"))! > 0, asked(ring("0.5px"))]).toEqual([["outline-width", "outline-offset"], [], ["outline-offset"], true, undefined]);
+  });
+
   it("asks for a plain value in place of a token too (0088), and for nothing where nothing is asked of code", () => {
     const w = synced();
     expect(swapsWanted(decide(w, w.theme))).toEqual([]);
@@ -1120,6 +1327,11 @@ describe("a component with very many variants", () => {
     expect(e.errors).toEqual([]);
     expect(e.tooMany).toBe("it has 8800 combinations of options and states (tone 20 × shape 20 × size 11, each at rest and in 1 state), and the limit is 6000");
     expect([e.space, e.decisions.filter((d) => d.address.startsWith("look/")).length]).toEqual([null, 0]);
+    // However many there are, nothing lays them out on the way there: not the check of the contract, and not the question whether a state looks as rest does (0428).
+    const code = component("Big", [prop("tone", "enum", { options: options("t", 10), default: "t0" })]);
+    const huge: Contract = { ...big, bindings: { code: { file: code.file, export: "Big" } }, props: Array.from({ length: 10 }, (_, i) => ({ name: i ? `kit${i}` : "tone", type: { enum: options("t", 10) } })) };
+    const h = evaluate({ contract: huge, base: emptyBase(huge.id), naming, disabledProp: "disabled", code, figma: null, unread: { figma: "not read" }, raw: look(code, () => el("div", "big", "", { padding: "4px" })) });
+    expect([h.errors, h.tooMany, h.decisions.find((d) => d.address === "states/hover")!.cant.code]).toEqual([[], expect.stringContaining("it has 20000000000 combinations"), "nothing the look carries changes under hover in code"]);
     // At the limit it is compared as before.
     const fits: Contract = { ...big, props: [props[0]!, { name: "shape", type: { enum: options("s", 15) } }, { name: "size", type: { enum: options("z", 10) } }] };
     const f = evaluate({ contract: fits, base: emptyBase(fits.id), naming, disabledProp: "disabled", code: null, figma: null, unread: { code: "not read", figma: "not read" } });
@@ -1129,7 +1341,7 @@ describe("a component with very many variants", () => {
 
 describe("a prop or an option the contract keeps on one side (0054)", () => {
   const looks = (e: Evaluation) => e.decisions.filter((d) => d.address.startsWith("look/"));
-  const FIELDS = BOX_FIELDS.length + TEXT_FIELDS.length;
+  const FIELDS = ASKED;
   const said = (w: World, address: string) => unfold(rulesOf(w.contract), spaceOf(w.contract)).get(address);
 
   it("kept in code: Figma is not given the prop, and Figma's look is compared where the prop is at rest", () => {
@@ -1151,7 +1363,7 @@ describe("a prop or an option the contract keeps on one side (0054)", () => {
     expect(rounds[0]!.notCarried.figma).toContain("round: the contract keeps this prop in code alone, so Figma is not given it");
     // The contract is written with the word after the default, and gets no name in Figma for the prop.
     expect(formatContract(w.contract)).toMatch(/"default": "no",\s+"only": "code",\s+"bindings": \{ "code": \{ "prop": "round" \} \}/);
-    expect(w.base.look).toEqual({ code: rulesOf(w.contract), figma: rulesOf(w.contract) });
+    expect(sidesOf(w.base)).toEqual({ code: rulesOf(w.contract), figma: rulesOf(w.contract) });
     // A change in code where the prop is away from rest goes to the contract, and nothing is asked of Figma.
     w.code.props.find((p) => p.name === "round")!.options!.push("more");
     const [e] = sync(w);
@@ -1404,6 +1616,54 @@ describe("a variable the setup file names for a token (0058)", () => {
   });
 });
 
+describe("a variable that takes its value from another's (0252)", () => {
+  /** In Figma the hover color takes its value from the resting one, and a designer binds the resting fill of these sizes to it. */
+  const move = (w: World, ...sizes: string[]) => {
+    const [of, to] = ["color-primary-hover", "color-primary"].map((name) => w.file.variables.find((one) => one.name === name)!);
+    of!.modes![0]!.alias = to!.id;
+    for (const one of w.figma!.variants) if (one.values.State === "Default" && sizes.includes(one.values.Size!)) one.layer!.bound.fill = of!.id;
+  };
+  const fill = (w: World) => w.contract.anatomy!.root.styles!["background-color"];
+
+  it("is a change in Figma where the layer was bound to that other one when the sides last agreed (0482)", () => {
+    const w = synced();
+    move(w, "Sm", "Md");
+    const [read, last] = sync(w);
+    expect([fill(w), last!.edits, read!.notCarried.figma]).toEqual(["{color-primary-hover}", [{ kind: "manual", text: "change background-color of root from {color-primary} to {color-primary-hover} (state=default)" }], []]);
+    // The other way about: the contract goes back to the plain one, and Figma follows.
+    edited(w, (c) => void (c.anatomy!.root.styles!["background-color"] = "{color-primary}"));
+    expect([sync(w).flatMap((e) => lookOps(e)).length, variant(w, "Md", "Default").layer!.bound.fill]).toEqual([1, w.file.variables.find((one) => one.name === "color-primary")!.id]);
+  });
+
+  it("is the contract's token where the set was that way from the start, and where the last agreed copy is of a tool that did not keep it", () => {
+    const w = synced();
+    move(w, "Md");
+    delete w.base.look!.tied;
+    const [read, more] = sync(w);
+    expect([settled(read!), more, fill(w), read!.notCarried.figma]).toEqual([true, undefined, "{color-primary}", ["the contract's token is kept where a layer has a variable that takes its value from that token's ({color-primary-hover} for {color-primary}): in another mode the two can differ"]]);
+    // From here on it is known which layer has which: another one that is moved is a change.
+    move(w, "Sm", "Md");
+    expect(sync(w).at(-1)!.edits).toEqual([{ kind: "manual", text: "change background-color of root from {color-primary} to {color-primary-hover} (size=sm, state=default)" }]);
+  });
+});
+
+describe("a look of a component's own in a further mode (0484)", () => {
+  it("is named where the contract's look does not come to it there, and not where what a token is worth in that mode does", () => {
+    const [w, raw, dark] = [synced(), look(world().code, draw(world().theme)), { "color-primary": "rgb(96, 165, 250)", "space-1": "3px" }];
+    raw.modes = { Dark: Object.fromEntries(Object.entries({ ...tokens }).map(([id, one]) => [id, { ...one, resolved: dark[id as keyof typeof dark] ?? one.resolved }])) };
+    const said = (themed: Record<string, [string, string]>) => {
+      for (const { root, state } of raw.mounts) root!.themed = state === "default" ? { Dark: themed } : {};
+      return evaluate({ contract: w.contract, base: w.base, naming, disabledProp: "disabled", code: w.code, figma: w.figma, raw, file: w.file, collection: "Tokens" }).notCarried.code;
+    };
+    // The token's own value there, and a gap the page has from elsewhere (its items' margins), moved by another token.
+    expect(said({ "background-color": ["rgb(37, 99, 235)", "rgb(96, 165, 250)"], gap: ["4px", "3px"] })).toEqual([]);
+    // A rule of its own: another color than the token's there, one that stays as it was while the token moves, and four corners in one line.
+    expect(said({ "background-color": ["rgb(37, 99, 235)", "rgb(127, 29, 29)"] })).toEqual(["root: in Dark code shows another background-color than the set, which is not carried (state=default)"]);
+    expect(said({ "background-color": ["rgb(37, 99, 235)", "rgb(37, 99, 235)"] })).toHaveLength(1);
+    expect(said(Object.fromEntries(RADII.map((corner) => [corner, ["8px", "12px"]])))).toEqual(["root: in Dark code shows another border-radius than the set, which is not carried (state=default)"]);
+  });
+});
+
 describe("a variable code has no token for (0061)", () => {
   // Code gives its corners plain, and a designer puts a variable on every corner in Figma.
   const bind = (radius: string, variable: string, worth?: number) => {
@@ -1438,6 +1698,35 @@ describe("a variable code has no token for (0061)", () => {
   });
 });
 
+describe("what a color variable is worth (0431)", () => {
+  const rgba = (n: number, a: number) => ({ r: n, g: n, b: n, a });
+  /** Every variant's fill, or the color of its words, bound to a variable that is worth this, among others of the file: with the paint as Figma then has it. */
+  const inked = (w: World, key: "fill" | "color", shows: RawValue, ...worths: [name: string, value: ReturnType<typeof rgba>][]) => {
+    w.file = { ...w.file, variables: [...w.file.variables, ...worths.map(([name, value], n) => ({ id: `V:${name}${n}`, name, type: "COLOR" as const, collection: `C${n}`, modes: [{ name: "Light", value }] }))] };
+    const [name, last] = [worths.at(-1)![0], worths.length - 1];
+    for (const { layer } of w.figma!.variants) ((on) => Object.assign(on, { values: { ...on.values, [key]: shows }, bound: { ...on.bound, [key]: `V:${name}${last}` } }))(key === "fill" ? layer! : layer!.children[0]!);
+    return w;
+  };
+
+  it("is what the variable the layer is bound to says, whatever other one has its name, and nothing where it is wholly clear", () => {
+    // Two collections have an "overlay": the frame is filled with the second.
+    expect(sync(inked(synced(), "fill", rgba(0, 0.08), ["overlay", rgba(0, 0.4)], ["overlay", rgba(0, 0.08)]))[0]!.worth.overlay).toEqual(["background-color", "#000000/8%"]);
+    // A text's paint stays at full opacity whatever its variable's is.
+    expect(sync(inked(synced(), "color", rgba(0, 1), ["text/subtle", rgba(0, 0.6)]))[0]!.worth["text-subtle"]).toEqual(["color", "#000000/60%"]);
+    expect(sync(inked(synced(), "color", rgba(255, 1), ["text/none", rgba(1, 0)]))[0]!.worth["text-none"]).toEqual(["color", "transparent"]);
+  });
+
+  it("is compared by what the text shows: Figma draws the words at the opacity of their paint, not of the variable (0163, 0061)", () => {
+    const text = (ink: string, shows: number) => {
+      const w = world();
+      w.theme.ink = ink;
+      sync(w);
+      return differing(sync(inked(w, "color", rgba(0, shows), ["text/subtle", rgba(0, 0.6)]))[0]!).length;
+    };
+    expect([text("rgb(0, 0, 0)", 1), text("rgba(0, 0, 0, 0.6)", 0.6), text("rgba(0, 0, 0, 0.6)", 1)]).toEqual([0, 0, 6]);
+  });
+});
+
 describe("a component that is not displayed in one combination (0070)", () => {
   it("counts no difference for the variant Figma cannot hide, says so once, and writes it once", () => {
     const w = world();
@@ -1452,6 +1741,131 @@ describe("a component that is not displayed in one combination (0070)", () => {
   });
 });
 
+describe("a state that looks as rest does (0428)", () => {
+  // Focus changes nothing in code here, and its variants in Figma are drawn as the resting ones.
+  const focused = () => {
+    const w = synced();
+    edited(w, (c) => void c.states.push("focus-visible"));
+    sync(w);
+    return w;
+  };
+  const state = (e: Evaluation, name = "focus-visible") => e.decisions.find((d) => d.address === `states/${name}`)!;
+
+  it("is in code where the contract gives it no look of its own, also where a rule says what is at rest anyway", () => {
+    const w = focused();
+    expect([state(sync(w)[0]!).result, state(sync(w)[0]!).values]).toEqual(["match", { contract: true, code: true, figma: true }]);
+    // Written by hand: nothing is said of the letters' spacing at rest, and 0px is what it has there.
+    const by = (value: string) => ({ ...w.contract, when: [...w.contract.when!, { if: { state: "focus-visible" }, set: { children: { "letter-spacing": value } } }] });
+    delete w.contract.anatomy!.root.parts!.children!.styles!["letter-spacing"];
+    const read = (contract: Contract) => state(evaluate({ contract, base: w.base, naming, disabledProp: "disabled", code: w.code, figma: w.figma, raw: look(w.code, draw(w.theme)), file: w.file })).cant.code;
+    expect([read(by("0px")), read(by("2px"))]).toEqual([undefined, "nothing the look carries changes under focus-visible in code"]);
+  });
+
+  it("is taken out of the contract where a designer deletes its variants, and nothing is asked of code, which has no styles for it", () => {
+    const w = focused();
+    w.figma = simulate(w.figma, [{ op: "removeOption", property: "State", option: "Focus visible" }], id, w.file);
+    const held = sync(w)[0]!;
+    expect([state(held).action, state(held).to, held.edits]).toEqual(["held", ["contract"], []]);
+    const rounds = sync(w, { allowDelete: true });
+    expect([rounds.flatMap((e) => e.edits), w.contract.states, settled(rounds.at(-1)!)]).toEqual([[], ["hover", "disabled"], true]);
+  });
+});
+
+describe("words that change by option (0437)", () => {
+  it("go to the layer that is there, also where nothing else of it changes, and then the sides agree", () => {
+    const w = world();
+    w.theme.note = () => "New";
+    sync(w);
+    expect(settled(sync(w)[0]!)).toBe(true);
+    w.theme.note = (size) => (size === "sm" ? "Old" : "New");
+    sync(w);
+    expect(["Sm", "Md"].map((size) => variant(w, size, "Default").layer!.children.map((one) => one.characters).filter(Boolean))).toEqual([["Old"], ["New"]]);
+    expect(settled(sync(w)[0]!)).toBe(true);
+  });
+});
+
+describe("a field newer than the set (0438)", () => {
+  // A link whose code has dots under it from the start, agreed on by a tool that did not know how a line is drawn: no copy holds it, and the set has a solid one.
+  const older = (): World => {
+    const w = world();
+    w.theme.pen = { "text-decoration-line": "underline" };
+    sync(w);
+    for (const styles of [w.contract.anatomy!.root.parts!.children!.styles!, w.base.look!.code!.styles.children!, w.base.look!.figma!.styles.children!]) delete styles["text-decoration-style"];
+    w.theme.pen = { ...w.theme.pen, "text-decoration-style": "dotted" };
+    return w;
+  };
+  const lines = (w: World) => [...new Set(w.figma!.variants.map((one) => one.layer!.children[0]!.values.lineStyle))];
+  it("is given what code has in a set the tool made, whose resting value is nobody's word", () => {
+    const w = older();
+    expect(conflicts(sync(w)[0]!)).toEqual([]);
+    expect([w.contract.anatomy!.root.parts!.children!.styles!["text-decoration-style"], lines(w), settled(sync(w)[0]!)]).toEqual(["dotted", ["dotted"], true]);
+  });
+  it("is a conflict in a designer's own set, also one that sync has written to: a solid line there may be meant", () => {
+    const w = older();
+    w.figma = { ...w.figma!, made: undefined, names: DEFAULT_NAMES };
+    expect(new Set(conflicts(sync(w)[0]!).map((at) => lookParts(at)?.field))).toEqual(new Set(["text-decoration-style"]));
+    expect([w.contract.anatomy!.root.parts!.children!.styles!["text-decoration-style"], lines(w)]).toEqual([undefined, ["solid"]]);
+  });
+});
+
+describe("how an underline is drawn (0433)", () => {
+  const labels = (w: World) => w.figma!.variants.map((one) => one.layer!.children[0]!);
+  const pen = (styles: Record<string, string>): World => ({ ...world(), theme: { ...world().theme, pen: { "text-decoration-line": "underline", ...styles } } });
+  it("is written again where the size of its text is another than the one it was drawn for, and what stands there is nobody's change", () => {
+    const w = pen({});
+    sync(w);
+    expect([labels(w)[0]!.values.lineThickness, settled(sync(w)[0]!)]).toEqual(["auto", true]);
+    // As the plugin reads a text a designer made larger.
+    for (const label of labels(w)) {
+      delete label.values.lineThickness;
+      Object.assign(label, { values: { ...label.values, fontSize: 24 }, bound: { ...label.bound, fontSize: undefined }, cant: { ...label.cant, lineThickness: UNWRITTEN } });
+    }
+    const [first] = sync(w);
+    expect(["font-size", "decoration"].map((word) => JSON.stringify(first!.edits).includes(word))).toEqual([true, false]);
+    expect([w.contract.anatomy!.root.parts!.children!.styles!["font-size"], w.contract.anatomy!.root.parts!.children!.styles!["text-decoration-thickness"]]).toEqual(["24px", "auto"]);
+    expect(labels(w).map((label) => [label.values.lineThickness, label.cant.lineThickness])).toEqual(labels(w).map(() => ["auto", undefined]));
+  });
+  it("is given the token of a length that is worth it, with no conflict: no designer can bind one", () => {
+    const w = pen({ "text-decoration-thickness": "{space-1}" });
+    sync(w);
+    for (const label of labels(w)) delete label.bound.lineThickness;
+    expect(conflicts(sync(w)[0]!)).toEqual([]);
+    expect([w.contract.anatomy!.root.parts!.children!.styles!["text-decoration-thickness"], labels(w)[0]!.bound.lineThickness]).toEqual(["{space-1}", w.file.variables.find((one) => one.name === "space-1")!.id]);
+    expect(settled(sync(w)[0]!)).toBe(true);
+  });
+  it("is the browser's where a designer's own pixels are what the browser draws for what the contract says: how far off goes by how thick", () => {
+    /** What the contract says of the two lengths after a line with no note is this thick and this far off, and code has `next` for it. */
+    const after = (size: string, styles: Record<string, string>, lineThickness: RawValue, lineOffset: RawValue, next = styles) => {
+      const w = pen({ "font-size": size, ...styles });
+      sync(w);
+      for (const label of labels(w)) Object.assign(label, { values: { ...label.values, lineThickness, lineOffset }, bound: { ...label.bound, lineThickness: undefined } });
+      w.theme.pen = { "text-decoration-line": "underline", "font-size": size, ...next };
+      sync(w);
+      return UNDERLINE.slice(2).map((field) => w.contract.anatomy!.root.parts!.children!.styles![field]).join();
+    };
+    const thick = (value: string) => ({ "text-decoration-thickness": value });
+    // At 24px the browser's own is 2px thick and 2px off, half of 2.4 rounded up. One stated as 2px thick is 1px off, half of that.
+    expect([after("24px", {}, 2, 2), after("24px", {}, 2, 1), after("24px", thick("2px"), 2, 1), after("24px", thick("2px"), 2, 2)]).toEqual(["auto,auto", "auto,1px", "2px,auto", "2px,2px"]);
+    // So is one whose token is worth what the browser has: 4px at 44px. One a designer made thicker is half as far off as it is thick now.
+    expect([after("44px", thick("{space-1}"), 4, 2), after("16px", {}, 4, 2), after("16px", {}, 4, 1), after("16px", {}, "from-font", "from-font")]).toEqual(["{space-1},auto", "4px,auto", "4px,1px", "auto,auto"]);
+    // Code that comes to state what the browser had, or no longer does, moves nothing else.
+    expect([after("24px", {}, 2, 2, thick("2px")), after("24px", thick("2px"), 2, 1, {})]).toEqual(["2px,auto", "auto,auto"]);
+  });
+});
+
+describe("a look code can say in two words (0211)", () => {
+  it("is the one Figma has come to since it was agreed: the contract takes it, and nothing is asked of code (0533)", () => {
+    // A box with nothing in it and no size of its own is as large as it is laid out, and it hugs.
+    const w: World = { ...world(), theme: { ...world().theme, line: { height: "auto", "block-size": "4px", "inline-size": "10px", top: "0px", left: "0px" } } };
+    sync(w);
+    const height = () => w.contract.anatomy!.root.parts!.after!.styles!.height;
+    const was = height();
+    for (const one of w.figma!.variants) one.layer!.children.find((layer) => layer.name === "after")!.values.height = "hug";
+    const [first] = sync(w);
+    expect([was, height(), first!.edits, settled(sync(w)[0]!)]).toEqual(["4px", "hug", [], true]);
+  });
+});
+
 describe("a layer Figma hides (0273)", () => {
   it("has no word on its size: a width it kept while hidden moves nothing", () => {
     const w = synced();
@@ -1459,6 +1873,119 @@ describe("a layer Figma hides (0273)", () => {
     const [first] = sync(w);
     const said = first!.decisions.filter((d) => d.action === "write" && d.to.includes("contract")).map((d) => d.address.split(".").pop() ?? d.address);
     expect([said.some((at) => at.endsWith("display")), said.some((at) => at.endsWith("width"))]).toEqual([true, false]);
+  });
+});
+
+describe("a designer's drawing (0417)", () => {
+  /** A set of three tones, each with a drawing in it, and a contract that says code's markup for each: the tones that say none have the part's own. */
+  const read = (figma: (string | null)[], code: (string | null)[], more: { prints?: (string | undefined)[]; edited?: true; was?: ReturnType<typeof emptyBase>; layer?: string; named?: string } = {}) => {
+    const tones = ["a", "b", "c"];
+    const anatomy: Contract["anatomy"] = { root: { parts: { mark: { svg: "<svg>own</svg>", ...(more.layer && { bindings: { figma: { layer: more.layer } } }) } } } };
+    const contract = { contract: 1, id: "ui.dot", name: "Dot", bindings: { figma: { nodeId: "1:0" } }, props: [{ name: "tone", type: { enum: tones }, default: "a" }], states: [], anatomy,
+      when: tones.flatMap((tone, i) => (code[i] ? [{ if: { tone }, set: { mark: { drawing: `<svg>${code[i]}</svg>` } } }] : [])) } as Contract;
+    const layer = (name: string, type: "frame" | "icon", children: object[], more = {}) => ({ name, type, values: { display: "shown" }, cant: {}, bound: {}, extra: [], children, ...more });
+    const set = { nodeId: "1:0", name: "Dot", type: "COMPONENT_SET", properties: [{ name: "Tone", kind: "VARIANT", default: "A", options: ["A", "B", "C"] }], defaultNodeId: "1:1",
+      variants: tones.map((tone, i) => ({ nodeId: `1:${i + 1}`, values: { Tone: tone.toUpperCase() }, layer: layer("Tone", "frame", [layer(more.named ?? "mark", "icon", [], { ...(more.edited ? { edited: true } : { shape: true }), ...(more.prints?.[i] ? { print: more.prints[i] } : {}), ...(figma[i] === null ? { values: { display: "none" } } : { svg: `<svg>${figma[i]}</svg>` }) })]) })) } as unknown as FigmaSet;
+    const said = last = evaluate({ contract, base: more.was ?? emptyBase("ui.dot"), naming, disabledProp: "disabled", code: null, figma: set, file: { variables: [], fonts: {} } } as Parameters<typeof evaluate>[0]);
+    return said.decisions.filter((d) => d.address.endsWith("/drawing") && "figma" in d.values).map((d) => [d.address.split("/")[1], d.values.figma]);
+  };
+  let last: Evaluation;
+  it("is a change where its shapes are not what they were when it was agreed on, in every variant alike too (0461)", () => {
+    const [one, two, thinner] = ["ab 6 1 2 3 2 0.125", "cd 6 1 2 3 2 0.125", "ab 6 1 2 3 1.5 0.09375"], all = (it: string) => [it, it, it];
+    expect(read(all("x"), [null, null, null], { prints: all(one) })).toEqual([["tone=a", "auto"], ["tone=b", "auto"], ["tone=c", "auto"]]);
+    const was = last.base;
+    expect(Object.values(was.look!.drawn!.mark!)).toEqual([one]);
+    // The same shapes at another size, and written another way, are the same drawing. Others are not, and thinner lines are not.
+    expect(read(all("written another way"), [null, null, null], { prints: all("ab 6 1.001 2 3 2.5 0.125"), was })).toEqual([["tone=a", "auto"], ["tone=b", "auto"], ["tone=c", "auto"]]);
+    for (const print of [two, thinner]) expect(read(all("new"), [null, null, null], { prints: all(print), was })).toEqual(["a", "b", "c"].map((tone) => [`tone=${tone}`, "<svg>new</svg>"]));
+    expect(last.contract!.anatomy!.root.parts!.mark!.styles!.drawing).toBe("<svg>new</svg>");
+    // Code's drawing is another one since: Figma still has the one that was agreed on, and is behind.
+    expect(read(all("x"), ["own 2", "own 2", "own 2"], { prints: all(one), was })).toEqual([["tone=a", "auto"], ["tone=b", "auto"], ["tone=c", "auto"]]);
+    // One the tool made and a person changed is a change from the first run on: there is nothing to hold it against.
+    expect(read(all("new"), [null, null, null], { prints: all(two), edited: true })).toEqual(["a", "b", "c"].map((tone) => [`tone=${tone}`, "<svg>new</svg>"]));
+  });
+  it("is a change where it stands in the place of one the tool drew, which has no print in what was agreed on", () => {
+    // Every variant had the tool's own drawing, so no print of one was kept. In the second a person deleted it and drew another.
+    const mark = { drawing: "auto", display: "shown" }, was = { ...emptyBase("ui.dot"), figma: { nodeId: "1:0", props: {}, variants: {} } };
+    const agreed = (tree: boolean) => ({ ...was, look: { code: { styles: {}, when: [] }, figma: { styles: { mark }, when: [] }, ...(tree && { tree: { of: {} } }) } }) as unknown as ReturnType<typeof emptyBase>;
+    const one = (tree: boolean) => read(["x", "x", "x"], [null, null, null], { prints: ["ab 6 1 2 3 2 0.125", "ab 6 1 2 3 2 0.125", "ab 6 1 2 3 2 0.125"], was: agreed(tree) });
+    expect(one(true)).toEqual(["a", "b", "c"].map((tone) => [`tone=${tone}`, "<svg>x</svg>"]));
+    // A copy from before prints were kept cannot tell, and takes it for the one agreed on, as before.
+    expect(one(false)).toEqual(["a", "b", "c"].map((tone) => [`tone=${tone}`, "auto"]));
+  });
+  it("is one drawing however Figma writes it in each variant (0417, 0461)", () => {
+    const print = "ab 6 1 2 3 2 0.125";
+    expect(read(["id 1", "id 7", "id 9"], [null, null, null], { prints: [print, print, print] })).toEqual(["a", "b", "c"].map((tone) => [`tone=${tone}`, "auto"]));
+    expect(read(["id 1", "id 7", "id 9"], [null, "why", null], { prints: [print, "cd 6 1 2 3 2 0.125", print] })).toEqual([["tone=a", "auto"], ["tone=b", "<svg>why</svg>"], ["tone=c", "auto"]]);
+  });
+  it("is the contract's where the two change in the same variants, whatever their markup, and is a change where they do not", () => {
+    expect(read(["x", "y", "x"], [null, "why", null])).toEqual([["tone=a", "auto"], ["tone=b", "<svg>why</svg>"], ["tone=c", "auto"]]);
+    // The designer gave the third tone the second's.
+    expect(read(["x", "y", "y"], [null, "why", null])).toEqual([["tone=a", "auto"], ["tone=b", "<svg>y</svg>"], ["tone=c", "<svg>y</svg>"]]);
+    // Where Figma hides it, it says nothing of which it is.
+    expect(read(["x", null, "x"], [null, "why", null])).toEqual([["tone=a", "auto"], ["tone=c", "auto"]]);
+  });
+  it("is told of a layer that has a bar in its own name, and not of one of those a kit shows one at a time (0257, 0550)", () => {
+    const layer = "Icon | Main", told = (named: string) => [read(["x", "y", "x"], [null, null, null], { layer, named }), last.decisions.some((d) => d.address.endsWith("/drawing") && d.cant.figma)];
+    expect([told(layer), told("Icon")]).toEqual([[[["tone=a", "auto"], ["tone=b", "<svg>y</svg>"], ["tone=c", "auto"]], false], [[], false]]);
+  });
+});
+
+describe("an order of layers and a part painted on its box's frame (0256)", () => {
+  it("is told without that part, which has no layer to stand in an order", () => {
+    const text = (part: string, more = {}) => ({ [part]: { text: "x", ...more } });
+    const contract = { contract: 1, id: "ui.dot", name: "Dot", bindings: { figma: { nodeId: "1:0" } }, props: [], states: [], anatomy: { root: { styles: { "z-order": "children before" }, parts: { before: { bindings: { figma: { layer: "." } } }, ...text("children") } } } } as unknown as Contract;
+    const layer = (name: string, type: "frame" | "text", children: object[]) => ({ name, type, values: { display: "shown" }, cant: {}, bound: {}, extra: [], children, ...(type === "text" && { characters: "x" }) });
+    const figma = { nodeId: "1:0", name: "Dot", type: "COMPONENT", properties: [], defaultNodeId: "1:0", variants: [{ nodeId: "1:0", values: {}, layer: layer("Dot", "frame", [layer("children", "text", [])]) }] } as unknown as FigmaSet;
+    const said = evaluate({ contract, base: emptyBase("ui.dot"), naming, disabledProp: "disabled", code: null, figma, file: { variables: [], fonts: {} } } as Parameters<typeof evaluate>[0]);
+    expect(said.decisions.filter((d) => d.address.endsWith("root/z-order")).map((d) => [d.values.contract, d.values.figma])).toEqual([["children before", "children before"]]);
+  });
+});
+
+describe("a designer's copy that has no name yet (0491)", () => {
+  /** Beside every variant there is now a copy of another room. Where one stands top left, Figma gives it as the default. */
+  const copied = (top = true): World => {
+    const w = synced();
+    const own = w.figma!.variants.map((one): FigmaSet["variants"][number] => ({ ...one, values: { ...one.values, "Property 1": "Default" } }));
+    const copies = own.map((one, n): FigmaSet["variants"][number] => ({ ...JSON.parse(JSON.stringify(one)), nodeId: `copy:${n}`, values: { ...one.values, "Property 1": "Variant2" } }));
+    for (const { layer } of copies) for (const side of ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]) [layer!.values[side], layer!.bound[side]] = [20, undefined as never];
+    const order = top ? [...copies, ...own] : [...own, ...copies];
+    const first = order.find((one) => one.values.Size === "Md" && one.values.State === "Default")!;
+    w.figma = { ...w.figma!, variants: order, defaultNodeId: first.nodeId, properties: [...w.figma!.properties, { name: "Property 1", kind: "VARIANT", default: first.values["Property 1"]!, options: [...new Set(order.map((one) => one.values["Property 1"]!))] }] };
+    return w;
+  };
+  const drawn = (rounds: Evaluation[]) => rounds.flatMap(lookOps).flatMap((op) => op.variants.map((one) => one.nodeId));
+
+  it("is not looked at, wherever it stands: its look is no change, and code's is drawn on the component's own variants alone", () => {
+    const w = copied(), was = w.contract;
+    const [first, more] = sync(w);
+    expect([first!.hands.length, first!.edits, first!.ops, w.contract === was, more]).toEqual([1, [], [], true, undefined]);
+    // The next day too: whose id is whose is in the last agreed copy.
+    w.theme.radius = "{space-4}";
+    const rounds = sync(w);
+    expect([rounds.at(-1)!.hands, drawn(rounds).length, drawn(rounds).filter((one) => one.startsWith("copy:")), differing(rounds.at(-1)!)]).toEqual([first!.hands, 6, [], []]);
+  });
+
+  it("holds back an option code adds, which would be copied from it, and every variant is even once it has its names", () => {
+    const w = copied(false);
+    w.code.props[0]!.options!.push("lg");
+    [w.theme.pad.lg, w.theme.radius] = ["{space-4}", "{space-4}"];
+    const rounds = sync(w);
+    // What the held option looks like is on no variant, and the rest of the change is drawn.
+    expect([rounds[0]!.hands.length, rounds[0]!.hands[1]!.startsWith('Figma does not get "Lg" of "Size" until then:'), rounds.flatMap((e) => e.ops).filter((op) => op.op !== "look"), new Set(drawn(rounds)).size]).toEqual([2, true, [], 6]);
+    expect(variant(w, "Md", "Default").layer!.values.paddingLeft).not.toBe(16);
+    w.figma = simulate(w.figma, [{ op: "renameProperty", from: "Property 1", to: "Room", kind: "VARIANT" }, { op: "renameOption", property: "Room", from: "Default", to: "Small" }, { op: "renameOption", property: "Room", from: "Variant2", to: "Large" }], id);
+    sync(w);
+    expect(w.figma!.variants).toHaveLength(18);
+    expect(new Set(w.figma!.variants.filter((one) => one.values.Room === "Large").map((one) => one.layer!.values.paddingLeft))).toEqual(new Set([20]));
+    expect(new Set(w.figma!.variants.filter((one) => one.values.Room === "Small" && one.values.Size === "Lg").map((one) => one.layer!.values.paddingLeft))).toEqual(new Set([16]));
+  });
+
+  it("gives a contract made from the set no part for a layer it alone has", () => {
+    const { figma, file } = copied();
+    for (const one of figma!.variants) if (one.nodeId.startsWith("copy:")) one.layer!.children.push({ ...JSON.parse(JSON.stringify(one.layer!.children[0])), name: "Only here", characters: "Only here" });
+    const e = evaluate({ contract: { contract: 1, id: "ui.button", name: "Button", bindings: { figma: { nodeId: figma!.nodeId } }, props: [], states: [] }, base: emptyBase("ui.button"), naming, disabledProp: "disabled", code: null, figma, file });
+    expect([e.errors, partsOf(e.contract.anatomy).map((one) => one.name), e.unnamed]).toEqual([[], ["root", "children"], true]);
   });
 });
 

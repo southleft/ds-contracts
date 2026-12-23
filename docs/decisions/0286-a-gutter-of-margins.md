@@ -34,3 +34,8 @@ conflicts, settled with `--prefer code`.
 ## What it costs
 
 A dozen lines in the page and a row of the case table.
+
+## Since 2026-12-22
+
+A box with a size stated along that side has the margin taken off as well, where nothing but that edge of its own moves. A row `width: 100%` that ends in a
+margin under zero is one: its items stand where they stood.

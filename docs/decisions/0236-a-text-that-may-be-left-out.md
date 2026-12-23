@@ -4,7 +4,8 @@
 - **Decided by:** the agent, on the owner's word that the limits a user will expect not to
   meet are closed first. It takes the place of the decision in
   [0108](0108-other-elements-with-no-words.md), for a new contract.
-- **Status:** decided
+- **Status:** decided. Changed by [0539](0539-a-text-that-changes-more-than-it-brings.md): where more changes without the text than its own
+  element, whether it is given is a variant that starts off. So points 1, 3 and "What it does not do" hold for the others.
 
 ## What is wrong
 

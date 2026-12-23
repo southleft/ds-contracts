@@ -59,3 +59,5 @@ holds another element and no words reads "not displayed" there, and its box
 does not. The eighth system's Card with `loading` as a variant: all in
 agreement after one sync, and its loading variants looked at beside the
 browser.
+
+Since 2026-12-22 what can't be read of a part is left out of a report where the part it stands in is not there either.

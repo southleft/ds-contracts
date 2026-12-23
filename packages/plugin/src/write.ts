@@ -3,7 +3,7 @@
 import { below, beside, overlaps } from "@dsc/core";
 import type { ApplyItem, ApplyTarget, FigmaFile, Names, Op } from "@dsc/core";
 import { BLANK, PENDING, applyLook, fileInfo, learn, noteGradients, settle, sketch } from "./look";
-import { NAMES, describe, find, layersOf, message } from "./read";
+import { NAMES, describe, find, layersOf, message, whole } from "./read";
 import type { SetNode } from "./read";
 
 /** Sets this plugin made carry the contract's id under this key. */
@@ -143,18 +143,36 @@ async function step(node: SetNode | null, op: Op, page: string | PageNode, marke
     case "addProperty":
       node.addComponentProperty(op.name, op.kind, op.default);
       return node;
-    case "removeProperty":
-      node.deleteComponentProperty(keyOf(node, op.name, op.kind));
+    case "removeProperty": {
+      // Figma leaves a layer the property showed as its default had it, hidden or not. Nothing hides it any more (0472).
+      const key = keyOf(node, op.name, op.kind), shown = node.findAll((layer) => layer.componentPropertyReferences?.visible === key);
+      node.deleteComponentProperty(key);
+      for (const layer of shown) layer.visible = true;
       return node;
-    case "setDefault":
-      node.editComponentProperty(keyOf(node, op.name, op.kind), { defaultValue: op.default });
+    }
+    case "setDefault": {
+      // The component a slot is shown with is told by its set, and Figma takes a variant (0552).
+      const set = op.of === undefined ? null : await figma.getNodeByIdAsync(String(op.default));
+      node.editComponentProperty(keyOf(node, op.name, op.kind), { defaultValue: set?.type === "COMPONENT_SET" ? set.defaultVariant.id : op.default });
       return node;
+    }
     case "look":
       await applyLook(node, op);
       return node;
   }
-  if (node.type !== "COMPONENT_SET") throw new Error(`${op.op}: "${node.name}" is a single component, not a component set`);
-  const set = node;
+  let set = node as ComponentSetNode;
+  if (node.type === "COMPONENT") {
+    if (op.op !== "addAxis") throw new Error(`${op.op}: "${node.name}" is a single component, not a component set`);
+    // The set is made around the component (0490). It stays as the variant at the default and keeps its id, so every instance of it stays one, and it stands where it stood.
+    const { name, x, y, width, height } = node;
+    const home = node.parent as BaseNode & ChildrenMixin;
+    node.name = named({ [op.property]: op.default });
+    set = figma.combineAsVariants([node], home, home.children.indexOf(node));
+    set.name = name;
+    set.resizeWithoutConstraints(width + 2 * GAP, height + 2 * GAP);
+    [node.x, node.y, set.x, set.y] = [GAP, GAP, x - GAP, y - GAP];
+    for (const key of [MARK, NAMES]) for (const [one, note] of [[set, node.getPluginData(key)], [node, ""]] as const) one.setPluginData(key, note);
+  }
   const variants = snapshot(set);
   switch (op.op) {
     case "renameOption":
@@ -172,11 +190,11 @@ async function step(node: SetNode | null, op: Op, page: string | PageNode, marke
       if (!variants.some(([, values]) => values[op.property] === op.keep)) throw new Error(`removeAxis: no variant has ${op.property}=${op.keep}`);
       for (const [variant, values] of variants) {
         if (values[op.property] !== op.keep) variant.remove();
-        else variant.name = named(Object.fromEntries(Object.entries(values).filter(([key]) => key !== op.property)));
+        else variant.name = named(Object.fromEntries(Object.entries(values).filter(([key]) => key !== op.property))) || "Property 1=Default";
       }
       break;
     case "addAxis":
-      set.addComponentProperty(op.property, "VARIANT", op.default);
+      if (set === node) set.addComponentProperty(op.property, "VARIANT", op.default);
       for (const option of op.options) if (option !== op.default) grow(set, variants, op.property, option);
       break;
     case "addOption":
@@ -217,8 +235,9 @@ export async function applyTargets(page: string | PageNode, targets: ApplyTarget
     } catch (error) {
       item.error = message(error);
     }
-    // However it went, say how the set reads now.
+    // However it went, say how the set reads now, also one that was only just made around the component.
     try {
+      node = whole(node) as SetNode | null;
       await learn();
       if (node && !node.removed) await sketch(node);
       if (node && !node.removed) item.set = describe(node);

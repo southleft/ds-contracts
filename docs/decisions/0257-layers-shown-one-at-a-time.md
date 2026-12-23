@@ -14,7 +14,8 @@ the check over the dash.
 ## What was decided
 
 1. **`bindings.figma.layer` can name several layers with ` | ` between them** (`"Abstract / check | Typography /
-   dash"`). In each variant the part is the first of them that is shown, else the first that is there.
+   dash"`). In each variant the part is the first of them that is shown, else the first that is there. A layer that has
+   the whole text as its name is the part's before any of them (0550).
 2. A write goes to that layer, by its own name. The others are left as they are.
 3. The tool makes no layer for such a part.
 

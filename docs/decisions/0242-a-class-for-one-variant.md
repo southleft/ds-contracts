@@ -25,16 +25,18 @@ passed; the project's build makes none, and the color would have been gone after
 2. **Which class.** A class the page's stylesheet has whose only declaration is the one asked for. Else the form
    the setup declares (`code.classes`), with the name that the stylesheet's classes for that property share:
    `rounded-md` and `rounded-full` give `rounded-[2px]`. A name for two properties (`text-`) is not used
-   with a token: what it would set cannot be told.
+   with a token: what it would set cannot be told. Since [0527](0527-a-class-the-build-makes.md) the name is what stands
+   before the value the class's own rule says, and a word (`flex-end`) is never put behind a name.
 3. **A state** (`hover:`) takes the words that a class of the stylesheet with that state has before its colon.
 4. A class of that text that sets the same property is replaced. Else the new one is put at the end.
 5. **Where the new rule stands is the build's to say.** So the trial puts it before every class of that property: what
-   passes there does not hang on the order.
-6. The shared name is used by 0173 as well, in place of everything up to the last dash.
-7. **What was taken back goes out again.** Where another class of the component's says the same property, the class
-   is first tried without: `rounded-[2px]` goes, and the base's own corner shows. Each place is tried by itself,
-   so with two such classes on top of each other (`rounded-[2px] hover:rounded-[6px]`) taken back in one go, the second
-   can stay with the right value in it.
+   passes there does not hang on the order. Where a class for all of them says the property too, that one moves to the
+   others ([0535](0535-one-class-for-a-property-on-an-element.md)).
+6. The shared name is used by 0173 as well, in place of everything up to the last dash (`sayings` in `script-places.ts` since 0527).
+7. **What was taken back goes out again.** Where another class of the component's says the same property, or the value is there with
+   nothing said ([0534](0534-under-zero-in-pieces-and-left-out.md)), the class is first tried without: `rounded-[2px]`
+   goes, and the base's own corner shows. Each place is tried by itself, so with two such classes on top of each other
+   (`rounded-[2px] hover:rounded-[6px]`) taken back in one go, the second can stay with the right value in it.
 8. A color in a class (`bg-[#123456]`) is told apart from another color, so fewer places are tried.
 9. Where a change stays by hand, the stylesheet has classes such as `p-[3px]` and the setup declares no form, the report names
    `code.classes`.

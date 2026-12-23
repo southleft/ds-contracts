@@ -1,13 +1,14 @@
 // The code side's look: the mounts to ask the React reader for, and its raw data turned into look facts.
 import { addr } from "./address";
 import type { CodeComponent, CodeProp } from "./code";
-import { isSwitch, optionsOf, slotOf, spaceOf } from "./contract";
+import { isSwitch, optionsOf, rulesOf, slotOf, spaceOf } from "./contract";
+import { unfold } from "./rules";
 import { stemOf, textOf, whether } from "./naming";
 import { givenIn, inkedIn, namedBy, ownValue, partFor, unnamed } from "./nested";
 import type { Others } from "./nested";
 import type { Contract } from "./contract";
-import { alwaysShown, BEYOND, COLUMNS, CSS_PROPS, EDGE, columnsText, sameShapes, shapesOf, shows, GENERIC_FAMILY, INSETS, LINED, LINES, MARKER, OVER, PICTURE_LIMIT, PIECES, SPUN, wrapped, REST, RESTING, SHOWN_WIDTH, SIDE_COLORS, SIZES, STEP, Z_ORDER, markStep, WIDTHS, WORDS, awayCounts, bandsOf, cellKey, cells, color, cssColor, OWN, STATE, backgroundText, isPseudo, lookAddr, mostOf, num, partsOf, pieceOf, px, pxOf, drawnShadows, shadowText, variantKey, GAUGES, tokensIn, type RawToken } from "./look";
-import type { Anatomy, Background, Cell, FlatPart, Gradient, Part, Picture, RawLook, RawMount, RawNode, RenderCase, Rgba, Shadow, Space } from "./look";
+import { BLURS, blurOf, CONTENT, FONT_AXES, axesOf, axesText, UNDERLINE, alwaysShown, BASED, BEYOND, COLUMNS, CSS_PROPS, EDGE, FILLED, columnsText, sameShapes, shapesOf, shows, unspaced, GENERIC_FAMILY, INSETS, LINED, LINES, MARKER, OVER, PICTURE_LIMIT, PIECES, RADII, SPUN, wrapped, REST, RESTING, SHOWN_WIDTH, SIDE_COLORS, SIZES, STEP, Z_ORDER, markStep, WIDTHS, WORDS, awayCounts, bandsOf, cellKey, cells, color, cssColor, fieldsOf, OWN, STATE, backgroundText, isPseudo, lookAddr, mostOf, num, partsOf, pieceOf, px, pxOf, drawnShadows, shadowText, variantKey, GAUGES, tokensIn, type RawToken, isToken, tokenId, CUT } from "./look";
+import type { Also, Anatomy, Background, Cell, FlatPart, Gradient, Part, PartKind, Picture, RawLook, RawMount, RawNode, RenderCase, Rgba, Shadow, Space } from "./look";
 
 export const MOUNT_LIMIT = 6000;
 /** The states the reader forces on the root element. */
@@ -15,9 +16,11 @@ const FORCED = ["hover", "active", "focus-visible"] as const;
 const DISABLED = "disabled";
 /** What a text prop is mounted with, so that its text is found again: the words the contract has for it (0099), else a sample made from its name. */
 const marker = (prop: string, of?: CodeComponent): string => of?.props.find((one) => one.name === prop)?.shown ?? `${MARKER}${prop}`;
-/** Words that hold a text prop's sample words among others, with the prop's default there (0347): no layer shows a prop's words beside others. */
+/** The words each text prop is mounted with, and the prop. */
+export const asked = (of: CodeComponent): Map<string, string> => new Map(of.props.flatMap((prop) => (prop.type === "text" && !prop.unused ? [[marker(prop.name, of), prop.name] as const] : [])));
+/** Words that hold a text prop's sample words among others, with the prop's default there (0347): no layer shows a prop's words beside others. The longest sample first: one can begin with another. */
 const unmarked = (text: string, of: CodeComponent): string =>
-  of.props.filter((prop) => prop.type === "text").reduce((words, prop) => (words === marker(prop.name, of) ? words : words.split(marker(prop.name, of)).join(typeof prop.default === "string" ? prop.default : prop.name.charAt(0).toUpperCase() + prop.name.slice(1))), text);
+  of.props.filter((prop) => prop.type === "text").sort((a, b) => marker(b.name, of).length - marker(a.name, of).length).reduce((words, prop) => (words === marker(prop.name, of) ? words : words.split(marker(prop.name, of)).join(typeof prop.default === "string" ? prop.default : prop.name.charAt(0).toUpperCase() + prop.name.slice(1))), text);
 /** Every text the mounts show. */
 function wordsOf(raw: RawLook): string[] {
   const words = new Set<string>();
@@ -62,8 +65,8 @@ export function reachFor(component: CodeComponent, disabledProp: string, switche
 const ALL = "*";
 /** The option that is a prop left out, where that looks like none of its words (0263). */
 export const NONE = "none";
-/** Code's props with the word a contract has for one left out given back (0263), before the mounts are planned. */
-export const withNone = (code: CodeComponent, at: Contract) => Object.assign(code, { props: code.props.map((prop) => (prop.options && !prop.options.includes(NONE) && prop.default === undefined && at.props.some((one) => (one.bindings?.code?.prop ?? one.name) === prop.name && optionsOf(one).includes(NONE)) ? { ...prop, options: [NONE, ...prop.options], lacks: true as const } : prop)) });
+/** Code's props as a contract has them, before the mounts are planned: with its word for one left out (0263), and with no text at rest where a variant is what gives it (0539). */
+export const withNone = (code: CodeComponent, at: Contract) => Object.assign(code, { props: code.props.map((prop) => ((its) => (its && prop.options && !prop.options.includes(NONE) && prop.default === undefined && optionsOf(its).includes(NONE) ? { ...prop, options: [NONE, ...prop.options], lacks: true as const } : its && textOf(prop.name) !== undefined ? { ...prop, default: !isSwitch(its) } : prop))(at.props.find((one) => (one.bindings?.code?.prop ?? one.name) === prop.name))) });
 export function renderPlan(component: CodeComponent, disabledProp: string, switches: string[] = [], near?: Near): RenderCase[] {
   const enums = enumsOf(component);
   const all = flagsOf(component, disabledProp);
@@ -99,16 +102,16 @@ export function renderPlan(component: CodeComponent, disabledProp: string, switc
 }
 /** What marks the mount at rest with a true/false prop given as false (0279). */
 export const OFF = "=";
-/** The true/false props with no default written that, left out, look as they do given true and not as given false: true by default (0279). */
-export const trueByDefault = (raw: RawLook, component: CodeComponent): string[] => component.props.flatMap((prop) => {
+/** The true/false props with no default written that, left out, look as they do given true and not as given false: true by default (0279). With `is` false, those that are false (0538). */
+export const trueByDefault = (raw: RawLook, component: CodeComponent, is = true): string[] => component.props.flatMap((prop) => {
   const off = raw.bare?.find((mount) => mount.without === OFF + prop.name);
   const like = (flip?: string) => raw.mounts.find((mount) => mount.state === off!.state && mount.flip === flip && mount.width === off!.width && Object.entries(off!.values).every(([name, value]) => mount.values[name] === value))?.root;
   const [rest, on] = off?.root ? [like(), like(prop.name)] : [];
-  // In every combination that has the prop left out and on, the two look alike (0282): one alone can cover what the prop brings.
+  // In every combination that has the prop left out and on, the two look alike (0282): one alone can cover what the prop brings. In none, where it is false.
   const key = (mount: RawLook["mounts"][number]) => JSON.stringify([mount.state, mount.width, Object.entries(mount.values).sort()]);
   const flipped = new Map(raw.mounts.filter((mount) => mount.flip === prop.name).map((mount) => [key(mount), mount.root]));
-  const everywhere = () => raw.mounts.every((mount) => mount.flip !== undefined || !flipped.has(key(mount)) || alike(mount.root, flipped.get(key(mount))!));
-  return prop.absent && rest && on && alike(rest, on) && !alike(rest, off!.root) && everywhere() ? [prop.name] : [];
+  const everywhere = () => raw.mounts.every((mount) => mount.flip !== undefined || !flipped.has(key(mount)) || alike(mount.root, flipped.get(key(mount))!) === is);
+  return prop.absent && rest && on && alike(rest, off!.root) !== is && everywhere() ? [prop.name] : [];
 });
 /** A text prop that is no words by default, written so or left out (0114). */
 const mayLack = (prop: CodeProp): boolean => prop.type === "text" && (prop.default === "" || (prop.default === undefined && prop.optional));
@@ -117,26 +120,37 @@ const taken = (props: Record<string, string | boolean>): Record<string, string |
 /** Each mount without a text prop that is no words by default, beside the resting one it was taken from. An option prop is in a mount's values; a text prop is not. */
 const lacking = (raw: RawLook): { name: string; bare: RawNode | null; rest: RawNode | null }[] =>
   (raw.bare ?? []).filter((bare) => !bare.without!.startsWith(ALL) && !bare.without!.startsWith(OFF) && !(bare.without! in bare.values)).map((bare) => ({ name: bare.without!, bare: bare.root, rest: raw.mounts.find((mount) => mount.state === bare.state && !mount.flip && mount.width === bare.width && Object.entries(bare.values).every(([name, value]) => mount.values[name] === value))?.root ?? null }));
-/** The text props that are no words by default with which the component renders other elements than with none (0108). */
-export const wordless = (raw: RawLook): string[] => [...new Set(lacking(raw).filter(({ bare, rest }) => tree(bare) !== tree(rest)).map(({ name }) => name))];
+/** What an element shows, with the tags down to it. Not a field's placeholder: it takes no room of its own, and without one the field is the same (0236). */
+const told = (node: RawNode, into = ""): [string, string][] => ((at) => (!displayed(node) || node.tag === "::placeholder" ? [] : [...[node.text, shapesOf(node.svg)].filter(Boolean).map((one): [string, string] => [one, at]), ...node.children.flatMap((child) => told(child, at))]))(`${into}>${node.tag}`);
+/**
+ * Whether more changes without a text (`said`) than its own element going (0539): another text shows, another element stands in its place, or what stays looks different. Its
+ * element, left with no words, is no change. Nor is another tag for the whole component: a link with no address is a button.
+ */
+const turns = (raw: RawLook, component: CodeComponent, said: string, rest: RawNode, bare: RawNode): boolean => rest.tag === bare.tag && (
+  told(bare).some(([one]) => asked(component).has(one) && !told(rest).some(([other]) => other === one)) ||
+  differs(rest, bare, reader(raw), undefined, (a, b) => stays(1)(a, b).filter(([one, other]) => (other ? signs(other).length || signs(one).join() !== said || one.classes.join() !== other.classes.join() : one.tag !== "::placeholder"))));
+/** The text props that are no words by default without which more changes than they do (0108): the component has other elements, looks different, or says words of its own there. Not one without which it shows nothing. */
+export const wordless = (raw: RawLook, component: CodeComponent): string[] => [...new Set(lacking(raw).filter(({ name, bare, rest }) => {
+  const [said, plain] = [marker(name, component), (one: string) => one.split(marker(name, component)).join("").replace(/\s+/g, "")];
+  return bare && rest && (tree(bare) !== tree(rest) || turns(raw, component, said, rest, bare) || told(bare).some(([one]) => !told(rest).some(([other]) => plain(other) === plain(one))));
+}).map(({ name }) => name))];
 // A field's placeholder takes no room of its own: without one the field is the same (0236).
 const tree = (node: RawNode | null): string => (node ? `${node.tag}(${node.children.filter((child) => child.tag !== "::placeholder").map(tree).join()})` : "");
 /**
- * For each text prop a component leaves an element out without, and shows none in its place: the true/false prop that says whether it is given
- * (0236). Only as many as leave the contract's reach what it is: each is one more mount of every combination.
+ * For each text prop a component leaves an element out without, or looks different without: the true/false prop that says whether it is given
+ * (0236, 0539). Only as many as leave the contract's reach what it is: each is one more mount of every combination.
  */
 export function leavable(raw: RawLook, component: CodeComponent, disabledProp: string, switches: string[], reach: number | undefined): CodeProp[] {
   const gone = (from: RawNode, to: RawNode): boolean => {
     const all = seen(from), some = (one: Seen): boolean => (one.visible !== undefined && displayed(one.node) && one.node.tag !== "::placeholder") || one.children.some(some);
-    mergeFlip(all.children, to, "", true);
+    mergeFlip(all, to, "", true, true);
     return some(all);
   };
-  // Words that stand in other elements once the text is gone: a title with no box around it. A property that hides the box would take them along.
-  const words = (node: RawNode, into: string): [string, string][] => ((at) => [...(node.text && displayed(node) ? [[node.text, at] as [string, string]] : []), ...(displayed(node) ? node.children.flatMap((child) => words(child, at)) : [])])(`${into}>${node.tag}`);
-  const moved = (from: RawNode, to: RawNode): boolean => ((was, is) => is.some(([text]) => was.some(([other]) => other === text) && !is.some(([same, at]) => same === text && was.some(([other, stood]) => other === text && stood === at))))(words(from, ""), words(to, ""));
+  // What stands in other elements once the text is gone: a title with no box around it. A property that hides the box would take it along.
+  const moved = (from: RawNode, to: RawNode): boolean => ((was, is) => is.some(([text]) => was.some(([other]) => other === text) && !is.some(([same, at]) => same === text && was.some(([other, stood]) => other === text && stood === at))))(told(from), told(to));
   return lacking(raw).reduce<CodeProp[]>((list, { name, bare, rest }) => {
     const more = [...list, { name: whether(name), type: "boolean" as const, default: true, optional: true }];
-    const fits = !list.some((one) => one.name === whether(name)) && bare !== null && rest !== null && gone(rest, bare) && !gone(bare, rest) && !moved(rest, bare);
+    const fits = !list.some((one) => one.name === whether(name)) && bare !== null && rest !== null && !moved(rest, bare) && (gone(rest, bare) || turns(raw, component, marker(name, component), rest, bare));
     return fits && reachFor({ ...component, props: [...component.props, ...more] }, disabledProp, switches) === reach ? more : list;
   }, []);
 }
@@ -197,14 +211,27 @@ function pairs(raw: RawLook, fits: (mount: RawMount) => boolean, state?: string,
   });
 }
 const everyNode = (node: RawNode | null): RawNode[] => (node ? [node, ...node.children.flatMap(everyNode)] : []);
+/** What an element shows: its words and its drawings, with those of what is in it. The same in two mounts say that it is the same element (0537). */
+const signs = (node: RawNode): string[] => everyNode(node).flatMap(({ text, svg }) => [text, shapesOf(svg)].filter(Boolean));
 /** The CSS properties the fields are made of: CSS_PROPS lists them first, then what is only watched. */
 const MADE_OF = CSS_PROPS.slice(0, CSS_PROPS.indexOf("text-shadow"));
+/** What some fields are told from besides, with those fields: a change there counts where the part has one of them and it then says something else (0433). */
+const LATER: [props: string[], fields: string[]][] = [
+  ...[...UNDERLINE, FONT_AXES, ...BLURS, "flex-wrap"].map((one): [string[], string[]] => [[one], [one]]), [["text-underline-position"], [UNDERLINE[3]]], [["flex-basis", "flex-shrink"], ["width", "height"]],
+  [["background-size", "background-repeat", "background-position", "object-fit"], ["background-image"]], [["transform", "transform-origin", "translate", "rotate"], ["rotate", ...INSETS]],
+];
 /** A part that has an element of its own: the root, any part with a selector, and a component (0167). A text with none is in its box's element. */
 const own = ({ parent, part }: Pick<FlatPart, "parent" | "part">): boolean => parent === undefined || part.bindings?.code?.selector !== undefined || part.component !== undefined;
+export { own as hasElement };
 /** The width of one border side. A side with no line has none, whatever its width says. */
 const sideWidth = ({ styles }: RawNode, side: string): string => (/^(none|hidden)$/.test(styles[`border-${side}-style`] ?? "") ? "0px" : (styles[`border-${side}-width`] ?? ""));
-/** Whether two elements, or any two elements at the same place under them, differ in what the fields are made of, or are another drawing (0139). */
-function differs(a: RawNode, b: RawNode, deep = true): boolean {
+/** The children of two elements that go together, by their place. Where one has more than the other, that is a change. */
+const inPlace = (a: RawNode, b: RawNode): [RawNode, RawNode?][] => (a.children.length === b.children.length ? a.children.map((child, i) => [child, b.children[i]]) : [[a]]);
+/**
+ * Whether two elements, or any two that go together under them, differ in what the fields are made of, or show another drawing (0139), picture or words.
+ * `lent`: the words that are a text prop's; left out, words are not asked.
+ */
+export function differs(a: RawNode, b: RawNode, read: Read, lent?: string[], pair = inPlace, up?: [RawNode, RawNode]): boolean {
   // An outline with no line, or the browser's own focus ring, is no outline, whatever its width and color say.
   const ring = ({ styles }: RawNode): string => (/^(none|auto)$/.test(styles["outline-style"] ?? "none") ? "" : MADE_OF.filter((prop) => prop.startsWith("outline")).map((prop) => styles[prop]).join());
   const changed = MADE_OF.some((prop) => {
@@ -212,35 +239,53 @@ function differs(a: RawNode, b: RawNode, deep = true): boolean {
     const side = /^border-(\w+)-color$/.exec(prop)?.[1];
     return a.styles[prop] !== b.styles[prop] && (side === undefined || sideWidth(a, side) !== "0px" || sideWidth(b, side) !== "0px");
   });
-  return changed || !sameShapes(a.svg, b.svg) || (deep && (a.children.length !== b.children.length || a.children.some((child, i) => differs(child, b.children[i]!))));
+  // The two are one part, of the kind `partOf` makes of them: a text alone has none of a box's fields, a box with no words none of a text's, a drawing few of either.
+  const [drawn, words] = [[a, b].some((one) => one.svg !== undefined), [a, b].some((one) => one.text !== "")];
+  const kinds = (): PartKind[] => (up && (drawn || a.made) ? [drawn ? "icon" : "instance"] : [...(words ? ["text" as const] : []), ...(!up || !words || [a, b].some((one) => one.children.length > 0 || boxed(one)) ? ["box" as const] : [])]);
+  const later = LATER.some(([props, fields]) => props.some((prop) => a.styles[prop] !== b.styles[prop]) && fields.some((field) => {
+    const [x, y] = [read(a, field, true, up?.[0]), read(b, field, true, up?.[1])];
+    // How an underline is drawn counts where there is one. Where neither look can be said nothing changes, and what no field can say of a transform is named as that.
+    return !same(x, y) && kinds().some((kind) => fieldsOf(kind).includes(field)) && (!field.startsWith("text-") || a.styles["text-decoration-line"] === "underline") && (props[0] === "transform" ? "value" in x && "value" in y : "value" in x || "value" in y);
+  }));
+  // Words count where somebody sees them (0437). A text that shows a prop has none of its own: those in place of a prop's are named.
+  const heard = [a, b].some(displayed) ? lent : undefined;
+  const said = heard !== undefined && a.text !== b.text && (a.text === "" || b.text === "" || heard.includes(a.text) === heard.includes(b.text));
+  // Those in another contract's component are its own (0167): an instance has the same ones in every variant.
+  return changed || later || said || a.picture !== b.picture || !sameShapes(a.svg, b.svg) || pair(a, b).some(([one, other]) => !other || differs(one, other, read, one.made ? undefined : heard, one.made && lent ? inPlace : pair, [a, b]));
 }
+/** What kind of element it is: its tag. A box around a margin has the classes of what is in it, and its tag last: it is the same box only around the same tag (0440). */
+const kindOf = (node: RawNode): string => (node.tag === "margin" ? `margin ${node.classes.at(-1)}` : node.tag);
+const sign = (node: RawNode): string => `${node.tag}.${node.classes.join(".")}(${node.text}${shapesOf(node.svg)}${node.picture ?? ""}${node.children.map(sign).join(",")})`;
 /**
- * The true/false props that change how the component looks without bringing or taking away an element.
- * A true/false property in Figma can only show and hide, so such a prop is drawn as a variant.
+ * The elements there in both mounts (0343): children paired by all that is in them, words and drawings too, else by tag and classes, else by the most classes shared, and last by
+ * their place where both have as many of the tag (a compiler that names every value has other classes for each). One with none is brought or taken. What the mount with
+ * the prop off alone shows (`off`: the first or the second) goes with nothing (0539): a property in Figma shows a layer where it is on, and hides none.
+ */
+const stays = (off: 0 | 1) => (a: RawNode, b: RawNode): [RawNode, RawNode?][] => {
+  const [free, twins, of] = [[...b.children], new Map<RawNode, RawNode>(), (node: RawNode, child: RawNode) => node.children.filter((one) => kindOf(one) === kindOf(child))];
+  const pair = (child: RawNode, other?: RawNode) => other && free.includes(other) && twins.set(child, free.splice(free.indexOf(other), 1)[0]!);
+  for (const child of a.children) pair(child, free.find((other) => sign(other) === sign(child)));
+  for (const child of a.children.filter((one) => !twins.has(one))) {
+    // A class every element of its tag beside it has tells nothing.
+    const kin = of(a, child);
+    const shared = (other: RawNode) => (kindOf(other) === kindOf(child) ? other.classes.filter((name) => child.classes.includes(name) && (kin.length < 2 || !kin.every((one) => one.classes.includes(name)))).length : -1);
+    pair(child, free.find((other) => other.tag === child.tag && other.classes.join(" ") === child.classes.join(" ")) ?? free.filter((other) => shared(other) > 0).sort((x, y) => shared(y) - shared(x))[0]);
+  }
+  for (const child of a.children.filter((one) => !twins.has(one))) if (of(a, child).length === of(b, child).length) pair(child, of(b, child)[of(a, child).indexOf(child)]);
+  // Those that stand in another order, its own words among them, are a change as well (0544): a property in Figma moves no layer.
+  const order = lineup(b), places = lineup(a).map((one) => order.indexOf(one && twins.get(one)!)).filter((at) => at > -1);
+  if (places.some((at, i) => at < places[i - 1]!)) return [[a]];
+  return [...twins, ...(off ? free : a.children.filter((one) => !twins.has(one))).filter(displayed).map((one): [RawNode] => [one])];
+};
+/**
+ * The true/false props that change how the component looks, or take an element away (0539). A true/false property
+ * in Figma can only show a layer where it is on, so such a prop is drawn as a variant.
  */
 export function restyling(raw: RawLook, component: CodeComponent, disabledProp: string): string[] {
-  // What is in another contract's component is its own (0167): it is one element here, whatever the prop brings in it.
-  const shape = (node: RawNode): string => `${node.tag}(${node.children.map((child) => (child.made ? `${child.tag}:${child.made.id}` : shape(child))).join(",")})`;
-  // An element there in both mounts that changes (0343): children paired by all that is in them, else by tag and classes, else by the most classes shared;
-  // one with none is brought or taken.
-  const sign = (node: RawNode): string => `${node.tag}.${node.classes.join(".")}(${node.children.map(sign).join(",")})`;
-  const stays = (a: RawNode, b: RawNode): boolean => {
-    if (differs(a, b, false) || (a.text === "") !== (b.text === "")) return true;
-    const free = [...b.children];
-    return a.children.some((child) => {
-      // A class every element of its tag beside it has tells nothing.
-      const kin = a.children.filter((one) => one.tag === child.tag);
-      const shared = (other: RawNode) => (other.tag === child.tag ? other.classes.filter((name) => child.classes.includes(name) && (kin.length < 2 || !kin.every((one) => one.classes.includes(name)))).length : -1);
-      const same = free.find((other) => sign(other) === sign(child)) ?? free.find((other) => other.tag === child.tag && other.classes.join(" ") === child.classes.join(" "));
-      const best = same ?? free.filter((other) => shared(other) > 0).sort((x, y) => shared(y) - shared(x))[0];
-      return best !== undefined && [free.splice(free.indexOf(best), 1), stays(child, best)][1];
-    });
-  };
-  return flagsOf(component, disabledProp).map((flag) => flag.name).filter((flag) => {
-    const both = pairs(raw, (mount) => mount.flip === flag);
-    // One that brings or takes an element is a variant too where it changes an element that stays (0336, 0343): 0124 shows such a part by combination.
-    return both.length > 0 && (both.every(([rest, on]) => shape(rest) === shape(on)) ? both.some(([rest, on]) => differs(rest, on)) : both.some(([rest, on]) => stays(rest, on)));
-  });
+  const [read, lent] = [reader(raw), [...asked(component).keys()]];
+  // One that brings or takes an element is a variant too where it changes an element that stays (0336, 0343): 0124 shows such a part by combination.
+  // What another contract's component has in it is its own (0167): whatever the prop brings there, an instance in Figma shows by its variant.
+  return flagsOf(component, disabledProp).filter(({ name, default: on }) => pairs(raw, (mount) => mount.flip === name).some(([rest, flipped]) => differs(rest, flipped, read, lent, stays(on === true ? 1 : 0)))).map((flag) => flag.name);
 }
 /**
  * Which of the forced states change anything the look carries, anywhere in the component, in any mount: also where a true/false prop is
@@ -248,10 +293,10 @@ export function restyling(raw: RawLook, component: CodeComponent, disabledProp: 
  * A press is held against hover, not rest: the reader forces both at once.
  */
 export function stateChanges(raw: RawLook): Partial<Record<"hover" | "active" | "focus-visible", boolean>> {
-  const changes: ReturnType<typeof stateChanges> = {};
+  const [changes, read]: [ReturnType<typeof stateChanges>, Read] = [{}, reader(raw)];
   for (const state of FORCED) {
     const mounted = pairs(raw, (mount) => mount.state === state, state === "active" ? "hover" : REST, true);
-    if (mounted.length) changes[state] = mounted.some(([before, forced]) => differs(before, forced));
+    if (mounted.length) changes[state] = mounted.some(([before, forced]) => differs(before, forced, read, []));
   }
   return changes;
 }
@@ -284,6 +329,8 @@ const same = (a: Got, b: Got): boolean => JSON.stringify(a) === JSON.stringify(b
  */
 const SHOWN = "dsc-shown-as";
 const laysOut = (node: RawNode): string => node.styles[SHOWN] ?? node.styles["display"] ?? "";
+/** Whether an element is in a line as words are. It takes no size there, which a drawing and an image do. */
+const inlined = (node: RawNode): boolean => laysOut(node) === "inline" && node.svg === undefined && node.tag !== "img";
 /** Whether an element is displayed in its mount: it, and everything that holds it (`UNDER`, which `codeLook` notes on what lies in an element that is not). One answer, for a part and for what is in it. */
 const UNDER = "dsc-under-hidden";
 const displayed = (node: RawNode): boolean => node.styles["display"] !== "none" && node.styles[UNDER] === undefined;
@@ -345,7 +392,7 @@ const wordsAt = (node: RawNode): number => (node.children[0]?.tag === "::before"
 const acrossIn = (box: RawNode): number | undefined => {
   const [axis, sides] = along(box)[0] === "margin-top" ? [0, ["left", "right"]] as const : [1, ["top", "bottom"]] as const;
   const size = laidOut(box)[axis];
-  return size === undefined ? undefined : sides.flatMap((side) => [`padding-${side}`, `border-${side}-width`]).reduce((left, prop) => left - (pxOf(box.styles[prop] ?? "") ?? 0), size);
+  return size === undefined ? undefined : sides.flatMap((side) => [box.styles[`padding-${side}`], sideWidth(box, side)]).reduce((left, room) => left - (pxOf(room ?? "") ?? 0), size);
 };
 /** A box's items in the order they stand in, with null where its own words stand among them. */
 function lineup(node: RawNode): (RawNode | null)[] {
@@ -364,14 +411,16 @@ function lineup(node: RawNode): (RawNode | null)[] {
 const tallIn = (node: RawNode, child: RawNode): boolean => {
   const px = (one: RawNode, field: string) => parseFloat(one.styles[field] ?? "") || 0;
   // Words inside an inline element of their own count for one that has none of its own (0370).
-  return child.styles["display"] === "inline" && (child.text !== "" || (child.children.length > 0 && child.children.every((one) => tallIn(node, one)))) && (child.styles["vertical-align"] ?? "baseline") === "baseline" && px(node, "line-height") > 0 && px(child, "line-height") >= px(node, "line-height") && px(child, "font-size") >= px(node, "font-size");
+  return child.styles[LINED] !== undefined && child.styles["display"] === "inline" ? true : child.styles["display"] === "inline" && (child.text !== "" || (child.children.length > 0 && child.children.every((one) => tallIn(node, one)))) && (child.styles["vertical-align"] ?? "baseline") === "baseline" && px(node, "line-height") > 0 && px(child, "line-height") >= px(node, "line-height") && px(child, "font-size") >= px(node, "font-size");
 };
+const drawnIn = (child: RawNode): boolean => child.styles["display"] === "inline" && (child.svg !== undefined || child.tag === "img");
 const stacks = (node: RawNode): boolean => {
   const block = (child?: RawNode) => !child || BLOCKS.test(child.styles["display"] ?? "");
   // A box in the line between blocks has a line to itself, where the element has no words of its own: it stands as a block does.
   // So do words in the line, where the line is as high as their own line height (0298): at least the box's line height and font size.
   const tall = (child: RawNode) => tallIn(node, child);
-  const alone = (child: RawNode, i: number, all: RawNode[]) => node.text === "" && (/^inline-/.test(child.styles["display"] ?? "") || tall(child)) && block(all[i - 1]) && block(all[i + 1]);
+  // And a drawing or an image, which stands in the line as such a box does (0503).
+  const alone = (child: RawNode, i: number, all: RawNode[]) => node.text === "" && (/^inline-/.test(child.styles["display"] ?? "") || drawnIn(child) || tall(child)) && block(all[i - 1]) && block(all[i + 1]);
   return !isFlex(node) && (node.text === "" || worded(node)) && /^(block|inline-block|list-item|flow-root|inline)$/.test(laysOut(node)) && flow(node).some((child) => block(child)) &&
     flow(node).every((child, i, all) => (block(child) || alone(child, i, all)) && (child.styles["float"] ?? "none") === "none");
 };
@@ -448,7 +497,8 @@ function lane(node: RawNode): Lane | { cant: string } | undefined {
   // Chrome answers `flow-start` and `flow-end` for `flex-start` and `flex-end` here too (0358).
   const at = (word = "normal") => (/^(flex-|flow-)?(start|end)$|^center$/.test(word) ? word.replace(/^(flex|flow)-/, "") : undefined);
   const [selves, length] = column ? [["align-self", "justify-self"], "height"] : [["justify-self", "align-self"], "width"];
-  const said = lineup(node).map((item) => (item && (item.styles[selves[1]!] ?? "auto") !== "auto" ? item.styles[selves[1]!] : cell));
+  const its = (item: RawNode | null | undefined, prop: string) => (item && (item.styles[prop] ?? "auto") !== "auto" ? item.styles[prop] : undefined);
+  const said = lineup(node).map((item) => its(item, selves[1]!) ?? cell);
   const snug = SNUG.test(s[column ? "width" : "height"] ?? "");
   // So does one whose every item is laid out at one size across, the track's: each stands the same anywhere in its cell (0361).
   const acrossOf = new Set(lineup(node).map((item) => item && laidOut(item)[column ? 0 : 1]));
@@ -472,12 +522,12 @@ function lane(node: RawNode): Lane | { cant: string } | undefined {
     const track = pxOf(kind) ?? (count === 1 ? ((sides) => (pxOf(s[column ? "block-size" : "inline-size"] ?? "") ?? NaN) - (s["box-sizing"] === "border-box" ? sides.reduce((sum, side) => sum + (pxOf(s[`padding-${side}`] ?? "") ?? 0) + (pxOf(sideWidth(node, side)) ?? 0), 0) : 0))(column ? ["top", "bottom"] : ["left", "right"]) : undefined);
     const pinned = (own !== undefined && pxOf(kind) !== undefined && (loose(places[0]) || /^(flex-)?start$/.test(places[0] ?? ""))) || (!!item && Math.abs((laidOut(item)[column ? 1 : 0] ?? NaN) - (track ?? NaN)) < 0.01);
     if (kind !== "hug" && !pinned && (!(fills || starts) || (!(starts && own) && (item!.styles[length] ?? "auto") !== "auto"))) return no("an item of its grid does not fill its track");
-    if (item) sizes.set(item, [starts || pinned ? (own ?? "hug") : kind, stretches && !pack ? "fill" : "hug"]);
+    if (item) sizes.set(item, [starts || pinned ? (own ?? (fills ? kind : "hug")) : kind, stretches && !pack ? "fill" : "hug"]);
     // The room its track leaves after it, or takes back where it is larger, is room before the next item (0356).
     if (item && pinned) spill.set(item, pxOf(kind)! - (laidOut(item)[column ? 1 : 0] ?? pxOf(kind)!));
   }
   const fill = kinds.includes("fill");
-  return { column, sizes, spill, align: pack ?? cell ?? "normal", justify: fill ? "normal" : !loose(packed) ? packed! : count === 1 ? (inCell ?? "normal") : "normal", shares: !fill && loose(packed) && count > 1 && kinds.includes("hug") };
+  return { column, sizes, spill, align: pack ?? (count === 1 ? its(lineup(node)[0], selves[1]!) : undefined) ?? cell ?? "normal", justify: fill ? "normal" : !loose(packed) ? packed! : count === 1 ? (its(lineup(node)[0], selves[0]!) ?? inCell ?? "normal") : "normal", shares: !fill && loose(packed) && count > 1 && kinds.includes("hug") };
 }
 /** The columns of a grid with more than one row and more than one column, whose items fill the cells in their order, a row at a time (0182). */
 function celled(node: RawNode): string | undefined {
@@ -505,23 +555,31 @@ function lines(node: RawNode): { lined: string[]; main: string[] } {
   return { lined, main: lined.filter((side) => node.styles[`border-${side}-color`] === most) };
 }
 /**
- * Whether a flex box has two items that an auto margin between them pushes to its two ends, with no other room between them.
- * Figma's word for that is space-between, and it puts nothing between two such items in a frame that hugs. So a gap or another margin there is another thing.
+ * Whether a flex box has two items that an auto margin between them pushes to its two ends. Figma's word for that is space-between. Other room
+ * between them is their gap (0506), as beside space-between written by itself.
  */
 function apart(node: RawNode): boolean {
   const [line, [before, after]] = [lineup(node), along(node)];
-  if (!isFlex(node) || line.length !== 2) return false;
-  const [first, second] = line;
-  const facing = [...(first ? [first.styles[after]] : []), ...(second ? [second.styles[before]] : [])];
-  const outer = [first?.styles[before], second?.styles[after]];
-  const none = (value = "0px") => pxOf(value.replace(/^normal$/, "0px")) === 0;
-  return facing.includes("auto") && facing.every((margin) => margin === "auto" || none(margin)) && !outer.includes("auto") && none(node.styles[before === "margin-top" ? "row-gap" : "column-gap"]);
+  if (!isFlex(node) || line.length !== 2 || grown(line)) return false;
+  return [line[0]?.styles[after], line[1]?.styles[before]].includes("auto") && ![line[0]?.styles[before], line[1]?.styles[after]].includes("auto");
 }
+/** Whether an item of a line grows: it takes the room there, and leaves none to an auto margin. */
+const grown = (line: (RawNode | null)[]): boolean => line.some((item) => Number(item?.styles["flex-grow"] ?? 0) > 0);
 /** Where auto margins at the ends of a flex box's line put the whole line (0239): one before its first item at the far end, one at both ends in the middle. */
 function endedBy(node: RawNode): string | undefined {
   const [line, [before, after]] = [lineup(node), along(node)];
   if (!isFlex(node) || reversed(node) || !line.length || line.some((item, k) => (k > 0 && item?.styles[before] === "auto") || (k < line.length - 1 && item?.styles[after] === "auto"))) return undefined;
   return line[0]?.styles[before] !== "auto" ? undefined : line[line.length - 1]?.styles[after] === "auto" ? "center" : "flex-end";
+}
+/**
+ * What a stylesheet puts first or last in a row, with a margin at that end (the mark between the links of a path). No box can stand around it: where the
+ * row's box has no padding there, the margin is that padding (0507).
+ */
+function edging(node: RawNode, side: string): RawNode | undefined {
+  if ((node.styles[`padding-${side}`] ?? "0px") !== "0px" || !(isFlex(node) || runs(node))) return undefined;
+  const [line, ends] = [lineup(node), along(node)];
+  const item = ends[0] === `margin-${side}` ? line[0] : ends[1] === `margin-${side}` ? line[line.length - 1] : undefined;
+  return item && isPseudo(item.tag) && (pxOf(item.styles[`margin-${side}`] ?? "") ?? 0) > 0 ? item : undefined;
 }
 /** The CSS properties one field of an element is made from. A word is never a token, so it names none. A border's color is that of most of the sides that have a line. */
 function madeOf(node: RawNode, field: string): string[] {
@@ -566,11 +624,43 @@ const TO: Record<string, Gradient["angle"]> = {
   // A browser names the side first. A contract names a corner as people do.
   "to right top": "to top right", "to right bottom": "to bottom right", "to left bottom": "to bottom left", "to left top": "to top left",
 };
+type Stops = Gradient["stops"];
+/** A color in oklab as its styles state it, which can be one no screen has: cut to red, green and blue it mixes to other colors (0489). */
+function oklab(text: string): number[] {
+  const [, kind, ...said] = /^okl(ab|ch)\((\S+) (\S+) ([^\s)]+)/.exec(text) ?? [], [l, c, h] = said.map((one) => Number(one) || 0) as [number, number, number];
+  if (kind) return kind === "ab" ? [l, c, h] : [l, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)];
+  const { r, g, b } = cssColor(text)!, by = (rows: number[][], from: number[]) => rows.map((row) => row.reduce((sum, one, i) => sum + one * from[i]!, 0));
+  const light = [r / 255, g / 255, b / 255].map((one) => (one <= 0.04045 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4));
+  return by([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099], [0.0259040371, 0.7827717662, -0.808675766]], by([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], light).map(Math.cbrt));
+}
+/**
+ * The colors of a gradient, each at its place, with more of them between two that a browser mixes another way than Figma, which mixes red, green, blue and
+ * opacity each by itself (0489): a browser mixes them by how opaque each is, and in oklab once one of them is told in another form than rgb. Two whose mixes
+ * are nowhere further apart than `seen`, of 255, stay as they are; others are cut where the two are furthest apart, until they are no more than 8 apart, a
+ * step the picture check takes for nothing (0335).
+ */
+function mixed(tints: string[], at: number[], perceived: boolean, seen: number, tokens: (string | undefined)[] = []): Stops {
+  const [colors, way] = [tints.map((tint) => cssColor(tint)!), perceived || tints.some((tint) => !tint.startsWith("rgb")) ? "oklab(" : "color(srgb "];
+  const told = way === "oklab(" ? tints.map(oklab) : colors.map(({ r, g, b }) => [r / 255, g / 255, b / 255]);
+  return colors.flatMap((color, n) => {
+    const [before, own, from, span] = [colors[n - 1], { color, at: at[n]!, ...(tokens[n] !== undefined && { token: tokens[n]! }) }, at[n - 1]!, at[n]! - at[n - 1]!];
+    // One that fades from nothing has its own color all the way. Two in rgb are what the tool writes for a designer's: taken for as true, however far apart.
+    if (!before?.a || !color.a || !(span > 0) || (way !== "oklab(" && (before.a === color.a || seen > 8))) return [own];
+    const all = Array.from({ length: 101 }, (_, i): Rgba => ((a, b) => ({ ...cssColor(`${way}${told[n]!.map((one, k) => (told[n - 1]![k]! * a + one * b) / (a + b)).join(" ")})`)!, a: (a + b) / 100 }))(before.a * (100 - i), color.a * i));
+    for (let [puts, most] = [[0, 100], seen]; ; most = 8) {
+      const plain = (i: number, key: "r" | "g" | "b") => ((p, q) => all[p]![key] + ((all[q]![key] - all[p]![key]) * (i - p)) / (q - p))(puts.filter((put) => put < (i || 1)).at(-1)!, puts.find((put) => put >= (i || 1))!);
+      const off = all.map((one, i) => one.a * Math.max(...(["r", "g", "b"] as const).map((key) => Math.abs(one[key] - plain(i, key)))));
+      const worst = Math.max(...off);
+      if (worst <= most) return [...puts.slice(1, -1).map((put) => ({ color: all[put]!, at: from + (span * put) / 100 })), own];
+      puts = [...puts, off.indexOf(worst)].sort((p, q) => p - q);
+    }
+  });
+}
 /**
  * A gradient repeated along its line, written out over the box as one that is not (0364): Figma has no repeated gradient. Its background may be
  * larger than the box and moved where it covers it: the box shows the same stripes, further along the line.
  */
-function unrolled(inner: string, size: string, where: string, s: Record<string, string>): { angle: number; stops: { color: Rgba; at: number }[] } | string {
+function unrolled(inner: string, size: string, where: string, s: Record<string, string>, seen: number, tokens: (string | undefined)[]): { angle: number; stops: Stops } | string {
   const [bw, bh, pieces] = [pxOf(s["inline-size"] ?? ""), pxOf(s["block-size"] ?? ""), commas(inner)];
   const turn = /^(-?[\d.]+)deg$/.exec(pieces[0] ?? "");
   if (!bw || !bh || !turn) return "its gradient is repeated, which is written out only at an angle in degrees over a box of a known size";
@@ -585,28 +675,53 @@ function unrolled(inner: string, size: string, where: string, s: Record<string, 
   const at = stops.map((stop, i) => (stop?.[2] !== undefined ? Number(stop[2]) * (stop[3] === "px" ? 1 : long / 100) : i === 0 ? 0 : i === stops.length - 1 ? long : NaN));
   const [tints, period] = [stops.map((stop) => cssColor(stop?.[1] ?? "")), at.at(-1)! - at[0]!];
   if (stops.length < 2 || tints.some((tint) => !tint) || at.some(Number.isNaN) || !(period > 0) || short / period > 200) return "its gradient is repeated in a way the tool does not write out";
-  const out: { color: Rgba; at: number }[] = [];
-  for (let k = Math.floor((offset - at.at(-1)!) / period); at[0]! + k * period <= offset + short; k++) at.forEach((one, i) => out.push({ color: tints[i]!, at: ((one + k * period - offset) / short) * 100 }));
-  return { angle: ((Number(turn[1]) % 360) + 360) % 360, stops: piece(out) };
+  const [out, once]: Stops[] = [[], mixed(stops.map((stop) => stop![1]!), at, false, seen, tokens)];
+  for (let k = Math.floor((offset - at.at(-1)!) / period); at[0]! + k * period <= offset + short; k++) for (const one of once!) out!.push({ ...one, at: ((one.at + k * period - offset) / short) * 100 });
+  return { angle: ((Number(turn[1]) % 360) + 360) % 360, stops: piece(out!) };
 }
-/** The stops of a line that runs past 0% and 100%, cut off there, with the colors the line has at the two cuts (0181). */
-function piece(stops: { color: Rgba; at: number }[]): { color: Rgba; at: number }[] {
-  const tint = (at: number): Rgba => {
+/**
+ * A gradient in a tile smaller than its box along the line it runs on, and as large as it across, laid again beside itself: the same gradient repeated along that line, on a
+ * background of whole tiles that covers the box (0573). A shimmer over a button is often one.
+ */
+function tiled(one: string, size: string, again: string, where: string, s: Record<string, string>, names: (string | undefined)[]): { inner: string; size: string; where: string; names: (string | undefined)[] } | undefined {
+  const pieces = commas(/^linear-gradient\((.*)\)$/.exec(one)?.[1] ?? "");
+  const turn = { "to top": 0, "to right": 90, "to bottom": 180, "to left": 270 }[pieces[0]!] ?? (/^-?[\d.]+deg$/.test(pieces[0]!) ? ((parseFloat(pieces[0]!) % 360) + 360) % 360 : 180);
+  const [stops, k] = [pieces.slice(/^(to |-?[\d.]+deg$)/.test(pieces[0]!) ? 1 : 0), turn % 180 === 90 ? 0 : 1];
+  const box = ["inline-size", "block-size"].map((side) => pxOf(s[side] ?? "") ?? 0), [along, across] = [box[k]!, box[1 - k]!];
+  const tile = box.map((side, i) => ((said) => (said === "auto" ? side : /%$/.test(said) ? (parseFloat(said) / 100) * side : (pxOf(said) ?? NaN)))(size.split(" ")[i] ?? "auto"));
+  const at = where.split(" ").map((said, i) => (/%$/.test(said) ? (parseFloat(said) / 100) * (box[i]! - tile[i]!) : (pxOf(said) ?? NaN)));
+  if (stops.length < 2 || turn % 90 !== 0 || !new RegExp(`^repeat(-${"xy"[k]}| no-repeat)?$`).test(again) || !(tile[k]! > 0.5 && tile[k]! < along - 0.01) || Math.abs(tile[1 - k]! - across) > 0.01 || !(Math.abs(at[1 - k]!) < 0.01) || !Number.isFinite(at[k]!)) return undefined;
+  const from = (((at[k]! % tile[k]!) + tile[k]!) % tile[k]!) - tile[k]!, large = Math.ceil((along - from) / tile[k]! + 0.001) * tile[k]!;
+  const read = stops.map((stop, i) => ((m) => ({ name: names[i], color: m?.[1] ?? stop, at: m?.[2] === undefined ? (i === 0 ? 0 : i === stops.length - 1 ? tile[k]! : NaN) : m[3] === "px" ? Number(m[2]) : (Number(m[2]) / 100) * tile[k]! }))(/^(.+?\)|#[0-9a-f]+)(?: (-?[\d.]+)(%|px))?$/.exec(stop)));
+  const all = [...(read[0]!.at > 0 ? [{ ...read[0]!, at: 0 }] : []), ...read, ...(read.at(-1)!.at < tile[k]! ? [{ ...read.at(-1)!, at: tile[k]! }] : [])];
+  return all.some((stop) => !(stop.at >= 0 && stop.at <= tile[k]!)) ? undefined : { inner: [`${turn}deg`, ...all.map((stop) => `${stop.color} ${stop.at}px`)].join(", "), size: k ? `100% ${large}px` : `${large}px 100%`, where: k ? `0px ${from}px` : `${from}px 0px`, names: all.map((stop) => stop.name) };
+}
+/** The elements whose gradient was read so. */
+const LAID_OUT = new WeakSet<RawNode>();
+/** The stops of a line that runs past 0% and 100%, cut off there, with the colors the line has at the two cuts (0181): a token where it is one there. */
+function piece(stops: Stops): Stops {
+  const tint = (at: number): Omit<Stops[number], "at"> => {
     const after = stops.findIndex((stop) => stop.at > at);
     const [a, b] = [stops[(after < 0 ? stops.length : after) - 1] ?? stops[0]!, after < 0 ? stops.at(-1)! : stops[after]!];
     const share = b.at > a.at ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 0;
-    return Object.fromEntries((Object.keys(a.color) as (keyof Rgba)[]).map((key) => [key, a.color[key] + (b.color[key] - a.color[key]) * share])) as unknown as Rgba;
+    // One that fades to or from nothing has its own color all the way (0489).
+    const [c, d] = [[a.color, b.color], [b.color, a.color]].map(([one, other]) => (one!.a ? one! : { ...other!, a: 0 })) as [Rgba, Rgba];
+    const token = share < 0.001 ? a.token : share > 0.999 ? b.token : a.token === b.token ? a.token : undefined;
+    return { color: Object.fromEntries((Object.keys(c) as (keyof Rgba)[]).map((key) => [key, c[key] + (d[key] - c[key]) * share])) as unknown as Rgba, ...(token !== undefined && { token }) };
   };
   const round = (at: number) => Math.round(at * 100) / 100;
-  return [{ color: tint(0), at: 0 }, ...stops.filter((stop) => stop.at > 0 && stop.at < 100).map((stop) => ({ ...stop, at: round(stop.at) })), { color: tint(99.999), at: 100 }];
+  return [{ ...tint(0), at: 0 }, ...stops.filter((stop) => stop.at > 0 && stop.at < 100).map((stop) => ({ ...stop, at: round(stop.at) })), { ...tint(99.999), at: 100 }];
 }
 /**
  * A box's backgrounds as a browser prints them, where each is a gradient along a line, "linear-gradient(90deg, rgb(...) 0%, rgb(...))",
  * or the plain one around the middle, "radial-gradient(rgb(...), rgb(...))".
- * A color with no place stands evenly between its neighbors, the first at 0% and the last at 100%, as CSS has it.
+ * A color with no place stands evenly between its neighbors, the first at 0% and the last at 100%, as CSS has it. `seen`: see `mixed`. With `tokens`, a color is
+ * the token whose marker stands in its place, where that is worth what the styles have (0587). One that is clear draws nothing, whatever it is called.
  */
-function gradients(node: RawNode): Got {
+function gradients(node: RawNode, seen = 8, tokens: Record<string, RawToken> = {}): Got {
   const [value, s] = [node.styles["background-image"] ?? "none", node.styles];
+  const tints = (text: string) => commas(/^[a-z-]+\((.*)\)$/.exec(text)?.[1] ?? "").flatMap((one) => /^[\w-]+\([^)]*\)/.exec(one)?.[0] ?? []), lent = commas(node.marked["background-image"] ?? "").map(tints);
+  const tokensOf = (one: string, nth: number) => tints(one).map((tint, i, all) => (lent[nth]?.length !== all.length ? undefined : Object.entries(tokens).find(([id, its]) => its.type === "color" && lent[nth]![i] === its.marker && tint !== its.marker && !/[\s,]/.test(id) && ((worth, own) => worth && own && own.a > 0 && color(worth) === color(own))(cssColor(its.resolved), cssColor(tint)))?.[0]));
   const list: Background[] = [];
   // An `img` shows its picture over whatever background it has. As large as its box it is the same as covering it, where its shape is the box's.
   if (node.picture !== undefined) {
@@ -625,11 +740,15 @@ function gradients(node: RawNode): Got {
     // Larger than its box along the line it runs on, it shows a piece of itself (0181): how much larger, and how far in that piece starts.
     // A size in pixels is the share of the box those pixels are (0259): the browser gives a `calc` so.
     const share = size!.split(" ").map((one, i) => ((n, box) => (/px$/.test(one) && n !== undefined && box ? `${(n / box) * 100}%` : one))(pxOf(one), pxOf(s[i ? "block-size" : "inline-size"] ?? ""))).join(" ");
-    const [spans, sits] = [/^([\d.]+)%(?: (?:([\d.]+)%|auto))?$/.exec(share), /^([\d.]+)% ([\d.]+)%$/.exec(where!)].map((found) => found?.slice(1).map((part) => Number(part ?? 100) / 100));
+    const spans = /^([\d.]+)%(?: (?:([\d.]+)%|auto))?$/.exec(share)?.slice(1).map((part) => Number(part ?? 100) / 100);
+    // A place in pixels is the share of the room it leaves those are, and none is the start (0509).
+    const spot = where!.split(" ").map((one, i) => ((n, box) => (/^[\d.]+%$/.test(one) ? parseFloat(one) / 100 : n === 0 ? 0 : n !== undefined && box && spans && spans[i] !== 1 ? n / (box * (1 - spans[i]!)) : NaN))(pxOf(one), pxOf(s[i ? "block-size" : "inline-size"] ?? "")));
+    const sits = spot.length === 2 && spot.every((one) => one >= 0) ? spot : undefined;
     const large = picture === undefined && spans && sits && spans.every((span) => span >= 1) && !spans.every((span) => span === 1) ? { spans, sits } : undefined;
-    const repeated = /^repeating-linear-gradient\((.*)\)$/.exec(one)?.[1];
-    if (repeated !== undefined) {
-      const out = unrolled(repeated, size!, where!, s);
+    const names = tokensOf(one, nth), repeated = /^repeating-linear-gradient\((.*)\)$/.exec(one)?.[1], rows = tiled(one, size!, again!, where!, s, names);
+    if (rows) LAID_OUT.add(node);
+    if (repeated !== undefined || rows) {
+      const out = unrolled(rows?.inner ?? repeated!, rows?.size ?? size!, rows?.where ?? where!, s, seen, rows?.names ?? names);
       if (typeof out === "string") return no(out);
       list.push(out);
       continue;
@@ -647,7 +766,9 @@ function gradients(node: RawNode): Got {
     }
     const [, shape, inner] = /^(linear|radial)-gradient\((.*)\)$/.exec(one) ?? [];
     if (inner === undefined) return no(`its background is not a picture of the bundle or a gradient along a line or around the middle (${one.length > 60 ? `${one.slice(0, 57)}...` : one})`);
-    const pieces = commas(inner);
+    // Said where a gradient of colors in rgb is to mix as one of newer colors does (0489).
+    const [pieces, way] = [commas(inner), /^(.*?) ?in oklab$/.exec(commas(inner)[0]!)?.[1]];
+    if (way !== undefined) pieces.splice(0, 1, ...(way ? [way] : []));
     const turn = /^(-?[\d.]+)deg$/.exec(pieces[0] ?? "");
     const angle = turn ? Number(turn[1]) : TO[pieces[0] ?? ""];
     // Anything said before the first color of a gradient around the middle moves it, sizes it or makes it a circle.
@@ -664,7 +785,7 @@ function gradients(node: RawNode): Got {
       const next = at.findIndex((place, j) => j > i && place !== undefined);
       at[i] = at[i - 1]! + (at[next]! - at[i - 1]!) / (next - i + 1);
     }
-    const stopped = tints.map((tint, i) => ({ color: tint!, at: Math.max(at[i]!, ...at.slice(0, i).map((place) => place!)) }));
+    const stopped = mixed(stops.map((stop) => stop![1]!), at.map((_, i) => Math.max(...at.slice(0, i + 1).map((place) => place!))), way !== undefined, seen, names);
     const runs = typeof angle === "string" ? angle : (((Math.round((angle ?? 180) * 100) / 100) % 360) + 360) % 360;
     if (large) {
       const way = [90, 270, 180, 0].indexOf(shape === "radial" || typeof runs === "string" ? -1 : runs);
@@ -686,6 +807,7 @@ function written(field: string, value: string): Got {
   if (field === "font-family") return firstFamily(value) ? got(firstFamily(value)) : no("it has no font family");
   if (field === "font-weight") return /^[1-9]\d{0,3}$/.test(value) ? got(value) : no(`its weight is not a whole number (${value})`);
   if (field === "box-shadow") return shadows(value);
+  if ((BLURS as readonly string[]).includes(field)) return got(blurOf(value) ? value : "none");
   if (field === "opacity") return /^\d*\.?\d+$/.test(value) ? got(num(Number(value))) : no(`its opacity is not a plain number (${value})`);
   const rgba = cssColor(value);
   if (field.endsWith("color")) return rgba ? got(color(rgba)) : no(`its color is not one the tool reads (${value})`);
@@ -700,26 +822,24 @@ function laidOut({ styles: s, ...node }: RawNode): (number | undefined)[] {
     return [pxOf(s[size!] ?? ""), ...more].reduce<number | undefined>((sum, one) => (sum === undefined || one === undefined ? undefined : sum + one), 0);
   });
 }
-/**
- * A corner in percent: a share of the box as laid out, of its width across and of its height down.
- * Where both come to one number of pixels the corner is round, and that number is its radius.
- */
+/** A corner in percent, or with a length for each way: a share of the box as laid out, of its width across and of its height down. */
+const rounds = (node: RawNode, value: string): (number | undefined)[] => laidOut(node).map((side, i, _, shares = value.match(/calc\([^)]*\)|\S+/g) ?? [value]) => {
+  const share = shares[i] ?? shares[0]!, [, part, sign, more] = /^(?:calc\()?([\d.]+)%(?: ([+-]) ([\d.]+)px\))?$/.exec(share) ?? [];
+  return part === undefined ? pxOf(share) : side === undefined ? undefined : Math.max(0, (side * Number(part)) / 100 + Number(`${sign ?? ""}${more ?? 0}`));
+});
+/** Where both come to one number of pixels the corner is round, and that number is its radius. */
 function corner(node: RawNode, value: string): Got {
-  const laid = laidOut(node);
-  const shares = value.split(" ");
-  const [across, down] = laid.map((side, i) => {
-    const share = shares[i] ?? shares[0]!;
-    return !share.endsWith("%") ? pxOf(share) : side === undefined ? undefined : (side * Number(share.slice(0, -1))) / 100;
-  });
-  if (across === undefined || down === undefined) return no(`its corner is a share of a size the browser does not give (${value})`);
-  return px(across) === px(down) ? got(px(across)) : no(`its corner is not round (${value} of a box ${px(laid[0]!)} wide and ${px(laid[1]!)} high)`);
+  const [across, down] = rounds(node, value);
+  if (across === undefined || down === undefined) return no(laidOut(node).some((side) => side === undefined) ? `its corner is a share of a size the browser does not give (${value})` : `its corner is not one radius in pixels (${value})`);
+  // One that is no quarter of a circle is as round as its shorter side lets it be (0572): Figma has no other corner, and what is as high as it is wide is a circle in both.
+  return got(px(Math.min(across, down)));
 }
 /** The two sides an element is held by along one direction, with the size between them. */
 const PAIRS = [["left", "right", "width"], ["top", "bottom", "height"]] as const;
-/** Whether an element is turned where it stands in the layout, and the browser leaves the room it then covers, as Figma does (0233): not at all, by 180 degrees, or by 90 where it is a square or its margins make up the difference. */
+/** Whether an element is turned where it stands in the layout, and the browser leaves the room it then covers, as Figma does (0233): not at all, by 180 degrees, by 90 where it is a square, or by any angle where its margins make up the difference (0583). */
 const roomy = (node: RawNode, [x, y, by]: readonly number[]): boolean =>
-  !lifted(node) && Math.hypot(x!, y!) < 0.05 && Math.abs(by! - Math.round(by! / 90) * 90) < 0.01 &&
-  (Math.abs(by!) < 45 || Math.abs(by!) > 135 || node.styles[SPUN] === "1" || (([w = NaN, h = NaN]) => Math.abs(w - h) < 0.1)(laidOut(node)));
+  !lifted(node) && Math.hypot(x!, y!) < 0.05 &&
+  (node.styles[SPUN] === "1" || (Math.abs(by! - Math.round(by! / 90) * 90) < 0.01 && (Math.abs(by!) < 45 || Math.abs(by!) > 135 || (([w = NaN, h = NaN]) => Math.abs(w - h) < 0.1)(laidOut(node)))));
 /**
  * How far an element is shifted across and down, and turned clockwise in degrees (0100), when a turn and a shift are all its `transform`, its
  * `rotate` and its `translate` do. The browser gives a transform as a matrix, its shift in pixels. The `translate` property keeps what was
@@ -742,6 +862,9 @@ const shift = (node: RawNode): [number, number, number] | undefined => {
 /** Whether two equal sides, a size and auto margins on both hold an element that is out of the flow to the middle of its box. */
 const amid = (node: RawNode, [start, end, size]: readonly [string, string, string]): boolean =>
   lifted(node) && pxOf(node.styles[size] ?? "") !== undefined && pxOf(node.styles[start] ?? "") !== undefined && node.styles[start] === node.styles[end] && [start, end].every((side) => node.styles[`margin-${side}`] === "auto");
+/** Whether an element has a transform, a filter or the like: what is placed in it is placed against it (0395), and it is drawn with the parts that have a position. In a line only what CSS calls replaced takes a transform or containment (0434). */
+const moved = (node: RawNode, s = node.styles, still = inlined(node) && !/^(canvas|video|audio|iframe|object|embed)$/.test(node.tag)): boolean => ["filter", "backdrop-filter", ...(still ? [] : ["transform", "perspective", "rotate", "scale", "translate"])].some((prop) => (s[prop] ?? "none") !== "none") ||
+  (!still && /layout|paint|strict|content/.test(s["contain"] ?? "")) || (still ? /filter/ : /transform|perspective|filter|rotate|scale|translate/).test(s["will-change"] ?? "");
 /**
  * One side of an element that is out of the flow: its distance to that side of the box it is in, as the styles state it.
  * `up` is that box. The component's own element has none: where it stands is for whatever uses it.
@@ -751,8 +874,7 @@ function inset(node: RawNode, field: string, up?: RawNode): Got {
   if (!up || !lifted(node)) return got("auto");
   // A box holds what is placed in it by a position of its own, or by a transform, a filter or the like: either way it is the box the element is placed
   // against, as Figma places a layer out of the layout against its frame (0395). Blade's loader stands over its button so.
-  const holds = ["transform", "filter", "backdrop-filter", "perspective", "rotate", "scale", "translate"].some((prop) => (up.styles[prop] ?? "none") !== "none") ||
-    /layout|paint|strict|content/.test(up.styles["contain"] ?? "") || /transform|perspective|filter|rotate|scale|translate/.test(up.styles["will-change"] ?? "");
+  const holds = moved(up);
   if (!holds && ((up.styles["position"] ?? "static") === "static" || s["position"] === "fixed")) return no(s["position"] === "fixed" ? "it is placed against the window" : "it is placed against an element further up, not the one it is in");
   const pair = PAIRS.find((one) => (one as readonly string[]).includes(field))!;
   const [start, end, size] = pair;
@@ -784,35 +906,37 @@ function inset(node: RawNode, field: string, up?: RawNode): Got {
 }
 /**
  * The order a box's parts are drawn in, bottom first, as CSS fixes it: a z-index below zero, then what has no position,
- * then what has a position, then a z-index above zero. `parts`: the box's parts in their own order, each with its element
- * where it has one of its own. In Figma the order of the layers is also where they stand, so the parts in the flow keep
+ * then what has a position, then a z-index above zero. `parts`: the box's parts as their elements stand, each with its element
+ * where it has one of its own, and `names` as the contract has them. In Figma the order of the layers is also where they stand, so the parts in the flow keep
  * their order, and each part that is out of the flow goes right over the last part that lies under it.
- * `over`: pairs where that puts a part over one it lies under in code.
+ * A part that is not there, or not displayed, keeps its place and moves none (0424). `over`: pairs where that puts a part over one it lies under in code.
+ * `also`: the order among all the parts, as it was told before 0424.
  */
-function stacking(box: RawNode, parts: { name: string; node?: RawNode }[]): { order: string; also: string; over: [string, string][] } {
-  const level = (node?: RawNode): number => {
-    if (!node || node === box) return 0;
+function stacking(box: RawNode, parts: { name: string; node?: RawNode }[], names: string[], older = false): { order: string; also: string; over: [string, string][] } {
+  const level = (of?: RawNode): number => {
+    if (!of || of === box) return 0;
+    // A box that a margin made is lifted by what is in it.
+    const node = of.tag === "margin" && of.children.length === 1 ? of.children[0]! : of;
     const placed = (node.styles["position"] ?? "static") !== "static";
     // A z-index counts on an element with a position, and on an item of a flex box or a grid.
     const z = placed || /flex|grid/.test(laysOut(box)) ? Number(node.styles["z-index"]) : NaN;
-    return Number.isNaN(z) ? (placed ? 0.5 : 0) : z === 0 ? 0.5 : z;
+    // One that is partly clear, moved or blended is drawn among those too, though it stands in the flow (0434).
+    const apart = placed || Number(node.styles["opacity"] ?? 1) < 1 || moved(node) || (node.styles["mix-blend-mode"] ?? "normal") !== "normal" || node.styles["isolation"] === "isolate";
+    return Number.isNaN(z) ? (apart ? 0.5 : 0) : z === 0 ? 0.5 : z;
   };
   const floats = (node?: RawNode): boolean => node !== undefined && node !== box && lifted(node);
   // In a reversed box the parts in the flow stand the other way round (0105).
-  const all = parts.map((part, at) => ({ name: part.name, here: part.node !== undefined, at: reversed(box) && !floats(part.node) ? -at : at, rank: (reversed(box) ? -1 : 1) * ranked(box, part.node), level: level(part.node), floats: floats(part.node) }));
+  const all = parts.map((part, at) => ({ name: part.name, at: reversed(box) && !floats(part.node) ? -at : at, rank: (reversed(box) ? -1 : 1) * ranked(box, part.node), level: level(part.node), floats: floats(part.node), there: older || (part.node !== undefined && part.node.styles["display"] !== "none") }));
   const below = (a: (typeof all)[number], b: (typeof all)[number]): boolean => a.level < b.level || (a.level === b.level && (a.rank - b.rank || a.at - b.at) < 0);
   const order = all.filter((one) => !one.floats).sort((a, b) => a.rank - b.rank || a.at - b.at);
   const over: [string, string][] = [];
   for (const one of all.filter((each) => each.floats).sort((a, b) => (below(a, b) ? -1 : 1))) {
-    const slot = order.reduce((last, other, i) => (below(other, one) ? i + 1 : last), 0);
-    for (const other of order.slice(0, slot)) if (!below(other, one)) over.push([one.name, other.name]);
+    const slot = order.reduce((last, other, i) => (other.there && below(other, one) ? i + 1 : last), 0);
+    for (const other of order.slice(0, slot)) if (one.there && other.there && !below(other, one)) over.push([one.name, other.name]);
     order.splice(slot, 0, one);
   }
-  const said = (some: typeof all) => (some.every((one, i) => one.at === i) ? "auto" : some.map((one) => one.name).join(" "));
-  // One that is not there says nothing of the order (0211): it may as well stand by the one before it in the markup.
-  const also = order.filter((one) => one.here);
-  all.forEach((one, i) => void (one.here || also.splice(i === 0 ? 0 : also.indexOf(all[i - 1]!) + 1, 0, one)));
-  return { order: said(order), also: said(also), over };
+  const said = order.every((one, i) => one.name === names[i]) ? "auto" : order.map((one) => one.name).join(" ");
+  return { order: said, also: older ? said : stacking(box, parts, names, true).order, over };
 }
 /**
  * After how many lines a text is cut off with an ellipsis: the number its lines are limited to, or one for a text that is kept
@@ -826,7 +950,7 @@ function clamp({ styles: s, text }: RawNode): Got {
   return got(cut && s["text-overflow"] === "ellipsis" && (s["white-space"] === "nowrap" || (s["white-space"] === "pre" && !text.includes("\n"))) ? "1" : "none");
 }
 /** Other words a browser has for a look's word. That a flex box's items stretch is their size, so it reads as the start. */
-const PLACED: Record<string, string> = { normal: "flex-start", stretch: "flex-start", start: "flex-start", "flow-start": "flex-start", end: "flex-end", "flow-end": "flex-end" };
+const PLACED: Record<string, string> = { normal: "flex-start", left: "flex-start", right: "flex-end", stretch: "flex-start", start: "flex-start", "flow-start": "flex-start", end: "flex-end", "flow-end": "flex-end" };
 const ALIAS: Record<string, Record<string, string>> = { "justify-content": { ...PLACED, stretch: "" }, "align-items": PLACED,
   // Each of these cuts off what sticks out of the box.
   overflow: { clip: "hidden", auto: "hidden", scroll: "hidden" },
@@ -851,6 +975,11 @@ function entire(node: RawNode, field: string, said: string, laid = !field.includ
   const more = asIs ? [] : (field.endsWith("width") ? ["left", "right"] : ["top", "bottom"]).flatMap((side) => [pxOf(s[`padding-${side}`] ?? ""), pxOf(sideWidth(node, side))]);
   return more.some((one) => one === undefined) ? no("its size leaves out a padding or a border that is not in pixels") : more.reduce<number>((sum, one) => sum + one!, n);
 }
+/** How high a line of an element is. One that is not stated is taken at the most it can be, 1.5 times the size of its letters. */
+const leading = (one: RawNode): number => parseFloat(one.styles["line-height"] ?? "") || 1.5 * parseFloat(one.styles["font-size"] ?? "");
+/** The least or the largest size that holds an element at the size it is laid out at along one axis, where one does (0426): a least height of one line holds no words, and the tool writes one itself (0435). */
+const heldBy = (node: RawNode, size: string): string | undefined => [`max-${size}`, `min-${size}`].find((prop) =>
+  !/^(none|auto|0px)?$/.test(node.styles[prop] ?? "") && ((limit) => typeof limit !== "number" || (Math.abs(limit - (laidOut(node)[size === "width" ? 0 : 1] ?? limit)) < 0.5 && (prop !== "min-height" || node.svg !== undefined || limit > leading(node) + 0.5)))(entire(node, prop, node.styles[prop]!)));
 /**
  * An item along its flex box (0046, rules 5, 6 and 9), told the same way for the item that is read and for the items beside it.
  * `text`: the length it states, which is its `flex-basis` where that is not `auto`, else its width or height. `length`: that as a whole box.
@@ -872,6 +1001,9 @@ function flexed(item: RawNode, field: string) {
  */
 function size(node: RawNode, field: string, whole: boolean, up?: RawNode): Got {
   const [read, s, axis, sides] = [sized(node, field, whole, up), node.styles, field === "width" ? 0 : 1, field === "width" ? ["left", "right"] : ["top", "bottom"]];
+  // Words held to a largest width they reach are as wide as that (0525): a text has no largest width of its own. The component's own element is a frame, which has.
+  const [most, wide] = [up && field === "width" && node.text !== "" && !node.children.length && !boxy(node) ? entire(node, "max-width", s["max-width"] ?? "none") : undefined, laidOut(node)[0]];
+  if (whole && "value" in read && typeof most === "number" && wide !== undefined && Math.abs(wide - most) < 0.5 && /^(hug|fill)$/.test(read.value)) return got(px(most));
   if (!whole || !up || lifted(node) || !("value" in read) || (s[`max-${field}`] ?? "none") !== "none") return read;
   // The reader gives how far what lies in the part's flow runs past it: what stands outside it anyway is not in that number.
   // A text cut off with an ellipsis is as wide as it is laid out (0118): a layer of that width cuts its words the same way.
@@ -899,10 +1031,10 @@ function sized(node: RawNode, field: string, whole: boolean, up?: RawNode): Got 
   const hollow = whole && node.children.every(out) && node.text === "" && node.svg === undefined && node.tag !== "img" && displayed(node);
   return hollow && laid !== undefined && "value" in read && read.value === "hug" ? got(px(laid)) : read;
 }
-function sizedBy(node: RawNode, field: string, whole: boolean, up?: RawNode): Got {
+function sizedBy(node: RawNode, field: string, whole: boolean, up?: RawNode, free = false): Got {
   const s = node.styles;
   // An inline element takes no size, unless it is a drawing or an image. A drawing with no element of its own is as large as the svg element it is.
-  const said = (whole || node.svg !== undefined) && (laysOut(node) !== "inline" || node.svg !== undefined || node.tag === "img") ? (s[field] ?? "") : "auto";
+  const said = (whole || node.svg !== undefined) && !inlined(node) ? (s[field] ?? "") : "auto";
   if (field.includes("-")) {
     const limit = said === "auto" || said === "none" ? undefined : (entire(node, field, said) ?? no(`its ${field} is ${said}`));
     return limit === undefined ? got(field.startsWith("min") ? "0px" : "none") : typeof limit === "number" ? got(px(limit)) : limit;
@@ -938,14 +1070,17 @@ function sizedBy(node: RawNode, field: string, whole: boolean, up?: RawNode): Go
   // With an aspect-ratio, a size that is left open follows the other one. It is carried where that one is in pixels and the browser laid the part out as the ratio says.
   // Not where it is out of the layout and held to both sides along this size: it is stretched there (0294).
   const stretched = whole && lifted(node) && PAIRS.find((pair) => pair[2] === field)!.slice(0, 2).every((side) => (s[side] ?? "auto") !== "auto");
-  const ratio = whole && !stretched ? /^(?:auto )?([\d.]+) \/ ([\d.]+)$/.exec(s["aspect-ratio"] ?? "") : null;
+  const ratio = whole && !stretched && !free ? /^(?:auto )?([\d.]+) \/ ([\d.]+)$/.exec(s["aspect-ratio"] ?? "") : null;
   if (ratio) {
     const [other, laid] = field === "width" ? ["height", laidOut(node)[0]] : ["width", laidOut(node)[1]];
     // The other size is the length the element states there, which along a flex box is its flex-basis (rule 5).
-    // The other may be all of its box (0294): the ratio then gives the size laid out.
-    if ((pxOf(along(other)?.text ?? s[other] ?? "") === undefined && (along(other)?.text ?? s[other]) !== "100%") || laid === undefined) return no(`its ${field} follows its ${other}, which is not in pixels (aspect-ratio: ${s["aspect-ratio"]})`);
+    // The other may be all of its box (0294): the ratio then gives the size laid out. So it does where neither is said and the layout alone gives one: the width first (0488).
+    const [own, by] = [field, other].map((one) => sizedBy(node, one, whole, up, true)) as [Got, Got], hugs = (got: Got) => "value" in got && got.value === "hug";
+    const open = pxOf(along(other)?.text ?? s[other] ?? "") === undefined && (along(other)?.text ?? s[other]) !== "100%";
+    if (open && !hugs(own) && (field === "width" || hugs(by))) return own;
+    if ((open && (hugs(by) || "cant" in by)) || laid === undefined) return no(`its ${field} follows its ${other}, which is not in pixels (aspect-ratio: ${s["aspect-ratio"]})`);
     const given = Math.abs(pxOf(s["inline-size"] ?? "")! / pxOf(s["block-size"] ?? "")! - Number(ratio[1]) / Number(ratio[2])) < 0.005;
-    return given ? got(px(laid)) : no(`its ${field} is not what its aspect-ratio gives: it is stretched, or what is in it pushes it (aspect-ratio: ${s["aspect-ratio"]})`);
+    return given ? got(px(laid)) : up && isFlex(up) && same(own, got("fill")) ? own : no(`its ${field} is not what its aspect-ratio gives: it is stretched, or what is in it pushes it (aspect-ratio: ${s["aspect-ratio"]})`);
   }
   // A part that is only as wide as what is in it, by its own word, hugs wherever it stands: nothing stretches it.
   const snug = SNUG.test(text);
@@ -954,16 +1089,16 @@ function sizedBy(node: RawNode, field: string, whole: boolean, up?: RawNode): Go
   const box = whole ? up : node;
   // An item of a grid fills its cell, or is as large as what is in it (0182).
   if (box && celled(box)) return got(whole && !snug && loose(((own) => (own === "auto" ? box.styles[field === "width" ? "justify-items" : "align-items"] : own))(s[field === "width" ? "justify-self" : "align-self"] ?? "auto")) && node.svg === undefined && node.tag !== "img" ? "fill" : "hug");
-  const grid = box && laned(box);
-  if (grid) return got(whole && !snug ? (grid.sizes.get(node)?.[(field === "height") === grid.column ? 0 : 1] ?? "hug") : "hug");
+  // Figma draws layers that fill one frame evenly (0043). Where the browser did not, the size is not one the look has a word for.
+  const even = (parts: RawNode[]) => ((shares) => (Math.max(...shares) - Math.min(...shares) > 0.5 ? no("it fills its box unevenly with another part that fills it; in Figma such parts are even") : got("fill")))(parts.flatMap((one) => laidOut(one)[axis] ?? []));
+  const grid = box && laned(box), way = grid && (field === "height") === grid.column ? 0 : 1;
+  // Nor are the shares of a grid even where what is in one keeps its track larger (0488).
+  if (grid) return ((told) => (told === "fill" && way === 0 ? even([...grid.sizes].flatMap(([one, sizes]) => (sizes[0] === "fill" ? [one] : []))) : got(told)))(whole && !snug ? (grid.sizes.get(node)?.[way] ?? "hug") : "hug");
   if (box && runs(box)) return got("hug");
   if (box && isFlex(box)) {
     if (!whole) return got("hug");
     if (item) {
-      if (!item.grows) return got("hug");
-      // Figma draws layers that fill one frame evenly (0043). Where the browser did not, the size is not one the look has a word for.
-      const shares = flow(box).filter((one) => flexed(one, field).grows).flatMap((one) => laidOut(one)[axis] ?? []);
-      return Math.max(...shares) - Math.min(...shares) > 0.5 ? no("it fills its box unevenly with another part that fills it; in Figma such parts are even") : got("fill");
+      return item.grows ? even(flow(box).filter((one) => flexed(one, field).grows)) : got("hug");
     }
     const self = /^(auto|normal)$/.test(s["align-self"] ?? "auto") ? (box.styles["align-items"] ?? "normal") : s["align-self"]!;
     // An auto margin across the box takes the room that is left, so nothing is stretched.
@@ -984,10 +1119,18 @@ function plain(node: RawNode, field: string, whole = true, up?: RawNode): Got {
   // The order of a box's parts is told from the parts, where they are known: see codeLook.
   if (field === Z_ORDER) return got("auto");
   // A text that is as wide as its words has nothing to cut off, and a text Figma cuts off is no longer as wide as its words (0070).
-  if (field === "line-clamp") return ((limit) => ("value" in limit && limit.value !== "none" && (s["max-width"] ?? "none") === "none" && same(size(node, "width", whole, up), got("hug")) ? got("none") : limit))(clamp(node));
+  if (field === "line-clamp") return ((limit) => ("value" in limit && limit.value !== "none" && (s["max-width"] ?? "none") === "none" && !s["dsc-idle"]?.includes("max-width") && same(size(node, "width", whole, up), got("hug")) ? got("none") : limit))(clamp(node));
   // A part is not displayed where its own element is not (0047). A text in its box's element is displayed with the box.
   if (field === "display") return got(whole && s["display"] === "none" ? "none" : "shown");
   if (field === COLUMNS) return got(celled(node) ?? "none");
+  if (field === FONT_AXES) return got(axesText(axesOf(s[field] ?? "")));
+  if ((UNDERLINE as readonly string[]).includes(field)) {
+    const [said, place] = [s[field] ?? RESTING[field]!, s["text-underline-position"] ?? "auto"];
+    if (field === UNDERLINE[0]) return WORDS[field]!.includes(said) ? got(said) : no(`its underline is ${said}, which Figma does not draw`);
+    if (field === UNDERLINE[1]) return said === "auto" || said === s["color"] ? got("auto") : written(field, said);
+    if (field === UNDERLINE[3] && place !== "auto") return said === "auto" && place === "from-font" ? got(place) : no(`its underline is placed in a way Figma has no word for (text-underline-position: ${place})`);
+    return said === "auto" || said === "from-font" ? got(said) : said.endsWith("%") ? got(px((parseFloat(said) * (pxOf(s["font-size"] ?? "") ?? 0)) / 100)) : written(field, said);
+  }
   if (["flex-direction", "justify-content", "align-items"].includes(field) && celled(node)) return got(field === "flex-direction" ? "row" : "flex-start");
   const grid = field === "flex-direction" || field === "justify-content" || field === "align-items" ? lane(node) : undefined;
   if (grid) {
@@ -1002,8 +1145,13 @@ function plain(node: RawNode, field: string, whole = true, up?: RawNode): Got {
   // An auto margin takes the room that is left before justify-content does.
   if (field === "justify-content" && apart(node)) return got("space-between");
   if (field === "justify-content" && endedBy(node)) return got(endedBy(node)!);
-  // A button puts its own text in the middle, from top to bottom: one with nothing else in its layout, whatever else is in it.
-  if (field === "align-items" && !isFlex(node) && node.tag === "button" && (!flow(node).length || (runs(node) && (flow(node)[0]!.styles[LINED] || flow(node)[0]!.styles["vertical-align"] !== "baseline")))) return got("center");
+  // A button puts its own text in the middle, from top to bottom: one with nothing else in its layout, whatever else is in it. So it does its line of
+  // items where it has more room than the line takes (0445). Where its height is what is in it there is none, and their baseline says how they stand.
+  // The line is taken as high as it can be: words reach under a box with none by up to half their line.
+  const high = (one: RawNode): number => (inlined(one) ? leading(one) * (Number(one.styles[PIECES]) || 1) : (laidOut(one)[1] ?? NaN) + (unworded(one) ? leading(node) / 2 : 0) + ["top", "bottom"].reduce((sum, side) => sum + (pxOf(one.styles[`margin-${side}`] ?? "") ?? 0), 0));
+  const taller = (): boolean => (heldBy(node, "height") !== undefined || !same(size(node, "height", whole, up), got("hug"))) &&
+    (laidOut(node)[1] ?? NaN) - ["top", "bottom"].reduce((sum, side) => sum + (pxOf(s[`padding-${side}`] ?? "") ?? 0) + (pxOf(sideWidth(node, side)) ?? 0), 0) > Math.max(leading(node), ...flow(node).map(high)) + 0.5;
+  if (field === "align-items" && !isFlex(node) && node.tag === "button" && (!flow(node).length || (runs(node) && (flow(node)[0]!.styles[LINED] || flow(node)[0]!.styles["vertical-align"] !== "baseline" || taller())))) return got("center");
   if (field === "align-items" && !isFlex(node) && runs(node)) return got(middled(node) ? "center" : topped(node) ? "flex-start" : "baseline");
   // A row of inline items is a line of text: where it stands in the box is said by text-align.
   if (field === "justify-content" && !isFlex(node) && runs(node)) {
@@ -1011,11 +1159,18 @@ function plain(node: RawNode, field: string, whole = true, up?: RawNode): Got {
     return at ? got(at) : no(`its line of items is placed in a way a row in Figma has no word for (text-align: ${s["text-align"]})`);
   }
   if ((field === "justify-content" || field === "align-items") && laysOut(node) === "table-cell" && /^(middle|bottom)$/.test(s["vertical-align"] ?? "")) return no(`it is a table cell, which places what is in it by vertical-align (${s["vertical-align"]})`);
+  // One in the line between blocks stands where text-align puts its line (0502), where the blocks beside it are as wide as the room: they stand anywhere.
+  const amid = field === "align-items" && !isFlex(node) && stacks(node) && flow(node).some((child) => !BLOCKS.test(child.styles["display"] ?? "")) ? { center: "center", "-webkit-center": "center", right: "flex-end", "-webkit-right": "flex-end" }[lineSide(s)] : undefined;
+  if (amid) {
+    const [room, wide] = [acrossIn(node), (child: RawNode) => (laidOut(child)[0] ?? 0) + ["margin-left", "margin-right"].reduce((sum, side) => sum + (pxOf(child.styles[side] ?? "") ?? 0), 0)];
+    return room === undefined || flow(node).every((child) => !BLOCKS.test(child.styles["display"] ?? "") || wide(child) > room - 1) ? got(amid) : no(`text-align puts what stands in its lines at the ${amid === "center" ? "middle" : "end"}, and a block beside it is not as wide as the room`);
+  }
   if ((field === "justify-content" || field === "align-items") && !isFlex(node)) return stacks(node) || runs(node) || !flow(node).length ? got("flex-start") : no("its layout is not a row or a column");
   // An outline's dashes are read as a border's (0403); one of no width is at rest.
-  if (field === "outline-style") return pxOf(s["outline-width"] ?? "0px") === 0 || /^(none|auto)$/.test(s["outline-style"] ?? "") ? got("solid") : WORDS[field]!.includes(s[field] ?? "") ? got(s[field]!) : no(`its outline is ${s[field]}`);
+  if (field === "outline-style") return got(pxOf(s["outline-width"] ?? "0px") !== 0 && WORDS[field]!.includes(s[field] ?? "") ? s[field]! : "solid");
   if (field in WORDS && field !== "flex-direction" && field !== "border-style") {
-    const said = field === "text-align" ? lineSide(s) : (ALIAS[field]?.[s[field] ?? ""] ?? s[field] ?? "");
+    const own = (s[field] ?? "").replace(/^(un)?safe /, "");
+    const said = field === "text-align" ? lineSide(s) : (ALIAS[field]?.[own] ?? own);
     // Reversed, a box packs its items at the other end.
     const word = field === "justify-content" && reversed(node) && /^flex-(start|end)$/.test(said) ? (said === "flex-end" ? "flex-start" : "flex-end") : said;
     return WORDS[field]!.includes(word) ? got(word) : no(`its ${field} is ${s[field]}`);
@@ -1033,7 +1188,8 @@ function plain(node: RawNode, field: string, whole = true, up?: RawNode): Got {
     const styles = lined.map((one) => s[`border-${one}-style`] ?? "solid");
     if (styles.some((style) => style !== styles[0])) return no("its border sides differ in style");
     if (styles[0] !== undefined && styles[0] !== "solid" && lined.some((one) => sideWidth(node, one) !== sideWidth(node, lined[0]!))) return no(`its border is ${styles[0]}, with sides of different widths`);
-    return got(styles[0] ?? "solid");
+    // A line Figma has no word for (double, outset) is a solid one there, as wide, and named (0504).
+    return got(WORDS[field]!.includes(styles[0]!) ? styles[0]! : "solid");
   }
   const own = (SIDE_COLORS as readonly string[]).indexOf(field);
   // One gradient draws sides of different colors, down the frame or across it.
@@ -1045,14 +1201,12 @@ function plain(node: RawNode, field: string, whole = true, up?: RawNode): Got {
     return no("two of its sides that meet differ in color and are both wider than 1px: code joins them in a diagonal, and Figma draws each side to the corner");
   if (own >= 0 && !(lined.includes(INSETS[own]!) && !main.includes(INSETS[own]!))) return got("auto");
   const values = side ? [sideWidth(node, side)] : madeOf(node, field).map((prop) => s[prop] ?? "");
-  if (field.endsWith("radius") && /^[\d.]+(px|%)( [\d.]+(px|%))?$/.test(values[0] ?? "") && values[0]!.includes("%")) return corner(node, values[0]!);
+  if (field.endsWith("radius") && /[% ]/.test(values[0] ?? "")) return corner(node, values[0]!);
   const one = written(field, values[0] ?? "");
-  const style = side ? s[`border-${side}-style`] : field === "outline-width" ? s["outline-style"] : "solid";
-  if (side) return "value" in one && one.value !== "0px" && !WORDS["border-style"]!.includes(style ?? "") ? no("its border is not solid, dashed or dotted") : one;
-  return "value" in one && one.value !== "0px" && !WORDS["outline-style"]!.includes(style ?? "") ? no("its outline is not solid, dashed or dotted") : one;
+  return one;
 }
 /** Reads one field of an element: the token when one gives the value, else the plain value, else why there is none. */
-function reader(raw: RawLook): Read {
+export function reader(raw: RawLook): Read {
   const ids = new Map(Object.entries(raw.tokens).map(([id, token]) => [token.marker, id]));
   /** The token that gives one length of an element, when one does. */
   const tokenAt = (node: RawNode, prop: string): string | undefined => {
@@ -1066,7 +1220,7 @@ function reader(raw: RawLook): Read {
   /** The family, among those the machine does not have, that one of these elements names first: what is measured from its letters was measured in another font. */
   const standIn = (...nodes: (RawNode | null)[]) => (raw.missing ?? []).map(firstFamily).find((family) => nodes.some((one) => one && firstFamily(one.styles["font-family"] ?? "") === family));
   const spacing = (node: RawNode): Got => {
-    if ((!isFlex(node) && !laned(node) && !stacks(node) && !runs(node)) || apart(node)) return got("0px");
+    if (!isFlex(node) && !laned(node) && !stacks(node) && !runs(node)) return got("0px");
     const [before, after] = along(node);
     const gap: [RawNode, string][] = isFlex(node) || laned(node) ? [[node, before === "margin-top" ? "row-gap" : "column-gap"]] : [];
     const [line, spaces]: [(RawNode | null)[], { n: number; token: string | undefined; grows: boolean }[]] = [lineup(node), []];
@@ -1077,7 +1231,7 @@ function reader(raw: RawLook): Read {
       deep: Math.min(...[line[i], next].map((one) => (one && laidOut(one)[before === "margin-top" ? 1 : 0]) ?? Infinity)),
     }));
     for (const pair of pairs.length ? pairs : [{ of: gap, lead: 0, deep: Infinity }]) {
-      const parts = pair.of.map(([of, prop]) => ({ text: of.styles[prop] ?? "", n: pxOf((of.styles[prop] ?? "").replace(/^normal$/, "0px")), token: tokenAt(of, prop) }));
+      const parts = pair.of.map(([of, prop]) => ({ text: of.styles[prop] ?? "", n: pxOf((of.styles[prop] ?? "").replace(apart(node) || grown(line) ? /^(normal|auto)$/ : /^normal$/, "0px")), token: tokenAt(of, prop) }));
       if (pair.lead < 0) return no("the room white space takes between its items could not be measured");
       if (pair.lead && standIn(node, ...line)) return no(`the room white space takes between its items was measured in another font: this machine does not have ${standIn(node, ...line)}`);
       if (pair.lead) parts.push({ text: "", n: pair.lead, token: undefined });
@@ -1090,8 +1244,9 @@ function reader(raw: RawLook): Read {
       const n = stacks(node) ? Math.max(0, ...ns) + Math.min(0, ...ns) : ns.reduce((sum, one) => sum + one, 0);
       // Figma draws an overlap only as deep as the thinner of the two items (seen on a probe drawn through the plugin, 2026-12-12).
       if (pair.deep < -n) return no(`its items overlap by ${px(-n)}, more than one of them is deep, and Figma draws no such overlap`);
-      const givers = parts.filter((part) => part.n! > 0 && (!stacks(node) || part.n === n));
-      const token = givers.every((giver) => giver.token === givers[0]!.token) && (givers.length === 1 || stacks(node)) ? givers[0]?.token : undefined;
+      // The token of what gives all of the room, and of what would where there is none now (0488).
+      const givers = parts.filter((part) => (n === 0 ? part.n === 0 && part.token : part.n! > 0 && (!stacks(node) || part.n === n)));
+      const token = givers[0]?.n === n && givers.every((giver) => giver.token === givers[0]!.token) && (givers.length === 1 || stacks(node) || n === 0) ? givers[0]!.token : undefined;
       spaces.push({ n, token, grows: [line[pairs.indexOf(pair)], line[pairs.indexOf(pair) + 1]].some((one) => Number(one?.styles["flex-grow"] ?? 0) > 0) });
     }
     // Less room beside an item that grows to fill the row is taken up by that item (0350): the gap is the room the others keep.
@@ -1107,6 +1262,8 @@ function reader(raw: RawLook): Read {
     const by = field === "rotate" ? turned?.[2] : 0;
     if (by === undefined || (by !== 0 && !lifted(node) && !(up && roomy(node, turned!)))) return no(by === undefined ? "its transform is more than a turn and a shift" : "it is turned in the layout, where Figma makes room for the turned part");
     if (field === "rotate") return got(`${num(by)}deg`);
+    const lender = whole && field.startsWith("padding-") ? edging(node, field.slice(8)) : undefined;
+    if (lender) return ((prop, token = tokenAt(lender, prop)) => got(token === undefined ? px(pxOf(lender.styles[prop]!)!) : `{${token}}`))(field.replace("padding", "margin"));
     if (field === "gap" && !celled(node)) return spacing(node);
     if (field === "gap") return ((room): Got => (room === "normal" ? got("0px") : ((token) => (token ? got(`{${token}}`) : pxOf(room) === undefined ? no(`it is not in pixels (${room})`) : got(px(pxOf(room)!))))(tokenAt(node, "column-gap"))))(node.styles["column-gap"] ?? "normal");
     // Only a row that wraps has lines, and room between them (0176).
@@ -1125,7 +1282,9 @@ function reader(raw: RawLook): Read {
     const open = ["width", "height"].filter((side) => pxOf(node.styles[side] ?? "") === undefined).length;
     const worded = field.endsWith("radius") && node.styles[field]?.includes("%") && (open === 2 || (open === 1 && (node.styles["aspect-ratio"] ?? "auto") === "auto"));
     const lent = worded ? standIn(...everyNode(node).filter((one) => one.text !== "")) : undefined;
-    if (lent) return no(`its corner is a share of a size that was measured in another font: this machine does not have ${lent}`);
+    // Its shorter side decides it (0572), and words with a line height of their own leave their height as it is, whatever the font.
+    const [wide = 0, high = NaN] = lent ? laidOut(node) : [];
+    if (lent && !(wide > 1.25 * high && everyNode(node).every((one) => one.text === "" || one.styles["line-height"] !== "normal"))) return no(`its corner is a share of a size that was measured in another font: this machine does not have ${lent}`);
     const value = plain(node, field, whole, up);
     // A picture has to be one Figma takes as a fill, and small enough to send.
     for (const [, hash] of field === "background-image" && "value" in value ? value.value.matchAll(/url\(#([0-9a-f]{40})\)/g) : []) {
@@ -1135,11 +1294,12 @@ function reader(raw: RawLook): Read {
       if (!/^image\/(png|jpeg|gif)$/.test(picture.type)) return no(`its picture is a file Figma does not take as a fill (${picture.type})`);
     }
     if (field === "box-shadow" && "value" in value) return shadows(node.styles[field] ?? "none", node.marked[field], raw.tokens, false, rimmed(node));
+    if (field === "background-image" && "value" in value) return gradients(node, 8, raw.tokens);
     const props = madeOf(node, field);
     const id = ids.get(node.marked[props[0] ?? ""] ?? "");
     const token = id === undefined ? undefined : raw.tokens[id];
     if ("cant" in value || !token || props.some((prop) => node.marked[prop] !== token.marker)) return value;
-    return same(written(field, token.resolved), value) ? got(`{${id}}`) : value;
+    return [value, written(field, node.styles[CUT + field] ?? "")].some((one) => same(written(field, token.resolved), one)) ? got(`{${id}}`) : value;
   };
 }
 
@@ -1153,8 +1313,8 @@ function step(parent: RawNode, selector: string): RawNode | undefined {
   // Of several that have the classes, the first displayed (0263): a label for a screen reader with the same classes stood before the words.
   return ((all) => (n === undefined && classes.length ? all.find(displayed) : undefined) ?? all[0])(parent.children.filter((child) => (!tag || child.tag === tag) && classes.every((name) => child.classes.includes(name)) && (n === undefined || nthOf(child) === Number(n))));
 }
-/** Finds each part's element in one mount, or says why it has none. A text with no selector is in its parent's element. */
-function place(list: FlatPart[], root: RawNode, spots = new Map<string, number>()): Placed {
+/** Finds each part's element in one mount, or says why it has none. A text with no selector is in its parent's element. `moved`: the parts whose element is told another way (0537), and what it is. */
+export function place(list: FlatPart[], root: RawNode, spots = new Map<string, number>(), moved = new Map<string, RawNode | undefined>()): Placed {
   const found: Placed = new Map();
   for (const { name, parent, part } of list) {
     const above = parent === undefined ? undefined : found.get(parent)!;
@@ -1162,25 +1322,28 @@ function place(list: FlatPart[], root: RawNode, spots = new Map<string, number>(
     // A component with no selector is found by who made the element: the first of its box made by that component, the second for the next such part (0167).
     const same = part.component === undefined || selector !== undefined ? [] : list.filter((one) => one.parent === parent && one.part.component === part.component && one.part.bindings?.code?.selector === undefined);
     const made = same.length && above && "value" in above ? above.value.children.filter((child) => child.made?.id === part.component) : [];
-    const node = above && "value" in above ? (selector !== undefined ? step(above.value, selector) : spots.has(name) ? made.find((child) => child.made?.at === spots.get(name)) : made[same.findIndex((one) => one.name === name)]) : undefined;
+    const node = moved.has(name) ? moved.get(name) : above && "value" in above ? (selector !== undefined ? step(above.value, selector) : spots.has(name) ? made.find((child) => child.made?.at === spots.get(name)) : made[same.findIndex((one) => one.name === name)]) : undefined;
     if (!above) found.set(name, got(root));
     else if ("cant" in above || (selector === undefined && (part.text !== undefined || part.svg !== undefined))) found.set(name, above);
-    else found.set(name, node ? got(node) : no(same.length ? `nothing in code there is made by the component of ${part.component}` : selector === undefined ? "it has no selector in code" : `nothing in code matches "${selector}"`));
+    else found.set(name, node ? got(node) : no(moved.has(name) ? "another part's element stands at its place" : same.length ? `nothing in code there is made by the component of ${part.component}` : selector === undefined ? "it has no selector in code" : `nothing in code matches "${selector}"`));
   }
   return found;
 }
 /**
  * The place of each part in what its box is given, for parts that one component makes (0193): one that shows nothing still has its place, so the
- * others stay who they are. Told from every mount together. Where it does not tell them apart there is none, and they are counted.
+ * others stay who they are. Told from every mount together. Where it does not tell them apart there is none, and they are counted. `gone`: the
+ * parts that had no element when the sides last agreed.
  */
-function spotsOf(list: FlatPart[], raw: RawLook): Map<string, number> {
+export function spotsOf(list: FlatPart[], raw: RawLook, gone: string[] = []): Map<string, number> {
   const spots = new Map<string, number>();
   for (const first of list) {
     const same = list.filter((one) => one.parent === first.parent && one.part.component === first.part.component && one.part.bindings?.code?.selector === undefined);
     if (first.part.component === undefined || same.length < 2 || same[0] !== first) continue;
     const seen = raw.mounts.map(({ root }) => ((box) => (box && "value" in box ? box.value.children.flatMap((child) => (child.made && child.made.id === first.part.component ? [child.made.at ?? -1] : [])) : []))(root ? place(list, root).get(first.parent!) : undefined));
     const all = [...new Set(seen.flat())].sort((a, b) => a - b);
-    if (all.length === same.length && seen.every((some) => new Set(some).size === some.length)) same.forEach((one, n) => spots.set(one.name, all[n]!));
+    // One the contract displays nowhere is in no mount of a component that leaves it out (0558): the places seen are the others', and it has none.
+    const there = all.length === same.length ? same : same.filter((one) => one.part.styles?.display !== "none" && !gone.includes(one.name));
+    if (all.length === there.length && seen.every((some) => new Set(some).size === some.length)) for (const one of same) spots.set(one.name, all[there.indexOf(one)] ?? -1);
   }
   return spots;
 }
@@ -1200,6 +1363,11 @@ const boxy = (node: RawNode): boolean =>
   ["background-color", ...WIDTHS, "outline-width", ...INSETS.map((side) => `padding-${side}`)].some((field) => !same(plain(node, field), got(field.endsWith("color") ? "transparent" : "0px"))) ||
   ["box-shadow", "background-image"].some((field) => (node.styles[field] ?? "none") !== "none");
 // An outline of "auto" is the browser's own focus ring, not the component's.
+/** Whether a least size in pixels holds an element larger than its words are (0570). */
+const leastHeld = (node: RawNode, size: string): boolean => node.styles[OVER] !== "1" && heldBy(node, size) === `min-${size}` && pxOf(node.styles[`min-${size}`] ?? "") !== undefined;
+/** Whether an element is more than words: it has those, a size, also a least one that holds it (its text sits somewhere in it), or is a flex box or a grid that does not start its words at the start. A text has no field for any of it. */
+const boxed = (node: RawNode): boolean => boxy(node) || (node.styles["display"] !== "inline" && ["width", "height"].some((side) => pxOf(node.styles[side] ?? "") !== undefined || leastHeld(node, side))) ||
+  ((isFlex(node) || isGrid(node)) && ["justify-content", "align-items"].some((prop) => !/^(normal|stretch|start|fl(ex|ow)-start|baseline)$/.test(node.styles[prop] ?? "normal")));
 /** Watched on a part's element and not carried: the name, the values that say nothing is there, the CSS properties when the name is not one. */
 const rest = (...nothing: string[]) => (prop: string): [string, string[]] => [prop, nothing];
 const WATCH: [string, string[], string[]?][] = [
@@ -1211,14 +1379,16 @@ const WATCH: [string, string[], string[]?][] = [
   // What the table of ordinary CSS found (0049). A block rests at `isolate`, and an image's clip margin at `content-box`.
   ["zoom", ["1"]], ["unicode-bidi", ["normal", "isolate", "embed", "plaintext"]], ["background-clip", ["border-box"]], ["background-origin", ["padding-box"]],
   ["background-attachment", ["scroll"]], ["overflow-clip-margin", ["0px", "content-box"]], ["content-visibility", ["visible"]], ["object-position", ["50% 50%"]],
-  ["text-decoration-style", ["solid"]], ["align-content", ["normal", "stretch"]], ...["isolation", "scrollbar-width", "scrollbar-gutter", "column-count", "text-decoration-thickness"].map(rest("auto")),
+  ["align-content", ["normal", "stretch"]], ...["isolation", "scrollbar-width", "scrollbar-gutter", "column-count", "column-width"].map(rest("auto")),
 ];
 /** Watched the same way, and handed down from an element to what is in it: each is named on the part where it starts. */
 const HANDED: [string, string[]][] = [
   ["white-space", ["normal", "pre-wrap", "pre-line", "break-spaces"]], ["-webkit-text-fill-color", []], ["font-synthesis", ["weight style small-caps", "weight style small-caps position"]], ["font-stretch", ["100%"]],
+  // Only an underline has fields for how it is drawn: a line through the words is Figma's own (0433).
+  ["text-decoration-style", ["solid"]], ["text-decoration-color", []], ["text-decoration-thickness", ["auto", "from-font"]],
   ["tab-size", ["8"]], ["hyphens", ["manual"]], ...["font-size-adjust", "text-emphasis-style", "text-combine-upright"].map(rest("none")), ...["-webkit-text-stroke-width", "text-indent", "word-spacing"].map(rest("0px")),
-  ...["font-variation-settings", "font-feature-settings", "font-variant-numeric", "font-variant-caps", "font-palette", "word-break"].map(rest("normal")),
-  ...["accent-color", "font-kerning", "font-optical-sizing", "text-underline-offset", "text-underline-position", "text-decoration-skip-ink", "line-break", "text-wrap-style", "image-rendering"].map(rest("auto")),
+  ...["font-feature-settings", "font-variant-numeric", "font-variant-caps", "font-variant-position", "font-variant-ligatures", "font-variant-east-asian", "font-variant-alternates", "font-palette", "word-break"].map(rest("normal")),
+  ...["text-align-last", "accent-color", "font-kerning", "font-optical-sizing", "text-decoration-skip-ink", "line-break", "text-wrap-style", "image-rendering"].map(rest("auto")),
 ];
 
 /** The element of the part above, when it has one. */
@@ -1251,22 +1421,22 @@ function gapsOf(raw: RawLook, list: FlatPart[], flags: CodeProp[], names: Map<st
         const held = (axis: number) => PAIRS[axis]!.slice(0, 2).map((side) => inset(node, side, up));
         // And a margin in pixels of a part out of the layout, along a pair with a side that reads a distance, which has the margin in it (0101).
         const placed = PAIRS.flatMap(([a, b], axis) => (lifted(node) && held(axis).some((one) => "value" in one && pxOf(one.value) !== undefined) ? [`margin-${a}`, `margin-${b}`] : [])).filter((one) => pxOf(node.styles[one] ?? "") !== undefined);
-        const spent = [...(!items.includes(node) ? [] : along(up!).filter((_, side) => endedBy(up!) !== undefined || (side === 0 ? node !== items[0] : node !== items[items.length - 1]))), ...centered.flatMap(([a, b]) => [`margin-${a}`, `margin-${b}`]), ...placed];
-        const shifted = up !== undefined && lifted(node) && [0, 1].every((axis) => shift(node)?.[axis] === 0 || (shift(node) !== undefined && held(axis).every((one) => "value" in one) && held(axis).some((one) => "value" in one && one.value !== "auto")));
+        const spent = [...(!items.includes(node) ? [] : along(up!).filter((_, side) => endedBy(up!) !== undefined || (side === 0 ? node !== items[0] : node !== items[items.length - 1]))), ...centered.flatMap(([a, b]) => [`margin-${a}`, `margin-${b}`]), ...placed, ...(up ? INSETS.filter((side) => edging(up, side) === node).map((side) => `margin-${side}`) : [])];
+        const shifted = up !== undefined && (lifted(node) ? [0, 1].every((axis) => shift(node)?.[axis] === 0 || (shift(node) !== undefined && held(axis).every((one) => "value" in one) && held(axis).some((one) => "value" in one && one.value !== "auto"))) : shift(node) !== undefined && roomy(node, shift(node)!));
         const clamped = list.some((one) => one.part.text !== undefined && placeIn(root!).get(one.name) === where && same(read(node, "line-clamp", own(one)), got("1")));
         const wraps = isFlex(node) && (node.styles["flex-wrap"] ?? "nowrap") !== "nowrap";
         for (const [prop, nothing, from = [prop]] of part.component === undefined ? [...WATCH, ...HANDED] : WATCH.filter(([prop]) => /^(margin|transform)$/.test(prop))) {
           // A box with several backgrounds has a blend mode for each: "normal, normal" says as little as one.
           const value = from.filter((one) => !spent.includes(one)).map((one) => node.styles[one]).find((one) => one !== undefined && !one.split(", ").every((each) => nothing.includes(each)));
-          // A shift of an element that is out of the flow is carried in its sides. What is said to a flex box or to its items says nothing elsewhere,
-          // and a flex-basis the size is read from (0046) is carried there.
-          const moot = (/^(transform|translate|rotate)$/.test(prop) && (shifted || (up !== undefined && shift(node) !== undefined && roomy(node, shift(node)!)))) || (prop === "flex-wrap" && (!isFlex(node) || wrapping(node))) ||
+          // A shift of an element that is out of the flow is carried in its sides, a turn by a part that has one (0433). What is said to a flex box or to its items says
+          // nothing elsewhere, and a flex-basis the size is read from (0046) is carried there.
+          const moot = ((BLURS as readonly string[]).includes(prop) && blurOf(value) !== undefined && part.text === undefined && part.svg === undefined) || (/^(transform|translate|rotate)$/.test(prop) && shifted && (prop === "translate" || (text ?? part.component) === undefined || !shift(node)![2])) || (prop === "flex-wrap" && (!isFlex(node) || wrapping(node))) ||
             (/^flex-(basis|shrink)$/.test(prop) && !(up && isFlex(up) && inFlow(node))) || (prop === "flex-basis" && /^(0%|content|[\d.]+px)$/.test(value ?? "")) ||
             // A marker shows on a list item only. Where a box's lines stand matters where it has lines (a grid says it as its tracks). A text kept on one line that ends in an ellipsis
-            // is carried as cut off. A fill color for the letters that is their color says nothing, and a tab shows only in words kept as written.
+            // is carried as cut off. A color for the letters, or for the line through them, that is their color says nothing, and a tab shows only in words kept as written.
             (prop === "list-style-type" && laysOut(node) !== "list-item") || (prop === "align-content" && (isGrid(node) || (isFlex(node) && !wraps) || (wraps && value === node.styles["align-items"]))) ||
-            (prop === "white-space" && clamped) || (prop === "-webkit-text-fill-color" && value === node.styles["color"]) || (prop === "tab-size" && !/^(pre|break)/.test(node.styles["white-space"] ?? "")) ||
-            (HANDED.some(([one]) => one === prop) && up?.styles[prop] === value);
+            (prop === "white-space" && clamped) || (/^(-webkit-text-fill|text-decoration)-color$/.test(prop) && value === node.styles["color"]) || (prop === "-webkit-text-fill-color" && cssColor(value ?? "")?.a !== 0) || (prop === "contain" && node.styles["content-visibility"] === "auto") || (/^text-decoration-[^-]+$/.test(prop) && node.styles["text-decoration-line"] !== "line-through") || (prop === "tab-size" && !/^(pre|break)/.test(node.styles["white-space"] ?? "")) ||
+            (HANDED.some(([one]) => one === prop) && up?.styles[prop] === value && up?.styles["color"] !== value);
           if (value !== undefined && !moot) add(`${name}: ${prop} is not carried (${value.length > 80 ? `${value.slice(0, 77)}...` : value})`, `${name}: ${prop}`);
         }
         // A drawing takes no outline (0326): it is named.
@@ -1286,6 +1456,8 @@ function gapsOf(raw: RawLook, list: FlatPart[], flags: CodeProp[], names: Map<st
         }
         // The gap between the lines of a row that wraps is the one across its direction. The look's gap is the one along it.
         const across = along(node)[0] === "margin-top" ? "column-gap" : "row-gap";
+        // Words with elements between them are one text of one layer: the set has the elements after them or before them (0510).
+        if (node.text !== "" && !worded(node) && flow(node).length > 0) add(`${name}: its words stand in pieces with elements between them, and the set has them as one text`);
         if (wraps && !wrapping(node) && !/^(normal|0px)$/.test(node.styles[across] ?? "normal")) add(`${name}: ${across} between its lines is not carried (${node.styles[across]})`);
         if (node.styles["display"] === "contents") add(`${name}: it has no box of its own in code (display: contents), and is read as one`);
         if (Number(node.styles[PIECES]) > 1 && boxy(node)) add(`${name}: it breaks over ${node.styles[PIECES]} lines in code, each piece with the padding, background or border, which is not carried`);
@@ -1295,22 +1467,40 @@ function gapsOf(raw: RawLook, list: FlatPart[], flags: CodeProp[], names: Map<st
         const carried = ((read) => ("value" in read ? tokensIn(read.value) : []))(shadows(node.styles["box-shadow"] ?? "none", node.marked["box-shadow"], raw.tokens, false, rimmed(node)));
         const lent = Object.entries(raw.tokens).filter(([id, token]) => token.type !== "color" && marked!.filter((value, i) => value === token.marker && value !== plainly![i]).length > carried.filter((one) => one === id).length).map(([id]) => id);
         if (lent.length) add(`${name}: its shadow takes ${lent.join(", ")} in code, and a token in a shadow is not carried: the shadow has the plain value`);
+        // A gradient's color that is a token's cut off past an end, or mixed with another, is that color alone (0587).
+        const [grade, inks] = [read(node, "background-image"), node.marked["background-image"] ?? ""], fades = "value" in grade ? Object.entries(raw.tokens).filter(([id, token]) => token.type === "color" && inks.includes(token.marker) && !(node.styles["background-image"] ?? "").includes(token.marker) && !tokensIn(grade.value).includes(id)).map(([id]) => id) : [];
+        if (fades.length) add(`${name}: its gradient takes ${fades.join(", ")} in code, where no color of it is that token's alone: it has the plain color there`);
         if (focused && state === "focus-visible" && node.styles["outline-style"] === "auto" && pxOf(node.styles["outline-width"] ?? "")) add(`${name}: the browser draws its own focus ring around it (outline: auto), which is not the component's`);
         if (node.styles["position"] === "relative" && INSETS.some((side) => (node.styles[side] ?? "auto") !== "auto")) add(`${name}: it is moved from its place (position: relative), which is not carried`);
         if (text !== undefined && parent !== undefined && boxy(node)) add(`${name}: it has padding, a background, a border or an outline in code, which a text cannot carry`);
+        const [oval] = RADII.flatMap((field) => (([a, b], it) => (a !== undefined && b !== undefined && Math.abs(a - b) > 0.01 && "value" in it ? [[node.styles[field], it.value]] : []))(rounds(node, node.styles[field] ?? "0px"), read(node, field)));
+        if (oval && part.svg === undefined) add(`${name}: its corners are an oval's in code (${oval[0]}), and are carried as round ones of ${oval[1]}`, `${name}: oval`);
+        if (LAID_OUT.has(node) && ["width", "height"].some((size) => ((it) => !("value" in it) || pxOf(it.value) === undefined)(read(node, size, true, up)))) add(`${name}: its gradient is laid in tiles of their own size in code, and is one over its box in the contract: where the box is another size, so are they`);
         if (part.svg !== undefined && !/^(none)?$/.test(node.styles["box-shadow"] ?? "")) add(`${name}: the shadow of its box is not carried: it is a drawing`);
+        // Neither a drawing nor a text has a field for a least or a largest size: one that holds it is named, but where it has a length of its own (0426).
+        const open = (size: string) => (part.svg !== undefined ? (node.styles[FILLED] ?? "").split(" ").includes(size) || Number(node.styles["flex-grow"]) > 0 : text !== undefined && own({ parent, part }) && ((it) => "value" in it && pxOf(it.value) === undefined)(read(node, size, true, up)));
+        for (const limit of ["width", "height"].filter(open).flatMap((size) => heldBy(node, size) ?? [])) add(`${name}: ${limit} is not carried (${node.styles[limit]})`, `${name}: ${limit}`);
+        if (node.styles["dsc-idle"]) add(`${name}: its ${node.styles["dsc-idle"]}, which limits nothing at the size it is shown at, and is not carried`);
+        for (const [kind, sides] of [["border", INSETS.filter((side) => sideWidth(node, side) !== "0px").map((side) => `border-${side}-style`)], ["outline", (pxOf(node.styles["outline-width"] ?? "") ?? 0) > 0 ? ["outline-style"] : []]] as const) for (const style of new Set(sides.map((prop) => node.styles[prop] ?? ""))) if (/^(double|groove|ridge|inset|outset)$/.test(style)) add(`${name}: its ${kind} is ${style}, a line Figma has no word for: the set has a solid one`);
+        // What the browser itself draws in an element is in none of its styles (0505).
+        const native = node.tag === "input" ? { date: "a date field", time: "a time field", "datetime-local": "a date field", month: "a date field", week: "a date field", color: "a color field", range: "a slider", file: "a file field" }[node.attrs?.type ?? ""] : { progress: "a progress bar", meter: "a meter", video: "a video", audio: "an audio player", iframe: "another page", canvas: "a canvas" }[node.tag];
+        if (native) add(`${name}: what the browser draws in ${native} is not carried`);
+        if (node.styles["dsc-share"]) add(`${name}: its share of the room is not its neighbors' (flex-grow: ${node.styles["dsc-share"]}), and the set has the size it has at the width it is shown at`);
+        if (node.styles["dsc-notch"]) add(`${name}: its border leaves out the room behind its legend, which is not carried`);
         if (node.styles["dsc-first-letter"]) add(`${name}: its first letter has styles of its own (::first-letter: ${node.styles["dsc-first-letter"]}), which are not carried`);
         if (node.tag === "img" && node.picture === undefined) add(`${name}: its picture is no file of the bundle, and is not carried`);
         if (node.inner) add(`${name}: its words have elements in them, whose own styles are not carried (${node.inner.join(", ")})`, `${name}: inner`);
         if (isPseudo(node.tag) && !node.styles["content"]?.startsWith('"')) add(`${name}: its content is not words, and is not carried (${node.styles["content"]})`, `${name}: content`);
       }
       if (text === undefined) continue;
-      const [wanted, said] = typeof text === "string" ? [text, `"${node.text}", not "${text}"`] : [marker(names.get(text.prop) ?? text.prop, component), `not the ${text.prop} prop`];
-      if ((typeof text === "string" ? unmarked(node.text, component) : node.text) !== wanted) add(`${name}: its text in code is ${said}`);
-      else if (typeof text === "string" && component.props.some((prop) => prop.type === "text" && node.text !== marker(prop.name, component) && node.text.includes(marker(prop.name, component)))) add(`${name}: it shows a text prop's words among others, which a text property cannot carry: the set shows "${text}" there`);
+      if (typeof text !== "string" && !/^(pre|break)/.test(node.styles["white-space"] ?? "") && String(component.props.find((prop) => prop.name === (names.get(text.prop) ?? text.prop))?.default ?? "").includes("\n")) add(`${name}: a browser shows the line break in the default of ${text.prop} as a blank. It shows where the styles say white-space: pre-line`);
+      if (typeof text !== "string" && node.text !== marker(names.get(text.prop) ?? text.prop, component)) add(`${name}: its text in code is not the ${text.prop} prop`);
+      else if (typeof text === "string" && node.text !== text && !asked(component).has(node.text) && component.props.some((prop) => prop.type === "text" && node.text.includes(marker(prop.name, component)))) add(`${name}: it shows a text prop's words among others, which a text property cannot carry: the set shows "${unmarked(node.text, component)}" there`);
+      else if (typeof text === "string" && node.text !== text && node.text === unspaced(text)) add(`${name}: a browser shows a run of blanks as one, and none at the ends of words: those in ${JSON.stringify(text)} are not carried`);
     }
     const inner = new Set(root ? list.flatMap(({ name, part }) => ((where) => (part.component !== undefined && "value" in where ? everyNode(where.value) : []))(placeIn(root).get(name)!)) : []);
-    for (const node of everyNode(root)) if (!used.has(node) && !inner.has(node)) add(`an element has no part: ${[node.tag, ...node.classes.slice(0, 1)].join(".")}`);
+    // One with no words, paint or room here is the part's that has its words in another mount (0437).
+    for (const one of everyNode(root)) if (!used.has(one) && !inner.has(one) && !(blank(one) && laidOut(one).some((size) => !size) && [...place(list, root!).values()].some((it) => "value" in it && it.value === one))) add(`an element has no part: ${[one.tag, ...one.classes.slice(0, 1)].join(".")}`);
   }
   for (const { name: flag } of flags) {
     const both = pairs(raw, (mount) => mount.flip === flag);
@@ -1320,10 +1510,14 @@ function gapsOf(raw: RawLook, list: FlatPart[], flags: CodeProp[], names: Map<st
       if (names.get(part.visible?.prop ?? "") === flag) return [""];
       const [a, b, up] = [placeIn(unflipped).get(name)!, placeIn(flipped).get(name)!, placeIn(flipped).get(parent ?? name)!];
       if ("cant" in a || "cant" in b) return "cant" in a ? ("cant" in b ? [] : [""]) : ["cant" in up ? "" : `switching it takes ${name} away, which the look does not carry`];
+      // One under a part that is gone in either has nothing of its own to say.
+      if ([a.value, b.value].some((node) => node.styles[UNDER] !== undefined)) return [""];
       const at = (root: RawNode, node: RawNode, field: string) => asShown(node, root, field, { parent, part });
       // The room between items is nothing where the prop leaves one item: a margin under the last of them went with it.
       const alone = "value" in b && lineup(b.value).length < 2;
-      const changed = fields.filter((field) => !(/^(row-)?gap$/.test(field) && alone) && !same(at(unflipped, a.value, field), at(flipped, b.value, field)));
+      // One item at the start of its box stands in the same place in a row and in a column (0581).
+      const starts = alone && ["justify-content", "align-items"].every((field) => [at(unflipped, a.value, field), at(flipped, b.value, field)].every((it) => "value" in it && /^(flex-start|baseline)$/.test(it.value)));
+      const changed = fields.filter((field) => (field === Z_ORDER ? stays(0)(a.value, b.value)[0]?.[0] === a.value : !(/^(row-)?gap$/.test(field) && alone) && !(starts && /^(flex-direction|justify-content|align-items)$/.test(field)) && !same(at(unflipped, a.value, field), at(flipped, b.value, field))));
       return changed.map((field) => `it changes ${field} of ${name}, which a true/false property cannot carry`);
     }));
     const called = textOf(flag) === undefined ? flag : ([...names].find(([, code]) => code === flag)?.[0] ?? flag);
@@ -1337,19 +1531,34 @@ function gapsOf(raw: RawLook, list: FlatPart[], flags: CodeProp[], names: Map<st
 const blank = (node: RawNode): boolean =>
   !node.children.length && node.text === "" && node.svg === undefined && /^(rgba\(0, 0, 0, 0\)|transparent)?$/.test(node.styles["background-color"] ?? "") &&
   ["background-image", "mask-image", "clip-path", "box-shadow"].every((prop) => /^(none)?$/.test(node.styles[prop] ?? "")) && ["top", "right", "bottom", "left"].every((side) => /^(0px)?$/.test(node.styles[`border-${side}-width`] ?? ""));
-/** An element of the default combination at rest. `visible`: the true/false prop it is there for. `added`: its place among its tag in the flip mount that brought it. */
-type Seen = { node: RawNode; children: Seen[]; visible?: { prop: string }; added?: number; late?: boolean; stays?: string[]; also?: string[] };
-const seen = (node: RawNode, more: Partial<Seen> = {}): Seen => ({ node, children: node.children.map((child) => seen(child)), ...more });
+/**
+ * What `codeLook` reads, with an element of its own wherever it writes a note: on one that is not displayed, on what lies in such a one (`UNDER`), and with a part that is
+ * a box cut to a drawing (`cut`) on one that paints nothing. What it was given stays as it came: it is read again, and held against mounts `codeLook` never walks (0588).
+ */
+const noted = (raw: RawLook, cut: boolean): RawLook => {
+  const copy = (node: RawNode, under: boolean): RawNode => {
+    const hid = node.styles["display"] === "none", children = node.children.map((child) => copy(child, under || hid));
+    if (under || hid || (cut && blank(node))) return { ...node, children, styles: { ...node.styles, ...(under ? { [UNDER]: "none" } : {}) } };
+    return children.every((child, i) => child === node.children[i]) ? node : { ...node, children };
+  };
+  return { ...raw, mounts: raw.mounts.map((mount) => (mount.root ? { ...mount, root: copy(mount.root, false) } : mount)) };
+};
+/** An element of the default combination at rest. `visible`: the true/false prop it is there for. `added`: its place among its tag in the flip mount that brought it. `words`: its own, or where it has none at rest, the first another mount gives it. */
+type Seen = { node: RawNode; words: string; had: string[]; children: Seen[]; visible?: { prop: string }; added?: number; late?: boolean; stays?: string[]; also?: string[] };
+const seen = (node: RawNode, more: Partial<Seen> = {}): Seen => ({ node, words: node.text, had: node.classes, children: node.children.map((child) => seen(child)), ...more });
 /**
  * Merges a flip mount's element into the tree, in place. What is there only with the prop on is shown by it, and `late` says whether it
- * stands after its box's own words in that mount. What a prop that rests on hides is left out: no part can say so. So is what the prop
- * brings and the styles do not display in its mount: a layer that a property shows cannot also be hidden.
+ * stands after its box's own words in that mount. What shows only with a prop off that rests on is tied to none: such a prop is a variant (0539). What the
+ * prop brings and the styles do not display in its mount is left out: a layer that a property shows cannot also be hidden.
  * An element whose classes change with the prop is still that element. Tag by tag: where both mounts have as many, each is the one at its
  * place; else the one with its classes, in order, and for what is left the first that shares a class with it. `stays` holds the classes
- * the element has in every mount, which is what it can be told by.
+ * the element has in every mount, which is what it can be told by, and `had` each it has in any, by which no other can be (0440). An element with no words has the first a mount gives it, where they stand there (0437).
  */
-function mergeFlip(into: Seen[], from: RawNode, prop: string | undefined, restsOn: boolean): void {
-  const flipped = from.children;
+function mergeFlip(box: Seen, from: RawNode, prop: string | undefined, restsOn: boolean, atRest = false, among: string[] = prop === undefined ? [] : [prop], still = among): void {
+  const [into, flipped, mute] = [box.children, from.children, box.words === "" && from.text !== ""];
+  if (mute) box.words = from.text;
+  // The same element with other words: where they are another prop's, it gets a part for that prop too (0085).
+  if (from.text !== box.words && !(box.also ??= []).includes(from.text)) box.also.push(from.text);
   const twins = new Map<RawNode, Seen>();
   // With no prop, the mount is another option's (0084): what an option before it brought may be there again, and another drawing is another element.
   // A box cut to a shape is the same element in another shape (0230).
@@ -1357,54 +1566,81 @@ function mergeFlip(into: Seen[], from: RawNode, prop: string | undefined, restsO
   // What an option before it brought is the same element only where they share a class (0263): a label another option hides stood in for an icon.
   // The same shapes in another paint, where they share a class, are one drawing too (0373).
   const unpainted = (markup = "") => markup.replace(/ (?:fill|stroke|stop-color)(?:-opacity)?="[^"]*"/g, "");
-  const alike = (one: Seen | undefined, node: RawNode) => (one && (prop !== undefined || !one.added || !one.node.classes.length || one.node.classes.some((name) => node.classes.includes(name))) && (prop !== undefined || node.tag !== "svg" || one.node.svg === node.svg || (one.node.classes.some((name) => node.classes.includes(name)) && unpainted(one.node.svg) === unpainted(node.svg)) || (one.added && !one.visible && one.node.svg && node.svg && node.classes.length && one.node.classes.join(" ") === node.classes.join(" "))) ? one : undefined);
-  for (const tag of new Set(flipped.map((node) => node.tag))) {
+  const told = (node: RawNode) => (node.tag === "margin" ? node.classes.slice(0, -1) : node.classes);
+  const alike = (one: Seen | undefined, node: RawNode) => (one && (prop !== undefined || !one.added || !told(one.node).length || told(one.node).some((name) => told(node).includes(name))) && (prop !== undefined || node.tag !== "svg" || one.node.svg === node.svg || (one.node.classes.some((name) => node.classes.includes(name)) && unpainted(one.node.svg) === unpainted(node.svg)) || (one.added && !one.visible && one.node.svg && node.svg && node.classes.length && one.node.classes.join(" ") === node.classes.join(" "))) ? one : undefined);
+  for (const tag of new Set(flipped.map(kindOf))) {
     // An element has one ::before and one ::after: one another prop brought is this one (0310).
-    const [was, is] = [into.filter((one) => (!one.added || (prop === undefined && !one.visible) || (prop !== undefined && (one.visible === undefined || one.visible.prop === prop)) || tag.startsWith("::")) && one.node.tag === tag), flipped.filter((node) => node.tag === tag)];
+    const [known, here] = [into.filter((one) => (!one.added || (prop === undefined && !one.visible) || (prop !== undefined && (one.visible === undefined || among.includes(one.visible.prop))) || tag.startsWith("::")) && kindOf(one.node) === tag), flipped.filter((node) => kindOf(node) === tag)];
     const free = (one: Seen) => ![...twins.values()].includes(one);
+    // Where there are more of a tag, what one shows says whose element it is before a class or a place does, if it alone shows that (0537).
+    const [were, are] = [known.map((one) => signs(one.node).join("\n")), here.map((node) => signs(node).join("\n"))];
+    if (known.length + here.length > 2) are.forEach((said, i) => ((n) => said && [were, are].every((all) => all.filter((it) => it === said).length === 1) && alike(known[n], here[i]!) && twins.set(here[i]!, known[n]!))(were.indexOf(said)));
+    const [was, is] = [known.filter(free), here.filter((node) => !twins.has(node))];
+    // As many as are always there: what another option or prop brought is not counted (0440), or a label stood in for an icon where another has the icon beside it.
+    // What an element shows, its words and drawings, says whether it is such a one. Else a class does that only one always there has had so far, then one that only what was brought has had, where both show something or neither does: an icon alone in the label's color is no label. Else the number of classes they share.
+    const stay = prop === undefined && was.some((one) => !one.added) ? was.filter((one) => !one.added) : was, brought = into.filter((one) => kindOf(one.node) === tag && !stay.includes(one) && free(one));
+    const shared = (one: Seen, node: RawNode) => told(one.node).filter((name) => told(node).includes(name)).length;
+    const says = (node: RawNode) => everyNode(node).map((one) => one.text + shapesOf(one.svg)).join("");
+    const like = (one: Seen, node: RawNode, others: Seen[], by: number) => Number(says(node) !== "" && says(node) === says(one.node)) * 1e6 + Number(!says(node) === !says(one.node) && told(node).some((name) => told(one.node).includes(name) && !others.some((other) => other.had.includes(name)))) * by + shared(one, node);
+    const left = is.filter((node) => !brought.some((one) => stay.every((other) => like(other, node, brought, 2e3) < like(one, node, stay, 1e3))));
     let next = 0;
     for (const node of is) {
-      const twin = alike(was.length === is.length ? was[is.indexOf(node)] : was.find((one, i) => i >= next && one.node.classes.join(" ") === node.classes.join(" ")), node);
+      const place = stay.length === left.length ? left.indexOf(node) : -1;
+      const twin = alike(place < 0 ? was.find((one, i) => i >= next && one.node.classes.join(" ") === node.classes.join(" ") && free(one)) : stay[place], node);
       if (twin) next = was.indexOf(twins.set(node, twin).get(node)!) + 1;
     }
-    // Else the one it shares the most classes with: a class every element has (a reset) tells nothing.
-    const shared = (one: Seen, node: RawNode) => one.node.classes.filter((name) => node.classes.includes(name)).length;
-    for (const node of is) if (!twins.has(node)) ((twin) => twin && twins.set(node, twin))(was.filter((one) => free(one) && alike(one, node) && shared(one, node)).sort((a, b) => shared(b, node) - shared(a, node))[0]);
+    // Else the one it shares the most classes with, those that share the most first: a class every element has (a reset) tells nothing.
+    const kin = is.flatMap((node) => was.flatMap((one) => (!twins.has(node) && (left.includes(node) || !stay.includes(one)) && alike(one, node) && shared(one, node) ? [{ node, one, by: shared(one, node) }] : []))).sort((a, b) => b.by - a.by);
+    for (const { node, one } of kin) if (!twins.has(node) && free(one)) twins.set(node, one);
   }
   let at = 0;
   const kept = new Set<Seen>();
   for (const node of flipped) {
     const twin = twins.get(node);
-    if (twin) twin.stays = (twin.stays ?? twin.node.classes).filter((name) => node.classes.includes(name));
-    // The same element with other words: where they are another prop's, it gets a part for that prop too (0085).
-    if (twin && node.text !== twin.node.text && !(twin.also ??= []).includes(node.text)) twin.also.push(node.text);
-    if (twin) mergeFlip(twin.children, node, prop, restsOn);
-    else if (!restsOn && displayed(node)) into.splice(at++, 0, seen(node, { added: flipped.filter((other) => other.tag === node.tag).indexOf(node) + 1, ...(prop === undefined ? {} : { visible: { prop } }), late: flipped.indexOf(node) >= wordsAt(from) }));
+    if (twin) [twin.stays, twin.had] = [(twin.stays ?? twin.node.classes).filter((name) => node.classes.includes(name)), [...new Set([...twin.had, ...node.classes])]];
+    if (twin && mute) twin.late = flipped.indexOf(node) >= wordsAt(from);
+    // With several props on, what is in a part that one of them shows is there for another (0574).
+    const rest = still.length > 1 && twin?.visible ? still.filter((one) => one !== twin.visible!.prop) : still;
+    if (twin) mergeFlip(twin, node, still.length > 1 ? rest[0] : prop, restsOn, atRest, among, rest);
+    else if (displayed(node)) into.splice(at++, 0, seen(node, { added: flipped.filter((other) => other.tag === node.tag).indexOf(node) + 1, ...(prop === undefined || restsOn ? {} : { visible: { prop } }), late: flipped.indexOf(node) >= wordsAt(from) }));
     if (twin) at = into.indexOf(twin) + 1;
     if (twin) kept.add(twin);
   }
-  if (restsOn && prop !== undefined) for (const one of into) if (!one.added && !kept.has(one)) one.visible ??= { prop };
+  // Asked at rest alone (0462): under another option it may be that option that hides it.
+  if (atRest && restsOn && prop !== undefined) for (const one of into) if (!one.added && !kept.has(one)) one.visible ??= { prop };
 }
 
 /** `names` maps contract prop name to code prop name. */
-export function proposeAnatomy(raw: RawLook, component: CodeComponent, names: Map<string, string>, others?: Others): Anatomy {
-  const atRest = raw.mounts.filter((mount) => mount.state === REST && variantKey(mount.values) === variantKey(restValues(component)));
-  const base = atRest.find((mount) => mount.flip === undefined)?.root;
+export function proposeAnatomy(raw: RawLook, component: CodeComponent, names: Map<string, string>, others?: Others, drawn?: ReadonlySet<string>): Anatomy {
+  const rest = restValues(component);
+  const base = raw.mounts.find(({ state, flip, values }) => state === REST && flip === undefined && variantKey(values) === variantKey(rest))?.root;
   if (!base) return { root: {} };
   const tree = seen(base);
   const contractName = (code: string): string => [...names].find(([, value]) => value === code)?.[0] ?? code;
   const restsOn = (flip: string): boolean => component.props.find((prop) => prop.name === flip)?.default === true;
-  for (const { flip, root } of atRest) if (flip !== undefined && !flip.includes(",") && root) mergeFlip(tree.children, root, contractName(flip), restsOn(flip));
-  // What one other option of a choice brings is a part too (0084), where a class of its own tells it from the elements beside it.
-  const rest = restValues(component);
-  // And what two or more options bring together, nearest first (0299): a class a compiler made for a color and a size together.
   const away = (values: Record<string, string>) => Object.keys(rest).filter((key) => values[key] !== rest[key]).length;
-  const near = [...raw.mounts].filter((mount) => away(mount.values) > 0).sort((a, b) => away(a.values) - away(b.values));
-  for (const { state, flip, root } of near) if (root && state === REST && flip === undefined) mergeFlip(tree.children, root, undefined, false);
+  // Of two as near, the one with the most elements first: what it brings beside the rest is then known where another shows that in place of one of them (0440).
+  const many = new Map(raw.mounts.map((mount) => [mount, everyNode(mount.root).length]));
+  const mounts = [...raw.mounts].sort((a, b) => away(a.values) - away(b.values) || many.get(b)! - many.get(a)!), near = mounts.filter(({ values }) => away(values) > 0);
+  for (const { state, flip, values, root } of mounts) if (root && state === REST && flip !== undefined && !flip.includes(",") && !away(values)) mergeFlip(tree, root, contractName(flip), restsOn(flip), true);
+  // What one other option of a choice brings is a part too (0084), where a class of its own tells it from the elements beside it.
+  // And what two or more options bring together, nearest first (0299): a class a compiler made for a color and a size together.
+  for (const { state, flip, root } of near) if (root && state === REST && flip === undefined) mergeFlip(tree, root, undefined, false);
   // Then with one true/false prop on too: what they bring is shown by that prop (0344).
-  for (const { state, flip, root } of near) if (root && state === REST && flip !== undefined && !flip.includes(",")) mergeFlip(tree.children, root, contractName(flip), restsOn(flip));
+  for (const { state, flip, root } of near) if (root && state === REST && flip !== undefined && !flip.includes(",")) mergeFlip(tree, root, contractName(flip), restsOn(flip));
+  // And what true/false props bring only together (0574), the fewest first: an error's words beside a label. Asked where a mount shows more of a kind than the parts there are,
+  // and shown by the prop that is a property in Figma, where one is (`drawn`: those that are variants there).
+  const counted = (nodes: RawNode[]) => nodes.reduce((all, node) => (displayed(node) ? all.set(`${kindOf(node)}.${node.classes.join(".")}`, (all.get(`${kindOf(node)}.${node.classes.join(".")}`) ?? 0) + 1) : all), new Map<string, number>());
+  const within = (one: Seen): RawNode[] => [one.node, ...one.children.flatMap(within)];
+  let have = counted(within(tree));
+  for (const { flip, root } of mounts.filter(({ state, flip }) => state === REST && flip?.includes(",")).sort((a, b) => a.flip!.split(",").length - b.flip!.split(",").length)) {
+    if (!root || ![...counted(everyNode(root))].some(([kind, n]) => n > (have.get(kind) ?? 0))) continue;
+    const on = flip!.split(",").filter((one) => !restsOn(one)).map(contractName).sort((a, b) => Number(drawn?.has(a) ?? false) - Number(drawn?.has(b) ?? false));
+    mergeFlip(tree, root, on[0], false, false, on);
+    have = counted(within(tree));
+  }
   // So is what a state brings to the component at rest (0178): a focus ring that is an element of its own.
-  for (const { state, flip, values, root } of raw.mounts) if (root && state !== REST && flip === undefined && variantKey(values) === variantKey(rest)) mergeFlip(tree.children, root, undefined, false);
+  for (const { state, flip, values, root } of raw.mounts) if (root && state !== REST && flip === undefined && variantKey(values) === variantKey(rest)) mergeFlip(tree, root, undefined, false);
   /** The text an element shows when a text prop is all of it, to the prop's contract name. */
   const textProps = new Map(component.props.filter((prop) => prop.type === "text").map((prop) => [marker(prop.name, component), contractName(prop.name)]));
   const used = new Set(["root"]);
@@ -1415,8 +1651,8 @@ export function proposeAnatomy(raw: RawLook, component: CodeComponent, names: Ma
   };
   /** One element as a part. `everywhere` is the same element in every mount. Only the root has no selector. */
   const partOf = (one: Seen, name: string, everywhere: RawNode[], selector?: string): Part => {
-    const prop = textProps.get(one.node.text);
-    const text = prop === undefined ? unmarked(one.node.text, component) : { prop };
+    const prop = textProps.get(one.words);
+    const text = prop === undefined ? unmarked(one.words, component) : { prop };
     // An element that another contract's component made is that component (0167), and what is in it is that contract's.
     const made = selector === undefined ? undefined : partFor(one.node.made, textProps, others);
     // Words it is given in some combinations alone, where a property of its own says whether it is (0236), are the part's too.
@@ -1427,13 +1663,13 @@ export function proposeAnatomy(raw: RawLook, component: CodeComponent, names: Ma
     const svg = one.node.svg ?? (blank(one.node) ? everywhere.find((other) => other.svg?.includes(" data-cut="))?.svg : undefined);
     if (svg !== undefined) return selector === undefined ? { parts: { [unique("svg")]: { svg } } } : { svg, ...(one.visible ? { visible: one.visible } : {}), bindings: { code: { selector } } };
     const head = { ...(one.visible ? { visible: one.visible } : {}), ...(selector === undefined ? {} : { bindings: { code: { selector } } }) };
-    // An element with a size of its own is a box too: its text sits somewhere in it.
-    const fixed = (node: RawNode) => node.styles["display"] !== "inline" && ["width", "height"].some((side) => pxOf(node.styles[side] ?? "") !== undefined);
-    // So is one that places its own words: a flex box or a grid that does not start them at the start. A text has no field for that.
-    const places = (node: RawNode) => (isFlex(node) || isGrid(node)) && ["justify-content", "align-items"].some((prop) => !/^(normal|stretch|start|fl(ex|ow)-start|baseline)$/.test(node.styles[prop] ?? "normal"));
-    if (selector !== undefined && text !== "" && !one.children.length && ![one.node, ...everywhere].some((node) => boxy(node) || fixed(node) || places(node))) return { text, ...head };
+    if (selector !== undefined && text !== "" && !one.children.length && ![one.node, ...everywhere].some(boxed)) return { text, ...head };
     const parts: Record<string, Part> = {};
-    const words = () => text !== "" && (parts[unique(prop !== undefined && selector === undefined ? prop : `${name}-text`)] = { text });
+    // And of another text it shows in their place, in a combination of its own (0578): a button that says it is loading.
+    const words = () => {
+      if (text !== "") parts[unique(prop !== undefined && selector === undefined ? prop : `${name}-text`)] = { text };
+      for (const other of prop !== undefined && (!one.visible || restsOn(names.get(one.visible.prop) ?? one.visible.prop)) ? (one.also ?? []) : []) if (textProps.has(other)) parts[unique(textProps.get(other)!)] = { text: { prop: textProps.get(other)! } };
+    };
     // The element's own words stand where the browser shows them among its children, in a mount that has each child: after those that come
     // before the words there, and before the rest. For an element a prop brings, that mount is the one with the prop on.
     const late = (child: Seen): boolean => child.late ?? one.node.children.indexOf(child.node) >= wordsAt(one.node);
@@ -1445,34 +1681,49 @@ export function proposeAnatomy(raw: RawLook, component: CodeComponent, names: Ma
       // The one step that tells it from its siblings: its tag, else its tag and a class of its own, else its tag and its place in the mount it is read from.
       const [tag, classes] = [child.node.tag, child.stays ?? child.node.classes];
       const twins = one.children.filter((other) => other.node.tag === tag);
-      const ownOf = (it: Seen) => (it.stays ?? it.node.classes).find((one) => /^[A-Za-z_][\w-]*$/.test(one) && !twins.some((other) => other !== it && other.node.classes.includes(one)));
-      const own = ownOf(child);
-      // Without a class of its own, what an option brings is told by its place where every other one of its tag has a class of its own (0287).
-      if (child.added && !child.visible && twins.length > 1 && own === undefined && !twins.every((other) => other === child || ownOf(other) !== undefined)) continue;
+      const ownOf = (it: Seen) => (it.stays ?? it.node.classes).find((one) => /^[A-Za-z_][\w-]*$/.test(one) && !twins.some((other) => other !== it && other.had.includes(one)));
+      const own = ownOf(child), spoken = (it: Seen): string[] => [it.words, ...it.children.flatMap(spoken)].filter((words) => textProps.has(words));
+      // Without a class of its own, what an option brings is told by its place where every other one of its tag has a class of its own (0287), or the words of a text prop (0537).
+      if (child.added && !child.visible && twins.length > 1 && own === undefined && !twins.every((other) => other === child || ownOf(other) !== undefined || spoken(other).some((word) => !twins.some((it) => it !== other && spoken(it).includes(word))))) continue;
       // Its tag alone only where no mount has another of its tag beside it (0344): else a class it has that only it has there, where it has one, before its place.
       const crowded = twins.length > 1 || everywhere.some((node) => node.children.filter((other) => other.tag === tag).length > 1);
       const lone = crowded ? classes.find((name) => /^[A-Za-z_][\w-]*$/.test(name) && everywhere.every((node) => node.children.filter((other) => other.tag === tag && other.classes.includes(name)).length <= 1)) : undefined;
       const named = twins.length === 1 ? (lone ?? own) : (own ?? lone);
       const to = !crowded ? tag : named !== undefined ? `${tag}.${named}` : `${tag}:nth-of-type(${child.added ?? twins.filter((other) => !other.added).indexOf(child) + 1})`;
       const other = partFor(child.node.made, textProps, others) && others!.contracts.get(child.node.made!.id);
-      const childName = unique((other && stemOf(other.name)) || (textProps.get(child.node.text) ?? tag.replace("::", "")));
-      parts[childName] = partOf(child, childName, everywhere.flatMap((node) => step(node, to) ?? []), to);
-      // None of them is tied to a true/false property: a layer that a property shows cannot be hidden where the property is on.
-      for (const other of typeof parts[childName]!.text === "object" && !child.visible ? (child.also ?? []).flatMap((words) => textProps.get(words) ?? []) : []) parts[unique(other)] = { text: { prop: other }, bindings: { code: { selector: to } } };
+      const childName = unique((other && stemOf(other.name)) || (textProps.get(child.words) ?? tag.replace("::", "")));
+      // What stands at its place in another mount is not it where that has another one's class, or says nothing and this one does (0537).
+      const its = (node?: RawNode) => (node && !(to.includes(":nth") && (twins.some((other) => other !== child && node.classes.includes(ownOf(other) ?? "")) || (spoken(child).length && !signs(node).length))) ? [node] : []);
+      parts[childName] = partOf(child, childName, everywhere.flatMap((node) => its(step(node, to))), to);
+      // The words of another text it shows are a part too (0085). Not where a prop that rests off shows it: a layer such a property shows cannot also be hidden. One that
+      // rests on shows both, but not the text that stands there without it as well (0539).
+      const by = child.visible && (names.get(child.visible.prop) ?? child.visible.prop);
+      for (const words of typeof parts[childName]!.text === "object" && (!by || restsOn(by)) ? (child.also ?? []).filter((one) => textProps.has(one)) : []) {
+        const alone = by && !raw.mounts.some(({ flip, root }) => flip?.split(",").includes(by) && everyNode(root).some(({ text }) => text === words));
+        parts[unique(textProps.get(words)!)] = { text: { prop: textProps.get(words)! }, ...(alone ? { visible: child.visible } : {}), bindings: { code: { selector: to } } };
+      }
     }
     return { ...head, ...(Object.keys(parts).length ? { parts } : {}) };
   };
   return { root: partOf(tree, "root", raw.mounts.flatMap((mount) => mount.root ?? [])) };
 }
 
-/** Each drawing of an anatomy with its markup as code shows it, in the first mount that has it (0082): what a contract made from code holds. */
-export function drawingsIn(raw: RawLook, anatomy: Anatomy): Map<Part, string> {
-  const [list, out] = [partsOf(anatomy, "code"), new Map<Part, string>()];
-  for (const { root } of raw.mounts) {
-    for (const [name, where] of root ? place(list, root) : []) {
-      const part = list.find((one) => one.name === name)!.part;
-      if (part.svg !== undefined && !out.has(part) && "value" in where && where.value.svg !== undefined) out.set(part, where.value.svg);
+/** A contract with each of its drawings as code shows it where the contract says that one (0082, 0417): what a contract made from code holds. `seen`: what a look of code hands back. */
+export function asDrawn(contract: Contract, seen: CodeLook["seen"]): Contract {
+  const [space, held, out] = [spaceOf(contract), new Map<string, string>(), JSON.parse(JSON.stringify(contract)) as Contract];
+  const said = unfold(rulesOf(contract), space);
+  // A pointer or the keyboard changes no markup: what code shows there is the drawing it has at rest, and no word for the one the contract has there.
+  for (const cell of cells(space).filter(({ state }) => state === REST || state === "disabled")) {
+    for (const [name, { svg }] of seen.get(cellKey(cell))?.parts ?? []) {
+      const key = `${name}\n${said.get(lookAddr(cell, name, "drawing")) ?? "auto"}`;
+      if (svg !== undefined && !held.has(key)) held.set(key, svg);
     }
+  }
+  // Where code draws what the contract says, the contract keeps its own words for it.
+  const drawn = (name: string, word: string, its: string) => ((seen) => (seen === undefined || sameShapes(seen, its) ? its : / (width|height)="/.test(/^<svg\b[^>]*>/.exec(its)?.[0] ?? "") ? seen : shapesOf(seen)))(held.get(`${name}\n${word}`));
+  for (const { name, part } of partsOf(out.anatomy)) if (part.svg !== undefined) part.svg = drawn(name, "auto", part.svg);
+  for (const set of (out.when ?? []).map((rule) => rule.set)) {
+    for (const [name, fields] of Object.entries(set)) if (fields["drawing"]?.startsWith("<svg")) fields["drawing"] = shapesOf(drawn(name, fields["drawing"], fields["drawing"]));
   }
   return out;
 }
@@ -1484,7 +1735,7 @@ export interface CodeLook {
   /** By the address of the root's shown width in each combination: the width its mount's box was given, and how wide the root was laid out in it (0050). */
   widths: Map<string, { told?: string; laid?: number }>;
   /** The other word that is as true of code where its look can be said in two ways (0211). */
-  also: Map<string, string>;
+  also: Also;
   /** The addresses of what was measured in another font than code names, and is true within a pixel (0218). */
   rough: Set<string>;
   /** By combination: the element of each part that is there (0241). */
@@ -1509,61 +1760,87 @@ export function pictured(plan: RenderCase[], contract: Contract, component: Code
   });
 }
 /** The code side's look: a value or a reason for every field of every part in every combination and state. */
-export function codeLook(raw: RawLook, anatomy: Anatomy, space: Space, component: CodeComponent, names: Map<string, string>, disabledProp: string, others?: Others): CodeLook {
+export function codeLook(given: RawLook, anatomy: Anatomy, space: Space, component: CodeComponent, names: Map<string, string>, disabledProp: string, others?: Others, gone: string[] = []): CodeLook {
   const look: CodeLook = { facts: new Map(), cant: new Map(), notCarried: [], widths: new Map(), also: new Map(), rough: new Set(), seen: new Map() };
-  const lacked = new Set((raw.missing ?? []).map(firstFamily));
+  const lacked = new Set((given.missing ?? []).map(firstFamily));
   const list = partsOf(anatomy, "code");
+  const raw = noted(given, list.some(({ part }) => part.svg?.includes(" data-cut=")));
   const mounts = mountsOf(raw);
   const read = reader(raw);
   const flags = flagsOf(component, disabledProp);
   const switches = new Set(space.props.map((prop) => names.get(prop.name)));
   const placed = new Map<RawNode, Placed>();
-  const spots = spotsOf(list, raw);
-  const placeIn = (root: RawNode): Placed => placed.get(root) ?? placed.set(root, place(list, root, spots)).get(root)!;
+  const spots = spotsOf(list, raw, gone);
+  // A part whose element was taken out of code (0472) has none, whatever its step finds now, and neither has what is in it.
+  const out = new Set(gone);
+  for (const { name, parent } of list) if (out.has(parent ?? "")) out.add(name);
+  const moved = new Map<RawNode, Map<string, RawNode | undefined>>();
+  const placeIn = (root: RawNode): Placed => placed.get(root) ?? placed.set(root, new Map([...place(list, root, spots, moved.get(root))].map(([name, node]) => [name, out.has(name) ? no("code has no element for it any more") : node]))).get(root)!;
   // A part that is not displayed is hidden on both sides, and has its other values as it would show them (0047). So its element is asked how
   // it lays out where it shows, and an image or a drawing, which is laid out at no size where it is not displayed, has the size it has there.
   // Where it shows: the mount that displays it and is nearest to this one, in the same state and with the same prop switched where there is
   // one, and with the most values alike. So a part one option hides has the look it would have with every other option as it is.
   // One that is displayed nowhere is read as it is. Not displayed: by itself, or with what holds it.
-  const dim = (node: RawNode, under: boolean): void => {
-    if (under) node.styles[UNDER] = "none";
-    for (const child of node.children) dim(child, under || node.styles["display"] === "none");
-  };
-  for (const { root } of raw.mounts) if (root) dim(root, false);
-  // An element is one part's. A part found by its place (the third span) lands on another part's element in a mount where its own is not
-  // there and that one has moved up. Where some mount has the two apart, the element they meet on is the part's that finds it by a tag or a
-  // class, and this one is not there, with what is in it (the lines for 0084 below do the rest).
-  const roots = raw.mounts.flatMap((mount) => (mount.root ? [mount.root] : []));
-  const byPlace = (one: FlatPart) => (one.part.bindings?.code?.selector ?? "").includes(":nth-of-type(");
   const node = (root: RawNode, name: string) => ((it) => (it && "value" in it ? it.value : undefined))(placeIn(root).get(name));
-  // Two drawings found by the same place (0140): the element is the part's that shows this drawing where its own prop is switched and the other's is not.
-  const alone = (of: FlatPart, rival: FlatPart) => ((on) => new Set(raw.mounts.flatMap((mount) => (mount.root && on(mount, of) && !on(mount, rival) ? [shapesOf(node(mount.root, of.name)?.svg)] : []))))((mount: RawMount, part: FlatPart) => (mount.flip ?? "").split(",").includes(names.get(part.part.visible?.prop ?? "") ?? ""));
+  const move = (root: RawNode, name: string, to?: RawNode) => placed.delete((moved.set(root, (moved.get(root) ?? new Map()).set(name, to)), root));
+  // An element is one part's. A step by its place (the second span) was counted in one mount, and counts wrong where a prop brings or takes one of its tag before it
+  // (0537). So it is counted among the elements that no part beside it finds by a tag or a class, or by a prop's words or a drawing it alone shows: where there are as
+  // many of those as in the mount nearest to rest that has it, it is the one at its rank. Else it is the one at its place, or not there where that is another's (0096).
+  const [rest, by] = [restValues(component), (one: FlatPart) => one.part.bindings?.code?.selector ?? ""], byPlace = (one: FlatPart) => by(one).includes(":nth-of-type(");
+  const away = ({ values, flip, state }: RawMount) => Object.keys(rest).filter((key) => values[key] !== rest[key]).length + (flip?.split(",").length ?? 0) + Number(state !== REST);
+  const roots = [...raw.mounts].sort((a, b) => away(a) - away(b)).flatMap((mount) => mount.root ?? []);
+  const under = (one: FlatPart, name?: string): boolean => name !== undefined && (name === one.name || under(one, list.find((it) => it.name === name)?.parent));
+  const signed = (one: FlatPart) => list.flatMap(({ name, part }) => (under(one, name) ? [shapesOf(part.svg), ...[part.text, ...Object.values(part.texts ?? {})].flatMap((text) => (typeof text === "object" ? marker(names.get(text.prop) ?? text.prop, component) : []))].filter(Boolean) : []));
   for (const one of list.filter(byPlace)) {
-    const rivals = new Map(list.filter((other) => other !== one && byPlace(other) && one.part.svg !== undefined && other.part.svg !== undefined).map((other) => [other, [alone(other, one), alone(one, other)] as const]));
-    const meets = (root: RawNode) => list.some((other) => other.parent === one.parent && other.part.bindings?.code?.selector !== undefined && node(root, other.name) === node(root, one.name) && (!byPlace(other) || ((shape) => rivals.get(other)?.[0].has(shape) && !rivals.get(other)![1].has(shape))(shapesOf(node(root, one.name)?.svg))));
-    if (!roots.some((root) => node(root, one.name) && !meets(root))) continue;
-    for (const root of roots.filter((root) => node(root, one.name) && meets(root))) {
-      const gone = new Set<string>();
-      for (const { name, parent } of list) if (name === one.name || gone.has(parent ?? "")) placeIn(root).set(gone.add(name) && name, no("another part's element stands at its place"));
+    const tag = by(one).replace(/:nth.*/, ""), [kin, beside] = [true, false].map((placed) => list.filter((it) => it.parent === one.parent && own(it) && byPlace(it) === placed && (!placed || by(it).replace(/:nth.*/, "") === tag))) as [FlatPart[], FlatPart[]];
+    if (kin[0] !== one) continue;
+    const says = kin.map((it) => signed(it).filter((sign) => !kin.some((other) => other !== it && signed(other).includes(sign))));
+    const stand = new Map(roots.map((root) => {
+      const box = above(placeIn(root), one.parent), theirs = beside.map((it) => node(root, it.name));
+      const free = box?.children.filter((child) => !theirs.includes(child) && step({ ...box, children: [child] }, tag)) ?? [];
+      return [root, { free, told: says.map((mine) => ((some) => (some.length === 1 ? some[0] : undefined))(free.filter((child) => signs(child).some((sign) => mine.includes(sign))))) }];
+    }));
+    for (const [n, { name }] of kin.entries()) {
+      const left = (root: RawNode) => (({ free, told }) => free.filter((child) => !told.some((it, i) => i !== n && it === child)))(stand.get(root)!);
+      const first = roots.find((root) => left(root).includes(node(root, name)!)), all = first ? left(first) : [], rank = first ? all.indexOf(node(first, name)!) : -1;
+      for (const root of first ? roots : []) {
+        const [was, some] = [node(root, name), left(root)], now = stand.get(root)!.told[n] ?? (some.length === all.length ? some[rank] : some.find((child) => child === was));
+        if (now !== was) move(root, name, now);
+      }
     }
+  }
+  // Two drawings found by the same place (0140), or by the same class (0452): the element is the part's that shows this drawing where its own prop is switched and the other's is not.
+  const twins = (one: FlatPart, other: FlatPart) => one !== other && one.part.svg !== undefined && other.part.svg !== undefined && one.parent === other.parent && ((byPlace(one) && byPlace(other)) || (by(one) !== "" && by(one) === by(other)));
+  const alone = (of: FlatPart, rival: FlatPart) => ((on) => new Set(raw.mounts.flatMap((mount) => (mount.root && on(mount, of) && !on(mount, rival) ? [shapesOf(node(mount.root, of.name)?.svg)] : []))))((mount: RawMount, part: FlatPart) => (mount.flip ?? "").split(",").includes(names.get(part.part.visible?.prop ?? "") ?? ""));
+  for (const one of list) {
+    const rivals = list.filter((other) => twins(one, other)).map((other) => [other.name, alone(other, one), alone(one, other)] as const);
+    const its = rivals.length ? roots.filter((root) => node(root, one.name)) : [];
+    const meets = (root: RawNode) => ((it) => rivals.some(([other, theirs, mine]) => node(root, other) === it && theirs.has(shapesOf(it.svg)) && !mine.has(shapesOf(it.svg))))(node(root, one.name)!);
+    if (!its.every(meets)) for (const root of its.filter(meets)) move(root, one.name);
   }
   const nearest = new Map<RawNode, { node: RawNode; root: RawNode }>();
   const [ghosts, propped, mum] = [new Set<RawNode>(), new Set<string>(), new Set<RawNode>()];
   for (const { name, parent, part } of list) {
     // A text whose element shows another prop's words in a mount, where that prop has a part on the same element, is not there for this one (0085).
     const [mine, by] = [typeof part.text === "object" ? part.text.prop : undefined, part.bindings?.code?.selector];
-    const others = new Set(list.flatMap((one) => (mine !== undefined && by !== undefined && one.part !== part && one.parent === parent && one.part.bindings?.code?.selector === by && typeof one.part.text === "object" ? marker(names.get(one.part.text.prop) ?? one.part.text.prop) : [])));
+    const others = new Set(list.flatMap((one) => (mine !== undefined && one.part !== part && one.parent === parent && one.part.bindings?.code?.selector === by && typeof one.part.text === "object" && one.part.text.prop !== mine ? marker(names.get(one.part.text.prop) ?? one.part.text.prop, component) : [])));
     const at = raw.mounts.flatMap((mount) => {
       let where = mount.root ? placeIn(mount.root).get(name)! : undefined;
-      if (where && "value" in where && (others.has(where.value.text) || (part.text !== undefined && !where.value.text))) placeIn(mount.root!).set(name, (where = no(`the element found in code does not show ${mine === undefined ? "these words" : `the ${mine} prop`}`)));
+      if (where && "value" in where && (others.has(where.value.text) || (part.text !== undefined && !where.value.text && !(typeof part.text === "string" && !unspaced(part.text))))) placeIn(mount.root!).set(name, (where = no(`the element found in code does not show ${mine === undefined ? "these words" : `the ${mine} prop`}`)));
       return where && "value" in where ? [{ mount, root: mount.root!, node: where.value }] : [];
     });
     // Where it draws nothing, a part that is a box cut to a drawing is that drawing, unseen (0271).
     for (const one of part.svg?.includes(" data-cut=") ? at : []) if (one.node.svg === undefined && blank(one.node)) Object.assign(one.node, { svg: part.svg, styles: { ...one.node.styles, opacity: "0" }, marked: { ...one.node.marked, opacity: "0" } });
     const lit = at.filter((one) => displayed(one.node));
+    // Its own state and switches count before any option, so the ones that have both are asked alone, where there are any.
+    const from = lit.length ? lit : [...at], groups = new Map<string, typeof at>();
+    for (const one of from) for (const key of [`${one.mount.state}\0${one.mount.flip}`, one.mount.state, `\0${one.mount.flip}`]) (groups.get(key) ?? groups.set(key, []).get(key)!).push(one);
     const near = (to: (typeof at)[number]["mount"]) => {
-      const alike = (one: (typeof at)[number]) => Number(one.mount.state === to.state) * 1e6 + Number(one.mount.flip === to.flip) * 1e3 + Object.entries(to.values).filter(([key, value]) => one.mount.values[key] === value).length;
-      return (lit.length ? lit : at).reduce((best, one) => (alike(one) > alike(best) ? one : best));
+      const asked = Object.entries(to.values);
+      const alike = (one: (typeof at)[number]) => asked.reduce((n, [key, value]) => n + Number(one.mount.values[key] === value), 0);
+      let [best, most] = [undefined as (typeof at)[number] | undefined, -1];
+      for (const one of groups.get(`${to.state}\0${to.flip}`) ?? groups.get(to.state) ?? groups.get(`\0${to.flip}`) ?? from) ((n) => n > most && ([best, most] = [one, n]))(alike(one));
+      return best!;
     };
     // An element that is not there in a mount, and shows in another, is not displayed in this one (0084). A copy of it from the nearest mount
     // that shows it stands in for it, hidden; what is in it is under it there. One that is in no mount keeps its reason: a selector to correct.
@@ -1576,7 +1853,7 @@ export function codeLook(raw: RawLook, anatomy: Anatomy, space: Space, component
       const here = mount.root ? placeIn(mount.root) : undefined;
       const up = here?.get(parent ?? "");
       if (!here || !up || "cant" in up || "value" in here.get(name)!) continue;
-      if (part.bindings?.code?.selector === undefined && (ghosts.has(up.value) || part.text === undefined)) {
+      if (part.bindings?.code?.selector === undefined && part.component === undefined && (ghosts.has(up.value) || part.text === undefined)) {
         if (ghosts.has(up.value) && (part.text !== undefined || part.svg !== undefined)) here.set(name, up);
         continue;
       }
@@ -1643,7 +1920,7 @@ export function codeLook(raw: RawLook, anatomy: Anatomy, space: Space, component
     if (field === "gap" && rooms.has(node)) return rooms.get(node)!;
     if (field === "justify-content" && shares.has(node)) return shares.get(node)!;
     // A box as large as what is in it has no room to share out: its items stand at their gap, which Figma's space-between drops in a frame that hugs (0171).
-    if (field === "justify-content" && /^space-/.test(node.styles[field] ?? "") && isFlex(node)) {
+    if (field === "justify-content" && (/^space-/.test(node.styles[field] ?? "") || apart(node)) && isFlex(node)) {
       const [size, gap] = [along(node)[0] === "margin-top" ? "height" : "width", asShown(node, root, "gap", of)];
       const least = asShown(node, root, `min-${size}`, of);
       if (same(asShown(node, root, size, of), got("hug")) && "value" in least && /^(0px|auto)$/.test(least.value) && "value" in gap && gap.value !== "0px") return got("flex-start");
@@ -1654,8 +1931,14 @@ export function codeLook(raw: RawLook, anatomy: Anatomy, space: Space, component
       return all.length === 0 ? got(OWN) : all.every((one) => same(one, all[0]!)) ? all[0]! : no("the drawings in it show more than one color");
     }
     if (of.part.component !== undefined && (field === STATE || field.startsWith("prop:"))) return givenIn(node.made, field, of.part, others);
-    if (field === "drawing") return got(node.svg === undefined || sameShapes(node.svg, of.part.svg) ? "auto" : shapesOf(node.svg));
-    const [first, from] = [read(node, field, own(of), above(placeIn(root), of.parent)), nearest.get(node)];
+    // Its own words are the part's as they stand, or as a browser shows them. The sample words are the tool's own, and never the words of a part.
+    // The contract's words for a prop (0099) can be the part's too, at rest or in another option: they are read as they stand.
+    if (field === CONTENT) return ((words, prop) => ([node.text, words].some((one) => one === of.part.text || one === unspaced(String(of.part.text))) ? got("auto") : prop !== undefined ? no(`it shows the text prop "${prop}", and the contract has words of the part's own`) : got(JSON.stringify(words))))(unmarked(node.text, component), node.text.startsWith(MARKER) ? asked(component).get(node.text) : undefined);
+    if (field === "drawing") return got(node.svg === undefined || sameShapes(node.svg, of.part.svg, ((box) => (box[0] && box[1] ? (box as [number, number]) : undefined))(laidOut(node))) ? "auto" : shapesOf(node.svg));
+    // A text with no words that the browser gives a line is no empty box: it hugs where one with words does, as an empty text layer does (0435).
+    const [up, from] = [above(placeIn(root), of.parent), nearest.get(node)];
+    const hugs = of.part.text !== undefined && node.text === "" && laidOut(node)[1]! > 0 && /^(width|height)$/.test(field) && same(sizedBy(node, field, own(of), up), got("hug"));
+    const first = hugs ? got("hug") : read(node, field, own(of), up);
     const shown = "cant" in first && from ? read(from.node, field, own(of), above(placeIn(from.root), of.parent)) : first;
     // A text in Figma that is as wide as its words is as high as they are (0070): told to fill its row, it takes a fixed width. Seen on 2026-12-11.
     const words = field === "height" && of.parent !== undefined && of.part.text !== undefined && of.part.parts === undefined && own(of);
@@ -1683,6 +1966,18 @@ export function codeLook(raw: RawLook, anatomy: Anatomy, space: Space, component
     flipOf.set(name, part.visible && !flag ? no(`code has no ${part.visible.prop} prop`) : flag && flag.default !== true && !switches.has(flag.name) ? got(flag.name) : above);
   }
   const lying = new Set<string>();
+  // Code can show a part where an option is, with or without the prop that shows it. Its layer in Figma goes by that prop there too, until the contract says where it always shows (0216).
+  for (const { name, part } of list) {
+    const flag = flags.find((one) => one.name === names.get(part.visible?.prop ?? "") && !switches.has(one.name));
+    const all = (flag ? cells(space) : []).flatMap(({ values, state }) => {
+      const [at, away] = [valuesOf({ values, state }, component, names, disabledProp), awayIn({ values, state }, flags, names)];
+      const [off, on] = [false, true].map((given) => ("value" in at ? mounts.get(mountKey(at.value, state, flipped(given === (flag!.default === true) ? away : [...away, flag!.name])))?.root : undefined));
+      return off && on ? [{ values, always: !offIn(off).has(name) && node(off, name) !== undefined && alike(node(off, name)!, node(on, name) ?? null) }] : [];
+    });
+    if (!all.some((one) => one.always && !alwaysShown(part, one.values))) continue;
+    const [prop, options] = space.props.map((one) => [one.name, one.options.filter((option) => all.some(({ values, always }) => always && values[one.name] === option))] as const).find(([one, some]) => all.every(({ values, always }) => some.includes(values[one]!) === always)) ?? [];
+    lying.add(`${name}: code shows it in some combinations whatever ${part.visible!.prop} says, and the contract shows it only with that prop, so it is hidden there in Figma. The contract can say where: "visible": { "prop": "${part.visible!.prop}", "always": { ${prop ? `"${prop}": ${JSON.stringify(options)}` : "a prop: [its options]"} } }`);
+  }
   for (const cell of cells(space)) {
     if (!shows(space, "code", cell)) continue;
     const values = valuesOf(cell, component, names, disabledProp);
@@ -1695,9 +1990,11 @@ export function codeLook(raw: RawLook, anatomy: Anatomy, space: Space, component
       const mount = "value" in values && "value" in flip ? mounts.get(mountKey(values.value, cell.state, flipped([...new Set([...away, ...(flip.value === undefined ? [] : [flip.value])])]))) : undefined;
       const why = !mount ? "it was not rendered this way" : mount.error !== undefined ? `the component did not render: ${mount.error}` : "the component rendered nothing";
       let where: Got<RawNode> = "cant" in values ? values : "cant" in flip ? flip : mount?.root ? placeIn(mount.root).get(name)! : no(why);
-      // A part is found by its place. When another element has taken that place, a text that shows a prop tells: it no longer does.
-      const shown = typeof part.text === "object" ? part.text.prop : undefined;
-      if (shown !== undefined && "value" in where && where.value.text !== marker(names.get(shown) ?? shown, component)) where = no(`the element found in code does not show the ${shown} prop`);
+      // A part is found by its place. When another element has taken that place, a text that shows a prop tells: it shows another prop's words, or the prop's
+      // stand elsewhere. Words of code's own there while the prop's are nowhere ("Loading…") are in the part's own element, and it has its look (0540).
+      const shown = typeof part.text === "object" ? part.text.prop : undefined, its = shown === undefined ? "" : marker(names.get(shown) ?? shown, component);
+      const words = "value" in where ? where.value.text : its;
+      if (shown !== undefined && words !== its && (!words || [...asked(component).keys()].some((one) => one !== its && words.includes(one)) || told(mount!.root!).some(([one]) => one === its))) where = no(`the element found in code does not show the ${shown} prop`);
       found.set(name, { where, ...(mount?.root ? { root: mount.root } : "value" in values && "value" in flip ? { unread: why } : {}), ...(mount?.width === undefined ? {} : { at: mount.width }) });
     }
     look.seen.set(cellKey(cell), { state: cell.state, values: cell.values, parts: new Map([...found].flatMap(([name, { where }]) => ("value" in where && !ghosts.has(where.value) ? [[name, where.value]] : []))) });
@@ -1705,9 +2002,20 @@ export function codeLook(raw: RawLook, anatomy: Anatomy, space: Space, component
     const [loose, wide] = [new Set<string>(), new Map<string, string>()];
     for (const { name, kind, part, parent, fields } of list) {
       const { where, root, at } = found.get(name)!;
+      if (root && gone.includes(name)) { look.facts.set(lookAddr(cell, name, "display"), "none"); continue; }
       // A part that is not there in this combination keeps its place among the others.
-      const stack = (box: RawNode) =>
-        stacking(box, list.filter((one) => one.parent === name).map((one) => ({ name: one.name, ...("value" in found.get(one.name)!.where ? { node: (found.get(one.name)!.where as { value: RawNode }).value } : {}) })));
+      // The others stand as their elements do (0473), in each mount that one of them is read from: a prop that says on which side an icon is moves it there.
+      const stack = (box: RawNode) => {
+        const [kids, parts] = [list.filter((one) => one.parent === name).map((one) => one.name), list.filter((one) => one.parent === name).map((one) => ({ name: one.name, ...("value" in found.get(one.name)!.where ? { node: (found.get(one.name)!.where as { value: RawNode }).value } : {}) }))];
+        for (const from of new Set([root, ...kids.map((one) => found.get(one)!.root)])) {
+          const its = from && node(from, name);
+          const spot = (one: string) => (!its ? -1 : ((it) => (it === its ? (worded(its) ? wordsAt(its) - 0.5 : -1) : it ? its.children.indexOf(it) : -1))(node(from, one)));
+          const [places, spots] = [parts.flatMap((one, i) => (spot(one.name) > -1 ? [i] : [])), new Map(kids.map((one) => [one, spot(one)]))];
+          const stood = places.map((i) => parts[i]!).sort((a, b) => spots.get(a.name)! - spots.get(b.name)!);
+          places.forEach((i, n) => (parts[i] = stood[n]!));
+        }
+        return stacking(box, parts, kids);
+      };
       // A zoomed element states its sizes in its own, zoomed pixels: its width in the box it stands in is that many times as large.
       const laid = parent === undefined && "value" in where ? (laidOut(where.value)[0] ?? NaN) * (Number(where.value.styles.zoom) || 1) : undefined;
       if (laid !== undefined) look.widths.set(lookAddr(cell, name, SHOWN_WIDTH), { ...(at === undefined ? {} : { told: at }), ...(Number.isNaN(laid) ? {} : { laid }) });
@@ -1752,6 +2060,27 @@ export function codeLook(raw: RawLook, anatomy: Anatomy, space: Space, component
         // it is as large as it is laid out: a frame in Figma that has come to hug nothing keeps the size it had (0237).
         else if (axis >= 0 && kind === "box" && !typed && !list.some((one) => one.parent === name) && "value" in where && !same(value, got("hug")) && same(sizedBy(where.value, field, true, parent === undefined || !root ? undefined : above(placeIn(root), parent)), got("hug"))) look.also.set(lookAddr(cell, name, field), "hug");
         if (field === "display" && "value" in where && where.value.styles[BEYOND] !== undefined && same(value, got("none"))) look.also.set(lookAddr(cell, name, field), "shown");
+        // What a clip cuts away in the flow is clear as code tells it (0296), and has an opacity of its own all the same. One that fills a box that hugs is as large hugging (0094).
+        if (field === "opacity" && "value" in where && where.value.styles[BEYOND] !== undefined && same(value, got("0"))) look.also.set(lookAddr(cell, name, field), num(Number(where.value.styles[BEYOND])));
+        // One told to grow does take all the room there is, also where a box that hugs has none to give it. A drawing whose styles say all of its box is told at the size it is laid out at (0426).
+        // Neither fills where a least or a largest size holds it, which a text and a drawing have no field for.
+        const up = !root || !own({ parent, part }) ? undefined : above(placeIn(root), parent);
+        const free = (size: string) => "value" in where && (!(kind === "text" || kind === "icon") || heldBy(where.value, size) === undefined);
+        const grown = axis >= 0 && "value" in where && up && isFlex(up) && !lifted(where.value) && (field === "width") !== (up.styles["flex-direction"] ?? "").startsWith("column") && Number(where.value.styles["flex-grow"]) > 0 && free(field);
+        if (value !== first || (grown && "value" in value && value.value !== "fill")) look.also.set(lookAddr(cell, name, field), "fill");
+        const filled = "value" in where && "value" in value && (axis >= 0 || (INSETS as readonly string[]).includes(field)) ? (where.value.styles[FILLED]?.split(" ").filter(free) ?? []) : [];
+        if (filled.length && "value" in where) ((it) => "value" in it && !same(it, value) && look.also.set(lookAddr(cell, name, field), it.value))(asShown({ ...where.value, styles: { ...where.value.styles, ...Object.fromEntries(filled.map((size) => [size, "100%"])) } }, root!, field, { parent, part }));
+        if (field === "align-items" && "value" in where && where.value.styles[BASED]) look.also.set(lookAddr(cell, name, field), "baseline");
+        // An underline told the color its text has is one that is told none (0433), and so is a side told the color of its border (0585).
+        const [side, follows] = [(SIDE_COLORS as readonly string[]).includes(field), same(value, got("auto"))];
+        if ((side || field === UNDERLINE[1]) && follows && "value" in where) ((tint) => "value" in tint && look.also.set(lookAddr(cell, name, field), tint.value))(read(where.value, side ? "border-color" : "color"));
+        // A gradient that a browser mixes another way than Figma was its colors alone (0489). Where nobody sees the difference, that stands. Its tokens were plain colors before (0587).
+        if (field === "background-image" && "value" in where && "value" in value) ((words) => words.length && look.also.set(lookAddr(cell, name, field), words.length > 1 ? words : words[0]!))([...new Set([gradients(where.value, 20, raw.tokens), gradients(where.value), gradients(where.value, 20)].flatMap((one) => ("value" in one && !same(one, value) ? [one.value] : [])))]);
+        // A gap whose token is 0 was plain before (0488).
+        if (field === "gap" && "value" in value && isToken(value.value) && pxOf(raw.tokens[tokenId(value.value)]?.resolved ?? "") === 0) look.also.set(lookAddr(cell, name, field), "0px");
+        // What a line's styles state is as true as what the browser cuts it to (0489). A token that gives it was the plain width before.
+        const stated = "value" in where ? where.value.styles[CUT + field] : undefined;
+        if (stated && "value" in where && "value" in value) ((drawn, token) => (token || value.value === drawn) && look.also.set(lookAddr(cell, name, field), token ? drawn : px(pxOf(stated)!)))(px(pxOf(where.value.styles[field]!)!), isToken(value.value));
         if (lacked.size && field.startsWith("padding-") && "value" in where && where.value.styles[LINED] && !same(value, got("0px")) && lacked.has(firstFamily(where.value.styles["font-family"] ?? ""))) {
           look.rough.add(lookAddr(cell, name, field));
           lying.add(`${name}: the room its line keeps was measured in another font, and holds within a pixel: this machine does not have ${firstFamily(where.value.styles["font-family"]!)}`);
@@ -1771,10 +2100,11 @@ export function codeLook(raw: RawLook, anatomy: Anatomy, space: Space, component
       for (const [one, other] of "value" in where && kind === "box" ? stack(where.value).over : []) lying.add(`${one}: in code it lies under ${other}, and Figma can only draw it over: ${other} is in the flow, before something ${one} lies over`);
     }
   }
-  // A text prop whose sample text is in no mount may be an attribute, which a person names in the setup file (0063). Said once a prop.
+  // A text prop whose sample text is in no mount may be an attribute, which a person names in the setup file (0063), or it shows only where another text is not given (0539). Said once a prop.
   const words = wordsOf(raw);
-  const silent = words.length === 0 ? [] : component.props.filter((prop) => prop.type === "text" && !words.some((text) => text.includes(marker(prop.name, component))));
-  const mute = silent.map((prop) => `${[...names].find(([, code]) => code === prop.name)?.[0] ?? prop.name}: no combination shows its text. ${prop.name === "placeholder" ? "A field shows its value before it: to draw the field empty, name the prop of its value" : "If it is an attribute, name it"} in the setup file (code.attributes)`);
+  const silent = words.length === 0 ? [] : component.props.filter((prop) => prop.type === "text" && (prop.unused || !words.some((text) => text.includes(marker(prop.name, component)))));
+  const behind = (prop: CodeProp) => lacking(raw).find(({ bare }) => bare && told(bare).some(([one]) => one.includes(marker(prop.name, component))))?.name;
+  const mute = silent.map((prop) => `${[...names].find(([, code]) => code === prop.name)?.[0] ?? prop.name}: ${prop.unused ? "the component does not use it yet" : behind(prop) ? `it shows only with no words for ${behind(prop)}, and the set is the look with them` : `no combination shows its text. ${prop.name === "placeholder" ? "A field shows its value before it: to draw the field empty, name the prop of its value" : "If it is an attribute, name it"} in the setup file (code.attributes)`}`);
   look.notCarried = [...gapsOf(raw, list, flags.filter((flag) => !switches.has(flag.name)), names, component, placeIn, read, offIn, asShown, others), ...lying, ...mute];
   return look;
 }

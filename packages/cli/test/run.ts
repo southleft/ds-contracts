@@ -1,10 +1,10 @@
 // Helpers for driving the CLI in a throwaway copy of the fixture.
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { ApplyItem, ApplyTarget, Contract, FigmaFile, FigmaSet, Op, RawLayer, ReadItem } from "@dsc/core";
 import { onTestFailed } from "vitest";
-import { counter, simulate, simulateTokens } from "../../core/test/sim";
+import { counter, handed, simulate, simulateTokens, whole as wholeOf } from "../../core/test/sim";
 import { main } from "../src/cli";
 import { renderLooks } from "../src/react/render";
 import type { Rendered } from "../src/react/render";
@@ -24,6 +24,8 @@ export const render: Render = async (options, jobs) => {
     }
   };
   walk(path.join(options.root, "src"));
+  // A stylesheet that a build makes stands outside of src.
+  for (const one of options.styles) if (existsSync(path.join(options.root, one))) hash.update(readFileSync(path.join(options.root, one)));
   const sources = hash.update(JSON.stringify([options.styles, options.browser, options.wrapper, options.define, options.built, options.plugins, options.states, options.serve, options.modes, options.texts])).digest("hex");
   // A trial renders a stylesheet with another text than its file has, so that text is part of what was asked.
   const key = (job: (typeof jobs)[number]) => `${sources} ${JSON.stringify({ ...job, key: "", trial: options.sheets?.[job.key] })}`;
@@ -64,7 +66,9 @@ export function simFigma() {
   /** The file's variables, and the fonts it can use. */
   const file: FigmaFile = { variables: [], fonts: { Inter: ["Regular", "Medium", "Semi Bold", "Bold", "Italic", "Medium Italic", "Semi Bold Italic", "Bold Italic"] } };
   const id = counter("9");
-  const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+  const whole = (nodeId: string) => wholeOf([...sets.values()], nodeId);
+  const copy = <T>(value: T): T => handed(value, [...sets.values()]);
+  const keep = (nodeId: string | undefined, set: FigmaSet) => void (set.nodeId !== nodeId && sets.delete(nodeId!), sets.set(set.nodeId, set));
   const applied: ApplyTarget[] = [];
   /** Like the plugin, an answer lists the styles of the families that were asked for and of those its layers use, and of no other. */
   const info = (asked: string[], items: { set?: FigmaSet }[]): FigmaFile => {
@@ -80,7 +84,7 @@ export function simFigma() {
     fileName: "Demo",
     async read(targets, fonts, page) {
       const items = targets.map((t): ReadItem => {
-        if (t.nodeId) return sets.has(t.nodeId) ? { key: t.key, set: copy(sets.get(t.nodeId)!) } : { key: t.key, gone: true };
+        if (t.nodeId) return ((set) => (set ? { key: t.key, set: copy(set) } : { key: t.key, gone: true }))(whole(t.nodeId));
         const named = [...sets.values()].filter((set) => set.name === t.name);
         return { key: t.key, candidates: named.map((set) => ({ nodeId: set.nodeId, page: "Components" })) };
       });
@@ -92,8 +96,9 @@ export function simFigma() {
       const items = targets.map((t): ApplyItem => {
         try {
           // Like the plugin, it keeps the names a set is written under with the set.
-          const set = { ...simulate(t.nodeId ? (sets.get(t.nodeId) ?? null) : null, t.ops, id, file), ...(names ? { names } : {}) };
-          sets.set(set.nodeId, set);
+          const was = t.nodeId ? whole(t.nodeId) : undefined;
+          const set = { ...simulate(was ?? null, t.ops, id, file), ...(names ? { names } : {}) };
+          keep(was?.nodeId, set);
           return { key: t.key, set: copy(set) };
         } catch (error) {
           return { key: t.key, error: (error as Error).message };
@@ -109,10 +114,11 @@ export function simFigma() {
   };
   /** What a designer does by hand in Figma. Their own copies are drawn as they left them: only what the plugin makes waits to be drawn. */
   const designer = (nodeId: string, ops: Op[]) => {
-    const before = new Set(sets.get(nodeId)!.variants.map((variant) => variant.nodeId));
-    const set = simulate(sets.get(nodeId)!, ops, id, file);
+    const was = whole(nodeId)!;
+    const before = new Set(was.variants.map((variant) => variant.nodeId));
+    const set = simulate(was, ops, id, file);
     for (const variant of set.variants) if (!before.has(variant.nodeId)) delete variant.pending;
-    sets.set(nodeId, set);
+    keep(was.nodeId, set);
   };
   return { link, sets, file, applied, designer };
 }

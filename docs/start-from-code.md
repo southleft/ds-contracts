@@ -14,27 +14,38 @@ Read this list before you start.
 
 - **React and TypeScript only.** One component per file, with typed props.
 - **A component has to render on its own.** The tool mounts each component in a headless
-  browser, outside your app. A component that needs a router, a store or data before it
-  shows anything is read as empty. You can give the tool a theme or a provider to wrap
-  your components in (`code.wrapper` in its setup file).
+  browser, outside your app. A component that shows nothing there gets no contract, and
+  the report says why. In the setup file you can name a theme or a provider to wrap your
+  components in (`code.wrapper`), the data a prop is given (`code.samples`), and the
+  parent that a part such as a tab needs around it (`code.parents`).
 - **"0 differ" does not mean the set looks right.** It means that both sides, code and
   Figma, agree on everything the tool reads. What a report lists under "Not carried" and
   "Can't compare" is either not drawn or drawn with Figma's defaults. The report also
-  compares pictures, and lists the sets that look different ("Pictures"). That
+  compares pictures, and lists the sets that look different ("Looks different"). That
   comparison can miss a faint difference, so look at each set yourself as well.
-- **Not carried at all:** transitions and animations, most parts that are moved or
-  scaled in place (`transform`), grids with items that span cells, filters, blend modes,
-  and most masks and clip paths.
+- **Not carried at all:** transitions and animations, filters other than a blur of a box
+  or a change of color, blend modes, most masks and clip paths, and grids that can't be
+  read as rows and columns. Some parts that are moved or scaled in place (`transform`)
+  aren't carried either. A dark style a component sets with a rule of its own
+  (`.dark .card { … }`) isn't carried, and the report names it only if `code.modes` in the
+  setup file names that mode. In Figma only a variable can change with the mode, so give
+  the token a dark value instead.
 - **Four states only:** hover, active, focus-visible and disabled. If a library's
   scripts mark its states with attributes (`[data-hovered]`), its components get no
   states until you list the attributes in the setup file (`code.states`), and the report
   doesn't warn you that a state is missing.
-- **The tool only edits code it can check.** When a designer changes a value in Figma,
-  the tool writes it to code only in the component's own stylesheet, script or utility
-  classes, by changing a value there or adding a line or a class, and only if a render
-  shows that nothing else changes. A value that comes from a library or a theme, and that
-  those files can't override, is reported on a `By hand` line, with the file and the
-  value to change.
+- **The tool only edits code it can check.** When a designer changes a layer in Figma,
+  the tool writes the new value in the component's own stylesheet, script or utility
+  classes. It changes a value there, adds a line, a rule or a class, or takes one out, and
+  only if a render shows that nothing else changes. A variable's new value goes into the
+  stylesheet that declares its token. What the tool can't write is reported on a `By hand`
+  line with the old and the new value: a value from a library or a theme that the
+  component's own files can't override, for example, the order of its parts, or the
+  picture or drawing that a part shows.
+- **The tool writes no elements into a component that exists.** It writes styles, props,
+  options and defaults. If a designer adds a layer to a set, the report says so until the
+  contract has a part for it. Add the element in code and the part, or only the part, with
+  `"only": "figma"`, if code doesn't need the layer.
 - **Nothing is on npm.** You build the CLI and the plugin from the
   [DS Contracts repository](https://github.com/southleft/ds-contracts).
 
@@ -89,6 +100,7 @@ wrote dsc.config.json
   code.styles: empty. Name the stylesheets every component needs, such as the tokens
   code.wrapper: not set. A system that needs a theme or a provider around every component names it there
   code.attributes: not set. Props that are attributes and no text that is shown (an address, a class name, an id) are named there
+  code.modes: not set. A dark theme, or any other, is compared once it is named there with what switches code to it: { "Dark": ".dark" }
   figma.file: empty. Figma is not read until it names the file
 Then: dsc generate
 ```
@@ -105,7 +117,7 @@ Open the file. These are the keys that matter when you start from code:
 | `code.wrapper` | The theme or provider that your components need around them, written as file and export: `"src/theme.tsx#Theme"`. Without it the components are rendered with no wrapper, and nothing warns you that it's missing. |
 | `code.disabledProp` | The true/false prop that disables your components, if it isn't named `disabled`. |
 | `code.attributes` | Props that Figma doesn't need. See step 3. |
-| `code.props` | Props that a package declares and that the set should have. A component that uses a library's props type unchanged gets none of them until you add them here: `["tone", "size"]`. The report lists them. |
+| `code.props` | Props that a package or React itself declares and that the set should have. A component that uses a library's props type unchanged gets none of them until you add them here, and neither does one that takes `title` or `checked` from React's own types: `["tone", "size", "checked"]`. The report names a package's props, and React's own where the component uses them by name. |
 | `code.slots` | Props that take a component. For each one, give the contract id of the component to show in it: `{ "startIcon": "ui.icon" }`. In Figma, the layer can be switched off and its component swapped. |
 | `code.modes` | Your other modes, such as dark. For each one, give the name of the mode in Figma and how your code switches to it: `{ "Dark": ".dark" }`, `{ "Dark": "[data-theme=dark]" }` or `{ "Dark": "(prefers-color-scheme: dark)" }`. Each token then has a separate value in each mode. |
 | `code.width` | The width at which to show a component that is as wide as its container (an input, a card), such as `"320px"`. |
@@ -142,9 +154,10 @@ The tool takes the export named like the file, or else the default export. If th
 has neither, or the tool picks the wrong one, add the export's name to the path. You can
 also give the component a name: `Badge.tsx#Badge`, `Badge.tsx#default=Badge`.
 
-A component that doesn't render gets no contract. Its line under "Needs attention" gives
-the component's name, then `no contract is written for it:` and the reason. Fix the cause
-and run the same command again.
+A component that doesn't render, or that shows nothing, gets no contract. Its line under
+"Needs attention" gives the component's name, then `no contract is written for it:` and
+the reason. For a dialog that is closed until a prop opens it, the line names that prop
+and what to write under `code.samples`. Fix the cause and run the same command again.
 
 **Cut the props that Figma doesn't need.** A Figma set has a variant for every
 combination of its options, so a component with `color`, `radius` and `size` props can
@@ -159,8 +172,8 @@ The props you list there are left out of every contract. They stay in code, and 
 never gets them. To leave a prop out for one component only, put the component's file
 and a colon in front of the prop's name: `"src/Card.tsx:bg"`. After you change this
 list, delete the contract and its copy in `contracts/.base/`, and generate the contract
-again. This is the only time you regenerate a contract: before anything has been agreed
-with Figma.
+again. Do this before anything has been agreed with Figma. After that, sync carries each
+change into the contract you have.
 
 A regenerated contract has none of the edits you made by hand to the old one (a
 `"kind"`, an `"only"`, a `"reach"`), and the report doesn't mention that they're gone.
@@ -267,6 +280,19 @@ npx dsc sync --apply
 
 The tool writes the change to the contract and redraws the affected variants in Figma.
 
+Other changes are carried the same way:
+
+- A new prop or option is added to the contract and to the set.
+- A prop that you rename keeps its property in Figma, and what designers have set on
+  instances with it. If you rename two props of the same kind in one change, the tool may
+  not be able to tell which is which. It then reads them as two removed and two new.
+- An element that you add gets a part in the contract and a layer in the set. One that you
+  move, or give another class or tag, keeps its layer. The layer of one that you take out
+  is hidden. That layer and its part in the contract stay until you delete them.
+
+The report has a line for each prop and each part that it followed, such as
+`label: in code it is span.text now, and was span.label`.
+
 ## 7. Change Figma
 
 In Figma, change something on every variant of a set: select them all and give them a
@@ -275,12 +301,15 @@ change to the contract.
 
 In code, the tool makes the change in a file that only this component uses: its
 stylesheet, its own script, or the utility classes in that script. It changes the value
-there, or adds a line or a class where there is no value to change, and it writes only if
-a render shows that nothing else changed. The report then says `now uses 6px in place of
+there, adds a line, a rule or a class, or takes one out, and it writes only if a render
+shows that nothing else changed. The report then says `now uses 6px in place of
 --radius-full` or `now uses px-5 in place of px-4`, with the file and the line. If the
 value comes from a library or a theme and the component's own files can't override it,
-the report has a `By hand` line that explains what to change. Make that change, sync once
+the report has a `By hand` line that says what to change. Make that change, sync once
 more, and everything agrees again.
+
+Step 5 of [Start from Figma](start-from-figma.md) says what happens when a designer adds,
+moves or deletes a layer in a set.
 
 If you style with utility classes, tell the tool in the setup file how to write a class
 for a custom value (for Tailwind,
@@ -295,7 +324,7 @@ styles before the next run when the report asks you to.
 - `npx dsc check` compares code with the contracts and doesn't need Figma. Run this one
   in CI.
 - `npx dsc sync` shows what would be written. `npx dsc sync --apply` writes it.
-- Sync doesn't remove anything by itself. If one side has dropped a prop or an option,
+- Sync doesn't remove a prop, an option or a state by itself. If one side has dropped one,
   the removal is held back until you run with `--allow-delete`.
 
 ## When a set does not look like its component
@@ -312,10 +341,12 @@ styles before the next run when the report asks you to.
    content unless you declare a width (`code.width`). If a stylesheet is missing
    (`code.styles`), the component is read as having no styles at all.
 4. Check for these cases, which the report mentions in its first lines:
-   - `with no words for label…`: when the component isn't given this text, it shows
-     something else in its place, so no property can show and hide the text. The set is
-     drawn with sample text. (If the component only leaves the text's element out, the
-     set does get a property for it, `Show label`.)
+   - `with no words for label…`: without this text, more of the component changes than
+     the text itself, and the set shows it with sample text. If the line says that a
+     contract made again has a property for it (`Show label`), delete the contract and its
+     copy in `contracts/.base/`, and generate it again. If it doesn't, the set can't have
+     such a property: a link that is a button when it has no address, for example. To draw
+     the component without the text, list the prop under `code.attributes`.
    - If a component looks different with a prop left out than with any of the prop's
      options (a badge with no `tone`), the prop gets one more option, `none`, which
      stands for leaving the prop out. The set uses it as the default. Only if `none`

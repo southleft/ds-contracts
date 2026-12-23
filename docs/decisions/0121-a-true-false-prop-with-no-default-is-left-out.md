@@ -24,7 +24,9 @@ is still false in the contract and in Figma: the two values are "as the
 component is without it" and "on".
 
 A prop with a default written (`open = false`) is given in every mount, as
-before.
+before. One whose default is written and is no plain `true` or `false`
+(`open = OPEN`) is left out as well since
+[0538](0538-a-default-code-does-not-spell-out.md).
 
 ## What it does not do
 

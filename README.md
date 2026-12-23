@@ -54,8 +54,8 @@ component, `dsc status` lists the differences and `dsc sync --apply` writes the 
 - **A designer changes a padding or a color in Figma.** `dsc sync --apply` writes the new
   value into the contract. It also writes it into the component's stylesheet, after rendering
   the component in a browser to check that nothing else changes, so the engineer gets a diff
-  to review. If the tool can't make the change safely, for example because the style comes
-  from a library, the report tells you what to change by hand.
+  to review. If the tool can't make the change in the component's own files without changing
+  something else, the report tells you what to change by hand.
 - **An engineer adds a variant or a prop.** `dsc sync --apply` adds it to the contract and
   draws the new variants in the Figma component set. Each variant is drawn the way the
   component renders in a browser, and values that come from tokens are bound to Figma
@@ -71,14 +71,12 @@ component, `dsc status` lists the differences and `dsc sync --apply` writes the 
 Designers keep working in Figma and engineers in code. The contract is a JSON file in your
 repository, so a change to it goes through review like any other change.
 
-Before this beta, the tool was run on more than fifty open-source design systems, which
-between them use the common ways of styling React components: plain CSS, CSS Modules, Sass,
-Tailwind, styled-components, Emotion, vanilla-extract and Panda. Each one was set up from an
-empty folder using only the beta guide. Those runs led to many fixes, and every component set
-the tool drew was compared, as a picture, with the component rendered in a browser. Your
-system may still turn up something new. The report usually says what the tool could not
-handle, and its "Pictures" line lists the sets that still look different from their
-components.
+Before this beta, the tool was run on open-source design systems that use the common ways of
+styling React components: plain CSS, CSS Modules, Sass, Tailwind, styled-components, Emotion,
+vanilla-extract and Panda. The [decision records](docs/decisions/) describe what those runs
+turned up and what was changed. Your system may still turn up something new. The report
+usually says what the tool could not handle, and its "Looks different" section lists the sets
+that look different from their components even though all the values agree.
 
 ## What it looks like
 
@@ -128,7 +126,7 @@ Differs (dsc sync --apply settles these)
     padding-left of root (size=md): the contract has "{space-3}", code has "{space-2}". Changed in code; sync writes "{space-2}" to the contract.
 
 Facts
-  Badge: 10 differ, 1065 match, 1 can't compare
+  Badge: 10 differ, 1195 match, 1 can't compare
 ```
 
 The report shows two lines but counts ten values. The Badge also has a `tone` prop with five
@@ -141,7 +139,8 @@ where it can, to the stylesheet.
 
 - **Reads a React component.** Its props, their options and their defaults come from the
   TypeScript types. How it looks comes from rendering every combination of its options, in
-  every state.
+  every state. A component with more than 6,000 combinations is rendered in the ones nearest
+  to its defaults.
 - **Reads a Figma component set** through the plugin: its properties, its variants and
   the layers of each variant.
 - **Compares** both with the contract, one fact at a time. A fact is a single value at a
@@ -174,7 +173,8 @@ There are five commands:
 
 `status`, `sync` and `check` exit with code 0 when everything agrees, 1 when something
 differs, is blocked or needs a decision from you, and 2 when there is a mistake in the
-command or in `dsc.config.json`.
+command or in `dsc.config.json`. A set whose values agree and whose picture looks different
+is in the report, but doesn't change the exit code.
 
 ## Install
 
@@ -271,7 +271,7 @@ appears in the report, under "Not carried" or "Can't compare".
 | **Interface** | Props that take one of a fixed list of values (options), true/false props and text props, with their defaults |
 | **States** | Hover, active, focus-visible and disabled. A selected, loading or invalid look is handled through the prop that sets it |
 | **Layout** | Rows, rows that wrap, columns and grids: size, gap, padding, alignment and order |
-| **Look** | Color, type, borders, corners, shadows, gradients, pictures and icons |
+| **Look** | Color, type, borders, corners, shadows, blurs, gradients, pictures and icons |
 | **Nested components** | A Button inside a Card becomes an instance of the Button's component set, with the variant your code gives it. In the other direction, a component that the tool writes from a Figma set imports and uses your Button |
 | **Icons and slots** | A prop that takes a component becomes a layer in Figma that can be turned off or swapped |
 | **Tokens** | Matched by name. Where a token has no Figma variable, the tool creates one. A new value can go from either side to the other, in light and dark modes |
@@ -282,27 +282,32 @@ you set.
 
 When a change in Figma wins, the tool writes it into your code only if a render confirms
 that nothing else changes. It can change a value in the component's own stylesheet or
-script, swap one utility class for another, or add a declaration or a class where there is
-no value to change. If the style comes from a library or a theme, the report says what to
-change by hand. The tool never renames or deletes variables you already have in Figma.
+script, swap one utility class for another, add a declaration, a rule or a class where there
+is no value to change, or take one out. If the style comes from a library or a theme, it
+tries to override it in the component's own files. The report lists what is left for you to
+change by hand. New elements are always left to you, because the tool doesn't write those
+into a component you already have. It never renames or deletes variables you already have in
+Figma.
 
 **To get a good result:**
 
 - **Read the "Pictures" line of the report.** Once a component's values all agree, the tool
-  also compares a picture of every Figma variant with the component in a browser, and lists
-  each set that still looks different. The "Not carried" and "Can't compare" sections
-  usually explain why.
+  also compares a picture of every Figma variant with the component in a browser. The line
+  says how many variants look the same, and a set that looks different is listed near the top
+  of the report. The "Not carried" and "Can't compare" sections usually explain why.
 - **Pick components that render on their own.** The tool mounts each component in a headless
-  browser, outside your app. You can give it a theme or a provider to wrap them in. It can't
-  yet provide a router, a store or data.
+  browser, outside your app. In `dsc.config.json` you can name a theme or a provider to wrap
+  them in, the parent that a component needs around it, and sample values for props. A
+  component that fetches data as it renders is read without that data, and the report says so.
 - **Declare your state attributes if scripts set them.** A library that marks hover with an
   attribute such as `[data-hovered]` needs those attributes listed in `dsc.config.json`
   (`code.states`). Without them the tool misses those states, and the report doesn't warn
   you.
 - **Use one Figma file for each design system,** and keep it open and in view while the tool
   draws a set.
-- **Start with a few components.** The project's own tests run on four small components, so
-  a problem that is specific to your system only shows up when you run the tool on it.
+- **Start with a few components.** The project's own tests run on small components made for
+  the project, so a problem that is specific to your system only shows up when you run the
+  tool on it.
 
 ## Where things are
 

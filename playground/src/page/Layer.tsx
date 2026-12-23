@@ -76,7 +76,7 @@ function text(v: RawLayer["values"]): CSSProperties {
 function Instance({ layer, says, pictures, around, way, of }: { layer: RawLayer; way: string; says: Record<string, Value>; pictures: Record<string, string>; around?: string; of: string }): ReactNode {
   const { sets, contractOf } = useContext(Sets);
   const { instance } = layer;
-  const set = sets.find((one) => one.nodeId === instance!.of);
+  const set = sets.find((one) => [one, ...one.variants].some(({ nodeId }) => nodeId === instance!.of));
   const variant = set && (set.variants.find((one) => Object.entries(one.values).every(([name, value]) => instance!.properties[name] === undefined || instance!.properties[name] === value)) ?? set.variants[0]);
   if (!set || !variant?.layer) return null;
   const drawn = variant.layer;

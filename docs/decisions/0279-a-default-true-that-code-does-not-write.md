@@ -30,3 +30,10 @@ the set is then drawn with the look it has off.
 
 A dozen lines in core and in `sync.ts`, a line in `render.ts` that keeps the mount out of
 what is told by mounts without a text, and a test.
+
+## Changed since
+
+Asked as well of a prop whose default is written and cannot be read (a constant, a context's
+value, a computed one), and of one behind a call that can give props of its own. There the
+look also says where the default is false
+([0538](0538-a-default-code-does-not-spell-out.md)).

@@ -19,3 +19,6 @@ stops are moved to where they stand in the box, and the two ends get the color t
 A gradient smaller than its box, at an angle, or around the middle and larger than its box stays
 can't compare, with the reason it has today. What an animation does over time is not carried, as
 before: the set shows the component as it stands at the start.
+
+Since 2026-12-22 a cut end beside a clear color keeps the other color's red, green and blue ([0573](0573-a-gradient-in-tiles.md)): mixed as they are written, a white
+that fades out came out gray at the cut.

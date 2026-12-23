@@ -135,3 +135,50 @@ export function Head({ title, extra, hint, checked = false }: { title?: string; 
   expect(contract(dir, "head").props.find((prop) => prop.name === "checked")!.bindings!.figma!.kind).toBe("BOOLEAN");
   expect(made.text).not.toMatch(/show[A-Z]\w*: it changes/);
 }, 120_000);
+
+it("draws whether a text is given as a variant where it takes the place of another and changes what stays, also in a set that is there (0539)", async () => {
+  const entry = (error: string) => `import styles from "./Entry.module.css";
+export function Entry({ hint, error }: { hint?: string; error?: string }) {
+  return <div className={styles.entry}><i className={error ? styles.bad : styles.box} />${error}{hint && !error && <span className={styles.hint}>{hint}</span>}</div>;
+}
+`;
+  const css = ".entry { display: flex; flex-direction: column; font-family: var(--font-family-body); font-size: 14px; }\n.box { height: 20px; background: #ddd; }\n.bad { height: 20px; background: #dc2626; }\n.hint { color: #64748b; }\n.error { color: #dc2626; }\n";
+  const dir = scratch({ "src/Entry/Entry.tsx": entry("").replace(/, error(\?: string)?/g, "").replace("error ? styles.bad : ", "").replace(" && !error", "").replace("; error?: string", ""), "src/Entry/Entry.module.css": css });
+  withFigma(dir);
+  const figma = simFigma();
+  const looks = () => [...figma.sets.values()][0]!.variants.map((one) => [one.values["Show error"], ...one.layer!.children.map((layer) => [layer.name, layer.values.display, layer.visibleProperty])]);
+  await run(dir, "generate src/Entry/Entry.tsx", figma.link);
+  await run(dir, "sync --apply", figma.link);
+  writeFileSync(path.join(dir, "src/Entry/Entry.tsx"), entry("{error && <span className={styles.error}>{error}</span>}"));
+  const drawn = await run(dir, "sync --apply", figma.link);
+  expect([drawn.code, drawn.text.includes("Entry: 0 differ"), drawn.text.includes("no words")]).toEqual([0, true, false]);
+  expect(contract(dir, "entry").props.map((prop) => [prop.name, prop.default, prop.bindings?.figma?.kind])).toEqual([["hint", "Hint", "TEXT"], ["showHint", true, "BOOLEAN"], ["error", "Error", "TEXT"], ["showError", false, "VARIANT"]]);
+  expect(looks()).toEqual([["False", ["i", "shown", undefined], ["hint", "shown", "Show hint"], ["error", "none", undefined]], ["True", ["i", "shown", undefined], ["hint", "none", undefined], ["error", "shown", undefined]]]);
+  expect((await run(dir, "status", figma.link)).code).toBe(0);
+}, 120_000);
+
+it("keeps the room beside a text whose element stays behind with nothing in it (0581)", async () => {
+  // Each box changes its color with the text, so whether it is given is a variant. The element is there in every mount: in a column with a gap, in a row with one, and as a block under a margin.
+  const part = (name: string, css: string, body: string) => ({
+    [`src/${name}/${name}.tsx`]: `import styles from "./${name}.module.css";\nexport function ${name}({ note }: { note?: string }) {\n  return <div className={styles.root}><div className={note ? styles.box + " " + styles.has : styles.box}>${body}</div></div>;\n}\n`,
+    [`src/${name}/${name}.module.css`]: `.root { display: flex; font: 14px/18px Arial; }\n.has { background: rgb(170, 204, 255); }\n.i { width: 16px; height: 16px; background: rgb(1, 2, 3); }\n${css}\n`,
+  });
+  const dir = scratch({
+    ...part("Stack", ".box { display: flex; flex-direction: column; gap: 8px; }", "<i className={styles.i} /><span>{note}</span>"),
+    ...part("Line", ".box { display: flex; align-items: center; gap: 6px; }", "<i className={styles.i} /><span>{note}</span>"),
+    ...part("Block", ".i { display: block; margin-bottom: 5px; }\n.box { padding: 2px; }\n.note { margin: 0; }", "<i className={styles.i} /><p className={styles.note}>{note}</p>"),
+    // What it leaves takes room of its own along the row: the item beside it takes that too.
+    ...part("Wide", ".box { display: flex; align-items: center; gap: 6px; }\n.note { flex: 0 0 20px; }", "<i className={styles.i} /><span className={styles.note}>{note}</span>"),
+  });
+  const made = await run(dir, `generate ${["Stack", "Line", "Block", "Wide"].map((name) => `src/${name}/${name}.tsx`).join(" ")}`, simFigma().link);
+  expect(made.text).toContain("4 components: all in agreement");
+  const room = (name: string) => {
+    const { props, anatomy, when } = contract(dir, name.toLowerCase());
+    const box = Object.values(anatomy!.root.parts!)[0]!, [margin] = Object.values(box.parts!), given = when!.find((one) => one.if.showNote === "true")!.set;
+    return [props.find((prop) => prop.name === "showNote")!.default, Object.keys(box.parts!), Object.entries(margin!.styles!).filter(([field]) => field.startsWith("padding")), given.margin, box.styles!.gap ?? given.div?.gap];
+  };
+  expect(room("Stack")).toEqual([false, ["margin", "note"], [["padding-bottom", "8px"]], { "padding-bottom": "0px" }, "8px"]);
+  expect(room("Line")).toEqual([false, ["margin", "note"], [["padding-right", "6px"]], { "padding-right": "0px" }, "6px"]);
+  expect(room("Block")).toEqual([false, ["margin", "note"], [["padding-bottom", "5px"]], { "padding-bottom": "0px" }, "5px"]);
+  expect(room("Wide")).toEqual([false, ["margin", "note"], [["padding-right", "26px"]], { "padding-right": "0px" }, "6px"]);
+}, 240_000);

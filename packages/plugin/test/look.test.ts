@@ -2,7 +2,9 @@
 // seen in Figma on 2026-12-06 for each case below. Only the live loop and a person check Figma itself.
 import { describe, expect, it } from "vitest";
 import { applyLook, fileInfo, learn, noteGradients, readLayer, settle, sketch, writeTokens } from "../src/look";
-import { picturesOf, setsOn } from "../src/read";
+import type { FigmaSet } from "@dsc/core";
+import { simulate } from "../../core/test/sim";
+import { picturesOf, readTargets, setsOn } from "../src/read";
 import { applyTargets } from "../src/write";
 
 type Bag = Record<string, unknown>;
@@ -22,13 +24,13 @@ const mixed = Symbol("mixed");
     setBoundVariableForPaint: (paint: Bag, field: string, bound: Bag) => ({ ...paint, boundVariables: { [field]: { id: bound.id } } }),
     // As the running plugin was seen to (0250): what comes back has no spread.
     setBoundVariableForEffect: (effect: Bag, field: string, bound: Bag) => ({ ...effect, spread: 0, boundVariables: { ...(effect.boundVariables as Bag), [field]: { id: bound.id } } }),
-    createVariableCollection: (name: string) => ({ name, defaultModeId: "mode" }),
+    createVariableCollection: (name: string) => ({ name, defaultModeId: "mode", modes: [{ modeId: "mode", name: "Mode 1" }, { modeId: "dark", name: "Dark" }] }),
     // Figma takes no dot in a variable's name (seen on 2026-12-13).
     createVariable(name: string, collection: Bag, type: string) {
       if (name.includes(".")) throw new Error("in createVariable: invalid variable name");
       // Figma holds a name once in a collection, not once in a file.
       if (variables.has(`${collection.name}/${name}`)) throw new Error("in createVariable: duplicate variable name");
-      return variable(`${collection.name}/${name}`, 0, { name, resolvedType: type, setValueForMode() {}, setVariableCodeSyntax(this: Bag, _platform: string, syntax: string) { this.syntax = syntax; } });
+      return variable(`${collection.name}/${name}`, 0, { name, resolvedType: type, valuesByMode: {}, setValueForMode(this: Bag, mode: string, value: unknown) { (this.valuesByMode as Bag)[mode] = value; }, setVariableCodeSyntax(this: Bag, _platform: string, syntax: string) { this.syntax = syntax; } });
     },
   },
   listAvailableFontsAsync: async () => [],
@@ -44,7 +46,7 @@ function node(type: string, name: string, over: Bag = {}, children: Bag[] = [], 
   const made: Bag = {
     id: `n${++ids}`, type, name, visible: true, removed: false, parent: /^COMPONENT/.test(type) ? { type: "PAGE", children: [], parent: null, loadAsync: async () => {} } : null, children, x: 0, y: 0, width: 100, height: 40, opacity: 1, rotation: 0, blendMode: "PASS_THROUGH",
     fills: [], strokes: [], effects: [], strokeWeight: 0, strokeAlign: "INSIDE", dashPattern: [], boundVariables: {}, componentPropertyReferences: {},
-    constraints: { horizontal: "MIN", vertical: "MIN" }, layoutPositioning: "AUTO", layoutSizingHorizontal: "HUG", layoutSizingVertical: "HUG",
+    absoluteTransform: [[1, 0, 0], [0, 1, 0]], constraints: { horizontal: "MIN", vertical: "MIN" }, layoutPositioning: "AUTO", layoutSizingHorizontal: "HUG", layoutSizingVertical: "HUG",
     getPluginData: (key: string) => data[key] ?? "", setPluginData: (key: string, value: string) => void (value === "" ? delete data[key] : (data[key] = value)),
     findAll: (test: (one: Bag) => boolean) => walk(children).filter(test),
     findAllWithCriteria: ({ types }: { types: string[] }) => walk(children).filter((one) => types.includes(one.type as string)),
@@ -146,6 +148,12 @@ describe("what the plugin reads", () => {
     expect([hidden.values.outlineWidth, hidden.values.outlineOffset, hidden.values.outlineColor, hidden.bound.outlineWidth, hidden.values.shadow, hidden.children]).toEqual([0, 0, null, undefined, "none", []]);
   });
 
+  it("reads a frame's blurs beside its shadows, and says of one that changes along the frame that it can't compare it, not that there is none (0460)", () => {
+    const [shadow, blur] = [{ type: "DROP_SHADOW", visible: true, blendMode: "NORMAL", offset: { x: 0, y: 4 }, radius: 12, spread: 0, color: { r: 0, g: 0, b: 0, a: 0.5 } }, (type: string, over: Bag = {}) => ({ type, blurType: "NORMAL", radius: 8, visible: true, ...over })];
+    const { values, cant } = read(frame("root", { effects: [shadow, blur("LAYER_BLUR"), blur("BACKGROUND_BLUR", { blurType: "PROGRESSIVE", startRadius: 0 })] }));
+    expect([values.shadow, values.blur, values.backdrop, cant.backdrop, cant.shadow]).toEqual(["0px 4px 12px 0px #000000/50%", "blur(4px)", undefined, "its blur changes along the frame", undefined]);
+  });
+
   it("lets a variable speak for a color only where the paint shows it as it is", () => {
     const bound = (opacity: number) => solid(1, { opacity, boundVariables: { color: { id: "V:color" } } });
     const at = (opacity: number) => read(frame("root", { fills: [bound(opacity)], strokes: [bound(opacity)], strokeTopWeight: 1 }, [node("TEXT", "label", { fills: [bound(opacity)], fontName: { family: "Inter", style: "Regular" }, fontWeight: 400, fontSize: 14, lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 }, textCase: "ORIGINAL", textDecoration: "NONE", textAlignHorizontal: "LEFT", textTruncation: "DISABLED", characters: "Hi", textAutoResize: "WIDTH_AND_HEIGHT" })]));
@@ -154,6 +162,15 @@ describe("what the plugin reads", () => {
     // At half opacity what shows is another color. It reads as that color, and no variable speaks for it.
     expect([half.bound.fill, half.bound.stroke, half.children[0]!.bound.color]).toEqual([undefined, undefined, undefined]);
     expect([half.values.fill, half.children[0]!.values.color]).toEqual([{ r: 255, g: 0, b: 0, a: 0.5 }, { r: 255, g: 0, b: 0, a: 0.5 }]);
+  });
+
+  it("says can't compare for a weight that a text variable gives through the font's style, and names the variable (0482)", async () => {
+    variables.set("V:medium", { id: "V:medium", name: "weight/medium" });
+    await learn();
+    const text = (boundVariables: Bag) => read(node("TEXT", "label", { boundVariables, fontName: { family: "Inter", style: "Medium" }, fontWeight: 500, fontSize: 14, lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 }, textCase: "ORIGINAL", textDecoration: "NONE", textAlignHorizontal: "LEFT", textTruncation: "DISABLED", characters: "Hi" }));
+    expect([text({ fontStyle: [{ id: "V:medium" }] }).cant.fontWeight, text({ fontWeight: [{ id: "V:medium" }] }).cant.fontWeight]).toEqual(["its weight comes from a text variable, weight/medium", undefined]);
+    variables.delete("V:medium");
+    await learn();
   });
 
   it("lets a see-through variable speak for a paint that stands at the variable's own opacity", async () => {
@@ -208,7 +225,7 @@ describe("what the plugin reads", () => {
     // A drawing whose shapes still show the plugin's own mark was given no color: there is none to read (0303).
     const marked = node("VECTOR", "shape", { strokes: [{ type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 1 / 255, g: 2 / 255, b: 3 / 255 } }] }, [], { "dsc-icon": "s" });
     const unwritten = read(node("FRAME", "icon", {}, [marked], { "dsc-icon": "icon" }));
-    expect([unwritten.values.color, unwritten.cant.color]).toEqual([undefined, "no color has been written to it yet"]);
+    expect([unwritten.values.color, unwritten.cant.color]).toEqual([undefined, "nothing has been written to it yet"]);
   });
   it("reads a rectangle as a frame with no auto layout and nothing in it, says it is a shape, and reads none with a blend mode (0079)", () => {
     const corners = { topLeftRadius: 9, topRightRadius: 9, bottomRightRadius: 9, bottomLeftRadius: 9 };
@@ -265,11 +282,10 @@ describe("what the plugin reads", () => {
     const markup = (ink: string) => `<svg width="9" height="9" fill="none"><rect width="9" height="9" fill="white" fill-opacity="0.01"/><path d="M1 5l2 2 5-5" ${ink}/></svg>`;
     const check = drawn("check", markup('stroke="white" stroke-opacity="0.50196"'), [node("VECTOR", "line", { strokes: [white] }), node("VECTOR", "off", { fills: [solid(1)], visible: false })], { fills: [{ ...white, opacity: 0.00001 }], layoutSizingVertical: "FILL" });
     const others = [
-      drawn("two colors", "<svg/>", [node("VECTOR", "a", { fills: [solid(1)] }), node("VECTOR", "b", { fills: [solid(0.5)] })]),
       drawn("words", "<svg/>", [node("TEXT", "label", { fills: [solid(1)] })]),
       drawn("blended", "<svg/>", [node("VECTOR", "a", { fills: [solid(1)], blendMode: "MULTIPLY" })]),
+      drawn("a picture", "<svg/>", [node("VECTOR", "a", { fills: [{ type: "IMAGE" }] })]),
       drawn("nothing shows", "<svg/>", [node("VECTOR", "a")]),
-      drawn("hidden", undefined, [node("VECTOR", "a", { fills: [solid(1)] })], { visible: false }),
     ];
     // A frame that hugs a drawing hugs it: the drawing is read. One that hugs a layer that is not read is as large as it stands (0080).
     const [holder, bare] = [frame("holder", { width: 9, height: 9 }, [check]), frame("bare", { width: 9, height: 9 }, [others[0]!])];
@@ -285,6 +301,105 @@ describe("what the plugin reads", () => {
     await sketch(frame("another") as never);
     expect(read(check).type).toBe("other");
   });
+  it("reads any drawing a designer made in its own box, at its own size, turn and opacity (0417)", async () => {
+    const svg = (w: number, h: number, inner: string) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="none" xmlns="http://www.w3.org/2000/svg">\n${inner}\n</svg>\n`;
+    const path = (more = "") => `<path${more} d="M0 0L5 5" fill="black"/>`;
+    /** A shape at a place on the page (the third of each row), with where it shows there and what Figma exports. */
+    const shape = (name: string, [w, h]: number[], at: number[][], [x, y, wide, high]: number[], inner: string, over: Bag = {}) =>
+      node("VECTOR", name, { width: w, height: h, x: at[0]![2], y: at[1]![2], absoluteTransform: at, relativeTransform: at, fills: [solid(0)], absoluteRenderBounds: { x, y, width: wide, height: high }, exportAsync: async () => svg(Math.ceil(wide!), Math.ceil(high!), inner), ...over });
+    const here = [[1, 0, 100], [0, 1, 50]];
+    const said = async (one: Bag) => (await sketch(frame("variant", {}, [one]) as never), read(one));
+    const open = (view: string, w: number, h: number, out = true) => `<svg width="${w}" height="${h}" viewBox="${view}" fill="none" xmlns="http://www.w3.org/2000/svg"${out ? ' overflow="visible"' : ""}>`;
+    // Figma rounds what it exports up to whole pixels: a drawing 10.24 by 20.48 comes in a view of 11 by 21.
+    expect((await said(shape("chevron", [10.24, 20.48], here, [100, 50, 10.24, 20.48], path()))).svg).toBe(`${open("0 0 10.24 20.48", 10.24, 20.48, false)}\n<path d="M0 0L5 5" fill="currentColor"/>\n</svg>\n`);
+    // Half of a line around its middle stands outside it, and shows.
+    expect((await said(shape("ring", [13, 13], here, [99.5, 49.5, 14, 14], path()))).svg).toMatch(`${open("0.5 0.5 13 13", 13, 13)}\n`);
+    // Turned by a quarter, it is exported as it shows. Its turn is its own field, so its markup is turned back.
+    const quarter = await said(shape("turned", [10, 4], [[0, 1, 100], [-1, 0, 60]], [100, 50, 4, 10], path(), { rotation: 90 }));
+    expect([quarter.values.turn, quarter.svg]).toEqual([-90, `${open("0 0 10 4", 10, 4)}\n<g transform="matrix(0 1 -1 0 10 0)">\n<path d="M0 0L5 5" fill="currentColor"/>\n</g>\n</svg>\n`]);
+    // Mirrored left to right, Figma says it is turned by half. It is not turned, and its markup is what shows.
+    const mirror = await said(shape("mirrored", [10, 4], [[-1, 0, 110], [0, 1, 50]], [100, 50, 10, 4], path(), { rotation: 180, layoutPositioning: "ABSOLUTE" }));
+    expect([mirror.values.turn, mirror.svg]).toEqual([0, svg(10, 4, '<path d="M0 0L5 5" fill="currentColor"/>')]);
+    // Its opacity is a field of its own too, and Figma writes it into the markup.
+    const faint = await said(shape("faint", [10, 4], here, [100, 50, 10, 4], path(' opacity="0.4"'), { opacity: 0.4 }));
+    expect([faint.values.opacity, faint.svg]).toEqual([0.4, svg(10, 4, '<path d="M0 0L5 5" fill="currentColor"/>')]);
+    // One of several colors, or with a gradient, is as Figma writes it, and takes no text color.
+    const flag = await said(node("GROUP", "flag", { constraints: undefined, width: 10, height: 4, absoluteRenderBounds: null, exportAsync: async () => "<svg/>" }, [node("VECTOR", "a", { fills: [solid(1)] }), node("VECTOR", "b", { fills: [{ type: "GRADIENT_LINEAR", gradientStops: [] }] })]));
+    expect([flag.type, flag.svg, flag.cant.color, flag.values.width]).toEqual(["icon", "<svg/>", "nothing in it takes the text color", 10]);
+  });
+  it("reads a drawing that is hidden as the one that shows the same outlines, or else from its outlines (0417)", async () => {
+    const lines = (data: string) => ({ fills: [solid(0)], fillGeometry: [{ windingRule: "EVENODD", data }], strokeGeometry: [], width: 8, height: 8, absoluteRenderBounds: null });
+    const [gone, shown] = [() => Promise.reject(new Error("Failed to export node")), async () => '<svg width="8" height="8"><path d="M0 0H8V8Z" fill="black"/></svg>'];
+    const [same, twin, alone, none] = [node("VECTOR", "same", { ...lines("M0 0 L8 0"), visible: false, exportAsync: gone }), node("VECTOR", "same", { ...lines("M0 0 L8 0"), exportAsync: shown }), node("VECTOR", "alone", { ...lines("M0 0 L4 4"), visible: false, exportAsync: gone }), node("VECTOR", "none", { ...lines("M0 0 L4 4"), effects: [{ visible: true }], visible: false, exportAsync: gone })];
+    await sketch(frame("variant", {}, [same, twin, alone, none]) as never);
+    const drawn = '<svg width="8" height="8"><path d="M0 0H8V8Z" fill="currentColor"/></svg>';
+    expect([same, twin, alone, none].map((one) => [read(one).type, read(one).values.display, read(one).svg])).toEqual([
+      ["icon", "none", drawn], ["icon", "shown", drawn],
+      ["icon", "none", '<svg width="8" height="8" viewBox="0 0 8 8" fill="none" xmlns="http://www.w3.org/2000/svg" overflow="visible">\n<path d="M0 0 L4 4" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor"/>\n</svg>\n'],
+      // What a shadow or a mask makes of it is in no outline: it is a drawing all the same, and which one is told where it shows.
+      ["icon", "none", undefined],
+    ]);
+  });
+  it("tells a drawing whose shapes a person changed from the one the tool made, at any size and in any color (0461)", async () => {
+    /** An icon as Figma's own import makes it: a line and a dot that take the text color. `by`: as large as it was, times this. */
+    const shapes = (by = 1, { data = "M 0 0 L 6 6 L 12 0", paint = solid(0), weight = 2 * by, over = {} as Bag, more = [] as Bag[] } = {}) => [
+      node("VECTOR", "line", { width: 12 * by, height: 6 * by, relativeTransform: [[1, 0, 2 * by], [0, 1, 5 * by]], vectorPaths: [{ windingRule: "NONE", data: data.replace(/\d+/g, (n) => String(Math.fround(Number(n) * by))) }], strokes: [paint], strokeWeight: weight, strokeCap: "ROUND", strokeJoin: "ROUND", ...over }, [], { "dsc-icon": "s" }),
+      node("ELLIPSE", "dot", { width: 3 * by, height: 3 * by, relativeTransform: [[1, 0, 7 * by], [0, 1, 0]], arcData: { startingAngle: 0, endingAngle: Math.fround(2 * Math.PI), innerRadius: 0 }, fills: [paint] }, [], { "dsc-icon": "f" }), ...more];
+    const figmas = (globalThis as Bag).figma as Bag;
+    figmas.createNodeFromSvg = () => frame("svg", { layoutMode: "NONE", width: 16, height: 16, exportAsync: async () => "<svg/>" }, shapes(1, { paint: { type: "SOLID", color: { r: 1 / 255, g: 2 / 255, b: 3 / 255 } } }));
+    const main = frame("variant", {}, [], {}, "COMPONENT");
+    const holder = frame("Set", {}, [main], {}, "COMPONENT_SET");
+    await applyLook(holder as never, { op: "look", tokens: {}, variants: [{ nodeId: main.id as string, layers: [{ path: ["mark"], make: { type: "icon", index: 0 }, svg: "<svg><path/></svg>", set: { color: { r: 255, g: 0, b: 0, a: 1 } } }] }] } as never);
+    const made = (main.children as Bag[])[0]!;
+    const notes = Object.fromEntries(["dsc-icon", "dsc-drawn", "dsc-print"].map((key) => [key, (made.getPluginData as (key: string) => string)(key)]));
+    /** What is read of the icon with these shapes in it. */
+    const said = async (children: Bag[], over: Bag = {}, data = notes) => {
+      const icon = frame("mark", { layoutMode: "NONE", layoutSizingHorizontal: "FIXED", width: 16, height: 16, exportAsync: async () => '<svg width="16" height="16"><path stroke="black"/></svg>', ...over }, children, { ...data });
+      await sketch(frame("variant", {}, [icon], {}, "COMPONENT") as never);
+      const got = read(icon);
+      return [got.type, got.drawn, got.svg, got.edited, got.shape, got.values.width];
+    };
+    const same = ["icon", "<svg><path/></svg>", undefined, undefined, undefined, 16];
+    expect(notes["dsc-print"]).not.toBe("");
+    // The tool's own, in another color, and at another size: with its lines scaled as the tool does, or as wide as they were, as a person leaves them.
+    expect([await said(shapes()), await said(shapes(1, { paint: solid(1) }))]).toEqual([same, same]);
+    expect([await said(shapes(1.25), { width: 20, height: 20 }), await said(shapes(1.25, { weight: 2 }), { width: 20, height: 20 })]).toEqual([[...same.slice(0, 5), 20], [...same.slice(0, 5), 20]]);
+    // A point moved, a thinner line, a shape more, one taken out, one hidden, the icon mirrored: each is another drawing, which the tool can still make again.
+    const other = ["icon", undefined, '<svg width="16" height="16"><path stroke="currentColor"/></svg>', true, undefined, 16];
+    const [more, mirror] = [[node("VECTOR", "more", { width: 1, height: 1, relativeTransform: [[1, 0, 0], [0, 1, 0]], vectorPaths: [], fills: [solid(0)] })], { relativeTransform: [[-1, 0, 16], [0, 1, 0]] }];
+    for (const [children, over] of [[shapes(1, { data: "M 0 0 L 6 5 L 12 0" })], [shapes(1, { weight: 1.5 })], [shapes(1, { more })], [shapes().slice(0, 1)], [shapes(1, { over: { visible: false } })], [shapes(), mirror]] as const) expect(await said(children as Bag[], over as Bag)).toEqual(other);
+    // One drawn before its shapes were noted cannot be asked.
+    expect(await said(shapes(1, { data: "M 0 0 L 6 5 L 12 0" }), {}, { "dsc-icon": "icon", "dsc-drawn": "<svg><path/></svg>" } as never)).toEqual(same);
+    delete figmas.createNodeFromSvg;
+  });
+  it("reads a circle as a box whose corners are as round as it is, and a mask as no layer (0417)", async () => {
+    const arcData = { startingAngle: 0, endingAngle: 2 * Math.PI, innerRadius: 0 };
+    const dot = node("ELLIPSE", "dot", { width: 8, height: 8, fills: [solid(0)], strokes: [solid(1)], strokeWeight: 2, arcData, exportAsync: async () => "<svg/>" });
+    const others = [node("ELLIPSE", "oval", { width: 8, height: 6, fills: [solid(0)], arcData, exportAsync: async () => "<svg/>" }), node("ELLIPSE", "half", { width: 8, height: 8, fills: [solid(0)], arcData: { ...arcData, endingAngle: Math.PI }, exportAsync: async () => "<svg/>" })];
+    const mask = node("RECTANGLE", "mask", { fills: [solid(0)], isMask: true });
+    await sketch(frame("variant", {}, [dot, ...others, mask]) as never);
+    const got = read(dot);
+    expect([got.type, got.shape, got.svg, got.values.topLeftRadius, got.values.strokeTopWeight, got.values.fill, got.children]).toEqual(["frame", true, "<svg/>", 4, 2, { r: 0, g: 0, b: 0, a: 1 }, []]);
+    expect([...others, mask].map((one) => read(one).type)).toEqual(["icon", "icon", "other"]);
+  });
+  it("reads a straight line as a drawing, and beside that as a box as thick as it, where it shows (0557)", async () => {
+    const piece = (from: number, to: number, [low, high] = [-2, 0]) => `M ${from} ${high} L ${to} ${high} L ${to} ${low} L ${from} ${low} L ${from} ${high} Z`;
+    const line = (over: Bag = {}, data = piece(0, 40), type = "LINE") =>
+      node(type, "rule", { width: 40, height: 0, x: 10, y: 20, strokes: [solid(0)], strokeWeight: 2, strokeAlign: "CENTER", strokeGeometry: [{ windingRule: "NONZERO", data }], layoutSizingHorizontal: "FILL", layoutSizingVertical: "FIXED", exportAsync: async () => "<svg/>", boundVariables: { strokeWeight: { id: "V:thin" } }, ...over });
+    const seen = async (one: Bag, layoutMode = "NONE") => (await sketch(frame("holder", { layoutMode, width: 100, height: 60 }, [one]) as never), read(one));
+    // Free in its frame it stands where its stroke does: above it, to the right of one turned down, to the left of one turned up, and around the middle of one of the pen.
+    const place = async (one: Bag) => ((box) => box && [Math.round(box.values.left as number), box.values.top, ...box.laidOut!, box.roomless])((await seen(one)).box);
+    expect([await place(line()), await place(line({ rotation: -90 })), await place(line({ rotation: 90 })), await place(line({}, piece(0, 40, [-1, 1]), "VECTOR"))]).toEqual([[10, 18, 40, 2, undefined], [10, 20, 2, 40, undefined], [8, -20, 2, 40, undefined], [10, 19, 40, 2, undefined]]);
+    // Down a layout it takes no room, and across one it is no matter. The drawing goes on as it was read before, and says what a browser makes of it.
+    const [down, across] = [await seen(line(), "VERTICAL"), await seen(line(), "HORIZONTAL")];
+    expect([down.type, down.values.height, down.extra.length, down.box!.type, down.box!.shape, down.box!.roomless, down.box!.values.width, down.box!.values.height, down.box!.values.fill, down.box!.bound, down.box!.extra, across.box!.roomless]).toEqual(["icon", 0, 1, "frame", true, true, "fill", 2, { r: 0, g: 0, b: 0, a: 1 }, { height: "V:thin" }, [], undefined]);
+    // A line of the pen that stands upright is not turned.
+    expect(await place(line({ width: 0, height: 40 }, "M -1 0 L -1 40 L 1 40 L 1 0 L -1 0 Z", "VECTOR"))).toEqual([9, 20, 2, 40, undefined]);
+    // With dashes it is a box with such a border along it. One with an arrow, with round ends, in pieces or aslant is a drawing alone.
+    const { box } = await seen(line({ dashPattern: [6, 6] }, piece(0, 6) + piece(12, 18)));
+    expect([box!.values.strokeStyle, box!.values.strokeTopWeight, box!.values.strokeBottomWeight, box!.values.fill, box!.bound]).toEqual(["dashed", 2, 0, null, { strokeTopWeight: "V:thin" }]);
+    for (const other of [line({}, `${piece(0, 40)} M 40 -1 L 34 -6`), line({}, `${piece(0, 40)} M 40 0 C 41 0 41 -2 40 -2`), line({}, piece(0, 10) + piece(20, 30)), line({ rotation: 30 })]) expect(((one) => [one.type, one.box])(await seen(other))).toEqual(["icon", undefined]);
+  });
   it("reads a component that is nothing but shapes of one color as one drawing that fills it (0195)", async () => {
     const clear = { type: "SOLID", color: { r: 1, g: 1, b: 1 }, opacity: 0.00001 };
     const markup = '<svg width="16" height="16" fill="none"><rect width="16" height="16" fill="white" fill-opacity="0.01"/>\n<path d="M1 5l2 2 5-5" fill="black"/></svg>';
@@ -294,6 +409,13 @@ describe("what the plugin reads", () => {
     await sketch(one as never);
     const got = read(one);
     expect(got.children.map((child) => [child.name, child.type, child.svg, child.values.width, child.values.height])).toEqual([["drawing", "icon", '<svg width="16" height="16" fill="none"><path d="M1 5l2 2 5-5" fill="currentColor"/></svg>', "fill", "fill"]]);
+    // A logo of two colors, or a gradient, has its markup as it is and no color (0556).
+    const fades = { type: "GRADIENT_LINEAR", visible: true, opacity: 1, gradientStops: [] };
+    for (const shapes of [[black(), node("VECTOR", "line", { fills: [solid(1)] })], [node("VECTOR", "line", { fills: [fades] })]]) {
+      const logo = icon(shapes);
+      await sketch(logo as never);
+      expect(read(logo).children.map(({ svg, cant, bound, values }) => [svg, cant, bound, "color" in values, values.width])).toEqual([['<svg width="16" height="16" fill="none"><path d="M1 5l2 2 5-5" fill="black"/></svg>', { color: "nothing in it takes the text color" }, {}, false, "fill"]]);
+    }
     // With a fill of its own that shows, or auto layout, it is a box with drawings in it.
     for (const other of [icon([black(), black()], { fills: [solid(1)] }), icon([black(), black()], { layoutMode: "HORIZONTAL" })]) {
       await sketch(other as never);
@@ -360,6 +482,19 @@ describe("a component inside another (0167)", () => {
     await draw([{ path: ["action"], set: { width: "own" } }]);
     await sketch(holder as never);
     expect(read(made[0]!).instance!.own).toEqual(["width", "height", "color"]);
+  });
+
+  it("says what a designer lets anyone set on it, a text only where it shows, and nothing of one the tool exposed (0559)", async () => {
+    const { set, made } = button();
+    const variant = frame("Tone=A", {}, [], {}, "COMPONENT"), holder = one(variant);
+    await applyLook(holder as never, { op: "look", tokens: {}, variants: [{ nodeId: variant.id as string, layers: [{ path: ["action"], make: { type: "instance", at: 0 }, instance: { of: set.id, properties: {} } }] }] } as never);
+    const exposed = async () => (await sketch(holder as never), read(made[0]!).instance!.exposed);
+    expect([made[0]!.isExposedInstance, await exposed()]).toEqual([true, undefined]);
+    // The same one as a designer puts it there. No layer in it goes by its swap, which is then nothing anyone could see change.
+    (made[0]!.setPluginData as (key: string, value: string) => void)("dsc-exposed", "");
+    expect(await exposed()).toEqual(["Size", "Label"]);
+    (made[0]!.children as Bag[])[0]!.visible = false;
+    expect(await exposed()).toEqual(["Size"]);
   });
 
   it("is told what goes in its slot, and says what is there (0201)", async () => {
@@ -500,13 +635,13 @@ const one = (variant: Bag) => node("COMPONENT_SET", "Set", { layoutMode: "HORIZO
 const write = (variant: Bag, layers: object[]) => applyLook(one(variant) as never, { op: "look", tokens: {}, variants: [{ nodeId: variant.id as string, layers }] } as never);
 
 describe("a token Figma has no variable for", () => {
-  it("is made under a name with _ for a dot, which Figma takes in no name, with the token in its code syntax, and found again (0137)", async () => {
+  it("is made under a name with _ for a dot, which Figma takes in no name, with the token in its code syntax and its value in every mode of the collection (0484), and found again (0137)", async () => {
     const tokens = { "space-0.5": { make: { type: "FLOAT", value: 2, collection: "Kit" } } };
     // Nothing is drawn: the variables of a write are made first, whatever it draws.
     for (const _ of [1, 2]) await applyLook(one(frame("Type=A", {}, [], {}, "COMPONENT")) as never, { op: "look", tokens, variants: [] } as never);
-    const made = [...variables.values()].filter((each) => each.name).map((each) => [each.name, each.syntax]);
+    const made = [...variables.values()].filter((each) => each.name).map((each) => [each.name, each.syntax, each.valuesByMode]);
     variables.delete("Kit/space-0_5");
-    expect(made).toEqual([["space-0_5", "var(--space-0.5)"]]);
+    expect(made).toEqual([["space-0_5", "var(--space-0.5)", { mode: 2, dark: 2 }]]);
   });
   it("is made beside a variable of its name and another kind, which is not its variable, and found again (0152)", async () => {
     // A color a designer named "border", and a width code names the same.
@@ -561,7 +696,7 @@ describe("the plugin's own layers", () => {
 
   it("says a border that takes no room, and writes an outline into it where core says it is one (0191)", async () => {
     const lined = (over: Bag = {}) => frame("chip", { strokes: [solid(1)], strokeWeight: 1, strokeTopWeight: 1, strokeRightWeight: 1, strokeBottomWeight: 1, strokeLeftWeight: 1, clipsContent: true, strokesIncludedInLayout: false, ...over });
-    expect([{}, { strokesIncludedInLayout: true }, { layoutMode: "NONE" }, { strokeWeight: figma.mixed }, { strokeAlign: "OUTSIDE" }].map((over) => read(lined(over)).roomless)).toEqual([true, undefined, undefined, undefined, undefined]);
+    expect([{}, { strokesIncludedInLayout: true }, { layoutMode: "NONE" }, { strokeWeight: figma.mixed, strokeTopWeight: 0 }, { strokeAlign: "OUTSIDE" }, { strokes: [] }].map((over) => read(lined(over)).roomless)).toEqual([true, undefined, undefined, true, undefined, undefined]);
     const blue = { r: 0, g: 0, b: 255, a: 1 };
     const told = async (set: Bag, own?: true) => {
       const layer = lined();
@@ -571,6 +706,23 @@ describe("the plugin's own layers", () => {
     // As far in as it is wide: the same border, and no mask. Another distance: a layer of its own, under the mask.
     expect(await told({ outlineWidth: 2, outlineOffset: -2, outlineColor: blue, clip: "mask" }, true)).toEqual([2, [1], false, true, []]);
     expect((await told({ outlineWidth: 2, outlineOffset: 1, outlineColor: blue, clip: "mask" }, true)).slice(1)).toEqual([[], false, false, ["outline", "clip"]]);
+    // Its dashes stay as long as the designer has them, and go with it to a layer of its own (0554).
+    const dashes = async (set: Bag) => {
+      const layer = lined({ dashPattern: [4, 4] });
+      await write(frame("Tone=A", {}, [layer], {}, "COMPONENT"), [{ path: ["chip"], set, own: true }]);
+      return [(layer.strokes as Bag[]).length, layer.dashPattern, (layer.children as Bag[])[0]?.dashPattern];
+    };
+    expect([await dashes({ outlineColor: blue, outlineStyle: "dashed" }), await dashes({ outlineStyle: "solid" }), await dashes({ outlineOffset: 2 })]).toEqual([[1, [4, 4], undefined], [1, [], undefined], [0, [], [4, 4]]]);
+    // Lines on some sides are read as inner shadows (0554): they go where the shadows are written, and stay where they are not.
+    const lines = async (set: Bag) => {
+      const layer = lined({ strokeWeight: figma.mixed, strokeTopWeight: 0, strokeLeftWeight: 0, fills: [solid(1)] });
+      await write(frame("Tone=A", {}, [layer], {}, "COMPONENT"), [{ path: ["chip"], set, own: true }]);
+      return [(layer.strokes as Bag[]).length, layer.strokeBottomWeight, (layer.effects as Bag[]).map((one) => (one.offset as Bag).y)];
+    };
+    expect([await lines({ shadow: "inset 0px -3px 0px 0px #0000ff" }), await lines({ paddingTop: 4 })]).toEqual([[0, 0, [-3]], [1, 1, []]]);
+    // An outline beside them is a layer of its own, and they go on taking no room. A whole border beside one is a border.
+    const ring = () => frame("outline", { x: -4, strokeWeight: 2, strokes: [solid(1)] }, [], { "dsc-ring": "ring" });
+    expect([{ strokeWeight: figma.mixed, strokeTopWeight: 0 }, {}].map((over) => read(Object.assign(lined(over), { children: [ring()] })).roomless)).toEqual([true, undefined]);
     // Where core does not say it, the border is a border, and the outline a layer beside it.
     expect(await told({ outlineWidth: 2, outlineOffset: -2, outlineColor: blue, clip: "mask" })).toEqual([1, [0], false, false, ["outline", "clip"]]);
   });
@@ -639,13 +791,14 @@ describe("the plugin's own layers", () => {
   it("gives each variable's value in every mode, through what it is an alias of, and writes new ones, one by one (0161)", async () => {
     const was = (globalThis as Bag).figma as Bag;
     const added: string[] = [];
-    const collection = { id: "C:1", name: "Tokens", defaultModeId: "m1", modes: [{ modeId: "m1", name: "Light" }, { modeId: "m2", name: "Dark" }], addMode(name: string) { if (name === "Third") throw new Error("in addMode: Limited to 2 modes only"); added.push(name); return "m3"; } };
+    // The mode at rest is given first, also where its column stands second (0480).
+    const collection = { id: "C:1", name: "Tokens", defaultModeId: "m1", modes: [{ modeId: "m2", name: "Dark" }, { modeId: "m1", name: "Light" }], addMode(name: string) { if (name === "Third") throw new Error("in addMode: Limited to 2 modes only"); added.push(name); return "m3"; } };
     const flat = { id: "C:2", name: "Base", defaultModeId: "b1", modes: [{ modeId: "b1", name: "Value" }] };
     const color = (r: number) => ({ r, g: 0, b: 0, a: 1 });
     const make = (id: string, variableCollectionId: string, valuesByMode: Bag, resolvedType = "COLOR") => ({ id, name: id, codeSyntax: {}, resolvedType, variableCollectionId, valuesByMode, setValueForMode(mode: string, value: unknown) { valuesByMode[mode] = value; } });
     const all = [make("red", "C:2", { b1: color(1) }), make("accent", "C:1", { m1: { type: "VARIABLE_ALIAS", id: "red" }, m2: color(0.5) }), make("gap", "C:1", { m1: 8, m2: 12 }, "FLOAT")];
     const find = (list: { id: string }[]) => async (id: string) => list.find((one) => one.id === id) ?? null;
-    (globalThis as Bag).figma = { ...was, variables: { getLocalVariablesAsync: async () => all, getLocalVariableCollectionsAsync: async () => [collection, flat], getVariableByIdAsync: find(all), getVariableCollectionByIdAsync: find([collection, flat]) } };
+    (globalThis as Bag).figma = { ...was, variables: { getLocalVariablesAsync: async () => all, getLocalVariableCollectionsAsync: async () => [collection, flat], getVariableByIdAsync: find(all), getVariableCollectionByIdAsync: find([collection, flat]), createVariableAliasByIdAsync: async (id: string) => ({ type: "VARIABLE_ALIAS", id }) }, root: { children: [] } };
     const modes = async () => (await fileInfo([], [])).variables.map((one) => [one.name, one.collection, one.modes]);
     expect(await modes()).toEqual([
       ["red", "Base", [{ name: "Value", value: color(1) }]],
@@ -655,6 +808,9 @@ describe("the plugin's own layers", () => {
     // Each write stands by itself: one Figma refuses is named by its place, and the others are made.
     expect(await writeTokens([{ id: "gap", value: 10 }, { id: "gap", mode: "Third", value: 1 }, { id: "gone", value: 1 }, { id: "red", value: { r: 0, g: 255, b: 0, a: 1 } }, { id: "gap", mode: "Dark", value: 14 }, { id: "gap", mode: "High", value: 2 }])).toEqual([{ at: 1, why: "in addMode: Limited to 2 modes only" }, { at: 2, why: "variable gone is not in this file" }]);
     expect([all[2]!.valuesByMode, all[0]!.valuesByMode, added]).toEqual([{ m1: 10, m2: 14, m3: 2 }, { b1: { r: 0, g: 1, b: 0, a: 1 } }, ["High"]]);
+    // One that is to take its value from another is given that one, and no value of its own (0482).
+    await writeTokens([{ id: "accent", mode: "Dark", value: { r: 0, g: 255, b: 0, a: 1 }, alias: "red" }]);
+    expect(all[1]!.valuesByMode).toEqual({ m1: { type: "VARIABLE_ALIAS", id: "red" }, m2: { type: "VARIABLE_ALIAS", id: "red" } });
     (globalThis as Bag).figma = was;
   });
 
@@ -678,7 +834,86 @@ describe("the plugin's own layers", () => {
     const [first, open] = [page(), page()];
     (globalThis as Bag).figma = { ...((globalThis as Bag).figma as Bag), root: { children: [first, open] } };
     const { items } = await applyTargets(open as never, [{ key: "ui.chip", ops: [{ op: "create", name: "Chip", axes: [], props: [] }] }]);
+    // The answer says that the tool made the set, by its mark (0438).
+    expect(items[0]!.set!.made).toBe(true);
     expect([items[0]!.error, (first.children as Bag[]).length, (open.children as Bag[]).map((child) => [child.name, (child.getPluginData as (key: string) => string)("dsc")])]).toEqual([undefined, 0, [["Chip", "ui.chip"]]]);
+  });
+
+  it("shows another component in a slot by default: of a set, its default variant (0552)", async () => {
+    const [edits, was] = [[] as unknown[], (globalThis as Bag).figma as Bag];
+    const key = frame("Key", { componentPropertyDefinitions: { "Icon swap#1:1": { type: "INSTANCE_SWAP", defaultValue: "C:plus" } }, editComponentProperty: (...edit: unknown[]) => void edits.push(edit) }, [], {}, "COMPONENT");
+    const page = node("PAGE", "Components", {}, [key]), known: Record<string, unknown> = { [key.id as string]: key, "S:check": { type: "COMPONENT_SET", defaultVariant: { id: "C:check" } } };
+    (globalThis as Bag).figma = { ...was, getNodeByIdAsync: async (id: string) => known[id] ?? null };
+    const swap = (id: string) => ({ op: "setDefault", name: "Icon swap", kind: "INSTANCE_SWAP", default: id, of: "Check" });
+    const { items } = await applyTargets(page as never, [{ key: "ui.key", nodeId: key.id as string, ops: [swap("S:check"), swap("C:lone")] as never[] }]).finally(() => ((globalThis as Bag).figma = was));
+    expect([items[0]!.error, edits]).toEqual([undefined, [["Icon swap#1:1", { defaultValue: "C:check" }], ["Icon swap#1:1", { defaultValue: "C:lone" }]]]);
+  });
+
+  describe("for a component with no variants (0490)", () => {
+    /** A component as Figma's documentation has it: in a set, its name says which variant it is, and its properties are the set's. A copy has a link to none of them. */
+    const component = (name: string, over: Bag = {}, children: Bag[] = [], data: Record<string, string> = {}, own: Bag = {}): Bag => {
+      const made = frame(name, { resizeWithoutConstraints: () => {}, ...over }, children, data, "COMPONENT");
+      const alone = () => (made.parent as Bag | null)?.type !== "COMPONENT_SET";
+      const copied = (one: Bag): Bag => node(one.type as string, one.name as string, { ...words, characters: one.characters }, (one.children as Bag[]).map(copied));
+      Object.defineProperties(made, {
+        variantProperties: { get: () => (alone() ? null : Object.fromEntries(String(made.name).split(", ").map((pair) => pair.split("=")))) },
+        componentPropertyDefinitions: { get: () => own },
+      });
+      made.clone = () => component(made.name as string, { width: made.width, height: made.height }, (made.children as Bag[]).map(copied), { ...data });
+      return made;
+    };
+    /** Figma's own way to make a set of components: it stands in `home` at the place given, takes over their properties, and is told its variant properties by their names. */
+    const combine = ([first]: Bag[], home: Bag, at: number): Bag => {
+      const own = first!.componentPropertyDefinitions as Bag;
+      const set = node("COMPONENT_SET", "Component 1", { layoutMode: "NONE", parent: null, resizeWithoutConstraints(this: Bag, width: number, height: number) { [this.width, this.height] = [width, height]; } }, []);
+      const rows = () => (set.children as Bag[]).map((one) => one.variantProperties as Record<string, string>);
+      Object.defineProperties(set, {
+        defaultVariant: { get: () => [...(set.children as Bag[])].sort((a, b) => (a.y as number) - (b.y as number) || (a.x as number) - (b.x as number))[0] },
+        componentPropertyDefinitions: { get: () => ({ ...own, ...Object.fromEntries(Object.keys(rows()[0]!).map((key) => [key, { type: "VARIANT", defaultValue: ((set.defaultVariant as Bag).variantProperties as Bag)[key], variantOptions: [...new Set(rows().map((row) => row[key]))] }])) }) },
+      });
+      set.addComponentProperty = (key: string, _type: string, value: string) => { for (const one of set.children as Bag[]) one.name = `${one.name}, ${key}=${value}`; };
+      (home.insertChild as (at: number, child: Bag) => void)(at, set);
+      (set.appendChild as (child: Bag) => void)(first!);
+      return set;
+    };
+    const words = { fontName: { family: "Inter", style: "Regular" }, fontWeight: 400, fontSize: 14, lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 }, textCase: "ORIGINAL", textDecoration: "NONE", textAlignHorizontal: "LEFT", textTruncation: "DISABLED" };
+    /** A page with a frame of someone's own, and in it, between two others, the component. */
+    const drawn = (data: Record<string, string>) => {
+      const tag = component("Tag", { x: 40, y: 60, width: 80, height: 28 }, [node("TEXT", "label", { ...words, characters: "New", componentPropertyReferences: { characters: "Label#1:0" } })], data, { "Label#1:0": { type: "TEXT", defaultValue: "New" } });
+      const spec = frame("Spec", { layoutMode: "NONE" }, [frame("before"), tag, frame("after")]);
+      const page = node("PAGE", "Components", {}, [spec]);
+      return { tag, spec, page };
+    };
+    const ops = [{ op: "addAxis", property: "Tone", options: ["Neutral", "Danger"], default: "Neutral", around: "Tag" }, { op: "addAxis", property: "State", options: ["Default", "Hover"], default: "Default" }] as never[];
+    const withFigma = async <T>(then: () => Promise<T>): Promise<T> => {
+      const was = (globalThis as Bag).figma as Bag;
+      (globalThis as Bag).figma = { ...was, combineAsVariants: combine };
+      return then().finally(() => ((globalThis as Bag).figma = was));
+    };
+
+    it("makes the set around it, where it stands in someone's frame: it keeps its id, and its marks and its properties are the set's", () => withFigma(async () => {
+      const { tag, spec, page } = drawn({ dsc: "ui.tag", "dsc-names": "theirs" });
+      const { items } = await applyTargets(page as never, [{ key: "ui.tag", nodeId: tag.id as string, ops }]);
+      const [item, set] = [items[0]!, tag.parent as Bag];
+      expect([item.error, (spec.children as Bag[]).map((one) => one.name), [set.x, set.y], [tag.x, tag.y]]).toEqual([undefined, ["before", "Tag", "after"], [16, 36], [24, 24]]);
+      expect([set, tag].map((one) => ["dsc", "dsc-names"].map((key) => (one.getPluginData as (key: string) => string)(key)))).toEqual([["ui.tag", "theirs"], ["", ""]]);
+      // Every copy waits to be drawn, stands under what was there, and has the links a copy loses.
+      expect((set.children as Bag[]).map((one) => [one.name, one.y, (one.getPluginData as (key: string) => string)("dsc-pending"), (one.children as Bag[])[0]!.componentPropertyReferences])).toEqual([
+        ["Tone=Neutral, State=Default", 24, "", { characters: "Label#1:0" }], ["Tone=Danger, State=Default", 76, "1", { characters: "Label#1:0" }],
+        ["Tone=Neutral, State=Hover", 128, "1", { characters: "Label#1:0" }], ["Tone=Danger, State=Hover", 180, "1", { characters: "Label#1:0" }],
+      ]);
+      // The stand-in for Figma in the other tests says the same of the same write.
+      const short = (one: FigmaSet, id: string) => [one.type, one.name, one.nodeId === id, one.defaultNodeId === id, one.properties.map(({ name, kind, default: rest, options }) => [name, kind, rest, options]).sort(), one.variants.map((each) => [each.nodeId === id, each.values, each.pending])];
+      const alone = { nodeId: "1:1", name: "Tag", type: "COMPONENT", properties: [{ name: "Label", kind: "TEXT", id: "1:0", default: "New" }], variants: [{ nodeId: "1:1", values: {} }], defaultNodeId: "1:1" } as FigmaSet;
+      expect(short(item.set!, tag.id as string)).toEqual(short(simulate(alone, ops), "1:1"));
+      // Asked for by the component's id, the set is what is found and written to, and it is made once.
+      const again = await applyTargets(page as never, [{ key: "ui.tag", nodeId: tag.id as string, ops: [{ op: "addOption", property: "Tone", option: "Info", cloneFrom: "Danger" }] }]);
+      expect([again.items[0]!.error, again.items[0]!.set!.nodeId, again.items[0]!.set!.variants.length, (spec.children as Bag[]).length]).toEqual([undefined, set.id, 6, 3]);
+      expect((await readTargets([{ key: "ui.tag", name: "Tag", nodeId: tag.id as string }], [])).items[0]!.set!.nodeId).toBe(set.id);
+      // With its last property a set keeps the component, under the names Figma gives: a variant has to have one.
+      const bare = await applyTargets(page as never, [{ key: "ui.tag", nodeId: set.id as string, ops: [{ op: "removeAxis", property: "State", keep: "Default" }, { op: "removeAxis", property: "Tone", keep: "Neutral" }] }]);
+      expect([bare.items[0]!.error, bare.items[0]!.set!.variants.map((one) => [one.nodeId, one.values])]).toEqual([undefined, [[tag.id, { "Property 1": "Default" }]]]);
+    }));
   });
 });
 
@@ -757,6 +992,12 @@ describe("a part that is not displayed (0047)", () => {
 });
 
 describe("a text trimmed to its capitals (0098)", () => {
+  it("reads a font's resting slant as none, the italic style's own too, and any other as it is (0590)", () => {
+    const axes = (style: string, slnt: number) => read(node("TEXT", "label", { fills: [solid(1)], characters: "Hi", fontName: { family: "Inter", style, variationSettings: { slnt, wght: 400 } }, lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 }, getStyledTextSegments: () => [] })).values.fontAxes;
+    expect([axes("Regular", 0), axes("Italic", -10), axes("Medium Italic", -10), axes("Regular", -10), axes("Italic", -5)]).toEqual(["normal", "normal", "normal", '"slnt" -10', '"slnt" -5']);
+    const wide = (wdth: number) => read(node("TEXT", "label", { fills: [solid(1)], characters: "Hi", fontName: { family: "Roboto", style: "Regular", variationSettings: { wdth, wght: 400 } }, lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 }, getStyledTextSegments: () => [] })).values.fontAxes;
+    expect([wide(100), wide(75)]).toEqual(["normal", '"wdth" 75']);
+  });
   it("reads a text out of the layout as hugging where it takes its own size, though Figma answers fixed (0390)", () => {
     const { children: _, ...icon } = node("TEXT", "icon", { fills: [solid(1)], fontName: { family: "Inter", style: "Regular" }, fontWeight: 400, fontSize: 20, lineHeight: { unit: "PIXELS", value: 20 }, letterSpacing: { unit: "PIXELS", value: 0 }, textCase: "ORIGINAL", textDecoration: "NONE", characters: "check", layoutPositioning: "ABSOLUTE", layoutSizingHorizontal: "FIXED", layoutSizingVertical: "FIXED", textAutoResize: "WIDTH_AND_HEIGHT", width: 20, height: 20 });
     const values = read(frame("root", { layoutMode: "HORIZONTAL", width: 24, height: 24 }, [icon as Bag])).children[0]!.values;
@@ -779,6 +1020,102 @@ describe("a text trimmed to its capitals (0098)", () => {
     };
     const said = (one: ReturnType<typeof lines>) => [one.values.maxLines, one.uncut];
     expect([{ layoutSizingHorizontal: "HUG", textAutoResize: "WIDTH_AND_HEIGHT" }, { layoutSizingHorizontal: "HUG", textAutoResize: "WIDTH_AND_HEIGHT", maxWidth: 80 }, { layoutSizingHorizontal: "FIXED", textAutoResize: "HEIGHT" }].map((one) => said(lines(one)))).toEqual([["none", 1], [1, undefined], [1, undefined]]);
+  });
+});
+
+describe("how a text is written", () => {
+  const words = (over: Bag = {}) => node("TEXT", "label", { fills: [solid(1)], fontName: { family: "Inter", style: "Regular" }, fontWeight: 400, fontSize: 14, lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 }, textCase: "ORIGINAL", textDecoration: "NONE", textAlignHorizontal: "LEFT", textTruncation: "DISABLED", characters: "Save", ...over });
+
+  it("puts other words on a text and leaves the rest of it (0437)", async () => {
+    const variant = frame("Tone=A", { layoutMode: "VERTICAL" }, [words()], {}, "COMPONENT");
+    const seen = () => (({ characters, part: _, ...rest }) => [characters, rest])(read(variant).children[0]!);
+    const [, before] = seen();
+    await write(variant, [{ path: ["label"], characters: "Store" }]);
+    expect(seen()).toEqual(["Store", before]);
+  });
+
+  it("draws the lengths of an underline that the browser or a token gives in pixels, and reads them as that while the font size and the variable are what they were (0433)", async () => {
+    variable("V:x", 4), variable("V:size", 24);
+    const label = words();
+    const variant = frame("Tone=A", { layoutMode: "VERTICAL" }, [label], {}, "COMPONENT");
+    const draw = (set: Bag, bind: Record<string, string> = {}) =>
+      applyLook(one(variant) as never, { op: "look", tokens: { x: { id: "V:x" }, size: { id: "V:size" } }, variants: [{ nodeId: variant.id as string, layers: [{ path: ["label"], set: { textDecoration: "underline", lineStyle: "solid", lineColor: "auto", lineThickness: "auto", lineOffset: "auto", ...set } as never, bind }] }] });
+    const lines = () => [label.textDecorationThickness, label.textDecorationOffset].map((one) => (one as { value?: number }).value);
+    const seen = async () => (await learn(), (({ values, bound, cant }) => ["lineThickness", "lineOffset"].map((key) => bound[key] ?? values[key] ?? cant[key]))(read(variant).children[0]!));
+    const again = "nothing has been written to it yet";
+    // As thick as a browser draws it at the size the text has, whether a number or a variable says the size. A length a person gives it is that length.
+    await draw({ fontSize: 14 }, { fontSize: "size" });
+    expect([lines(), await seen()]).toEqual([[2, 2], ["auto", "auto"]]);
+    label.textDecorationThickness = { unit: "PIXELS", value: 1 };
+    expect(await seen()).toEqual([1, again]);
+    // A person makes the text smaller, or its variable is worth another size: the pixels are still the tool's, and no longer right.
+    await draw({});
+    label.fontSize = 16;
+    expect(await seen()).toEqual([again, again]);
+    await draw({});
+    expect([lines(), await seen()]).toEqual([[1, 1], ["auto", "auto"]]);
+    // A token's length is the variable's, and what lies half of it under the letters goes with that.
+    await draw({ lineThickness: 3 }, { lineThickness: "x" });
+    expect([lines(), await seen()]).toEqual([[4, 2], ["V:x", "auto"]]);
+    variable("V:x", 6);
+    expect(await seen()).toEqual([again, again]);
+    // One that says its own length, or the font's, follows nothing.
+    await draw({ lineThickness: 1, lineOffset: "from-font" });
+    label.fontSize = 40;
+    expect([lines(), await seen()]).toEqual([[1, undefined], [1, "from-font"]]);
+  });
+
+  it("writes one length of an underline alone where a write has only that one, and leaves the other with what it was drawn for (0433)", async () => {
+    const label = words({ fontSize: 24 });
+    const variant = frame("Tone=A", { layoutMode: "VERTICAL" }, [label], {}, "COMPONENT");
+    /** What the text has after such a write, and what a read says of it. */
+    const after = async (set: Record<string, number | string>) => {
+      await write(variant, [{ path: ["label"], set: { textDecoration: "underline", ...set } }]);
+      const { values, cant } = read(variant).children[0]!;
+      return [[label.textDecorationThickness, label.textDecorationOffset].map((one) => (one as { value?: number }).value), ["lineThickness", "lineOffset"].map((key) => values[key] ?? cant[key])];
+    };
+    expect(await after({ lineThickness: 2, lineOffset: 4 })).toEqual([[2, 4], [2, 4]]);
+    // The other's token is in neither code nor the file, so core has no value to send for it.
+    expect(await after({ lineOffset: 5 })).toEqual([[2, 5], [2, 5]]);
+    expect(await after({ lineThickness: 3 })).toEqual([[3, 5], [3, 5]]);
+    // How far off the browser has it goes by how thick it stands there: half of 3px, and half of 2.4px where that is left to the browser as well.
+    expect(await after({ lineOffset: "auto" })).toEqual([[3, 2], [3, "auto"]]);
+    expect(await after({ lineThickness: "auto", lineOffset: 4 })).toEqual([[2, 4], ["auto", 4]]);
+    expect(await after({ lineOffset: "auto" })).toEqual([[2, 2], ["auto", "auto"]]);
+  });
+
+  it("keeps what a text has in percent of its size at the pixels that came to, where a write or its variable's new value gives it another size (0436)", async () => {
+    const percent = (value: number) => ({ unit: "PERCENT", value });
+    const size = { id: "V:size", variableCollectionId: "C:1", valuesByMode: { m1: 14, m2: 14 } as Bag, setValueForMode(mode: string, value: number) { this.valuesByMode[mode] = value; }, resolveForConsumer: () => ({ value: 14 }) };
+    /** A text whose size is the variable's, on a page that is in its first mode. */
+    const sized = (name: string) => Object.defineProperty(Object.assign(words({ lineHeight: percent(150), letterSpacing: percent(0), boundVariables: { fontSize: [{ id: "V:size" }] } }), { name }), "fontSize", { enumerable: true, get: () => size.valuesByMode.m1 });
+    const [plain, bound, theirs] = [words({ lineHeight: percent(150), letterSpacing: percent(10) }), sized("bound"), sized("theirs")];
+    const variant = frame("Tone=A", { layoutMode: "VERTICAL" }, [plain, bound, theirs], {}, "COMPONENT");
+    const seen = () => read(variant).children.map(({ values }) => [values.fontSize, values.lineHeight, values.letterSpacing]);
+    expect(seen()).toEqual([[14, 21, 1.4], [14, 21, 0], [14, 21, 0]]);
+    // Told the size it has, as with a token that is worth the same, it is no other size.
+    await write(variant, [{ path: ["label"], set: { fontSize: 14 } }]);
+    expect(plain.lineHeight).toEqual(percent(150));
+    plain.lineHeight = percent(150), plain.letterSpacing = percent(10);
+    await write(variant, [{ path: ["label"], set: { fontSize: 20 } }, { path: ["bound"], set: { textCase: "none" } }]);
+    expect(seen()).toEqual([[20, 21, 1.4], [14, 21, 0], [14, 21, 0]]);
+    const was = (globalThis as Bag).figma as Bag;
+    const set = one(variant);
+    (set.setPluginData as (key: string, value: string) => void)("dsc-names", "{}");
+    const page = { type: "PAGE", children: [set], loadAsync: async () => {}, findAllWithCriteria: () => [set] };
+    const collection = { id: "C:1", defaultModeId: "m1", modes: [{ modeId: "m1", name: "Light" }, { modeId: "m2", name: "Dark" }], addMode: () => { throw new Error("in addMode: Limited to 2 modes only"); } };
+    const given = (value: number, mode?: string) => {
+      (globalThis as Bag).figma = { ...was, root: { children: [page] }, variables: { getLocalVariablesAsync: async () => [size], getVariableByIdAsync: async () => size, getVariableCollectionByIdAsync: async () => collection } };
+      return writeTokens([{ id: "V:size", value, ...(mode !== undefined && { mode }) }]).finally(() => ((globalThis as Bag).figma = was));
+    };
+    // A value Figma refuses, and one for a mode the text is not in, leave it as large as it was: it keeps its percentage.
+    expect([await given(28, "Third"), bound.lineHeight]).toEqual([[{ at: 0, why: "in addMode: Limited to 2 modes only" }], percent(150)]);
+    bound.lineHeight = theirs.lineHeight = percent(150);
+    expect([await given(28, "Dark"), size.valuesByMode, bound.lineHeight]).toEqual([[], { m1: 14, m2: 28 }, percent(150)]);
+    bound.lineHeight = theirs.lineHeight = percent(150);
+    // Spacing of nothing is nothing at any size: it stays as it was. So does all of a layer the tool never wrote to: what it has in percent is the designer's, and goes on counting.
+    await given(16);
+    expect([seen(), bound.letterSpacing, theirs.lineHeight]).toEqual([[[20, 21, 1.4], [16, 21, 0], [16, 24, 0]], percent(0), percent(150)]);
   });
 });
 
@@ -884,23 +1221,32 @@ describe("the one place a layer is given a size", () => {
     settle(one(frame("Tone=A", { layoutMode: "HORIZONTAL" }, [column], {}, "COMPONENT")) as never);
     expect(order).toEqual(["short wide", "middle wide", "long wide", "inner wide", "short high", "middle high", "long high", "inner high"]);
   });
-  it("settles a set the tool wrote to where a layer in it stands in a variable whose value changed, and no other set (0396)", async () => {
+  it("settles a set the tool wrote to where a layer in it stands in a variable whose value changed, or in one that takes it from that one (0482), and no other set (0396)", async () => {
     const was = (globalThis as Bag).figma as Bag;
     const hugged: string[] = [];
-    const drawn = (name: string, bound: Bag, mark = "1") => {
+    const drawn = (name: string, bound: Bag, mark = "1", own?: Bag) => {
       const words = frame("words", { width: 100, height: 28, boundVariables: bound });
       let wide = "FILL";
       Object.defineProperty(words, "layoutSizingVertical", { enumerable: true, get: () => wide, set: (next) => void ((wide = next), next === "HUG" && hugged.push(name)) });
-      const set = one(frame("Tone=A", { layoutMode: "HORIZONTAL" }, [words], {}, "COMPONENT"));
+      const variant = frame("Tone=A", { layoutMode: "HORIZONTAL", boundVariables: own ?? {} }, [words], {}, "COMPONENT");
+      const set = own ? variant : one(variant);
       (set.setPluginData as (key: string, value: string) => void)("dsc", mark);
       return set;
     };
-    const sets = [drawn("bound", { paddingTop: { type: "VARIABLE_ALIAS", id: "space" } }), drawn("other", { paddingTop: { type: "VARIABLE_ALIAS", id: "gap" } }), drawn("theirs", { paddingTop: { type: "VARIABLE_ALIAS", id: "space" } }, "")];
+    const sets = [drawn("bound", { paddingTop: { type: "VARIABLE_ALIAS", id: "space" } }), drawn("other", { paddingTop: { type: "VARIABLE_ALIAS", id: "gap" } }), drawn("theirs", { paddingTop: { type: "VARIABLE_ALIAS", id: "space" } }, ""),
+      // One bound to a variable that takes its value from it, and a component with no variants, bound itself.
+      drawn("named", { paddingTop: { type: "VARIABLE_ALIAS", id: "inset" } }), drawn("alone", {}, "1", { paddingTop: { type: "VARIABLE_ALIAS", id: "space" } })];
     const space = { id: "space", variableCollectionId: "C:1", valuesByMode: { m1: 8 }, setValueForMode(mode: string, value: number) { (this.valuesByMode as Bag)[mode] = value; } };
-    const page = { type: "PAGE", children: sets, loadAsync: async () => {}, findAllWithCriteria: () => sets };
-    (globalThis as Bag).figma = { ...was, root: { children: [page] }, variables: { getVariableByIdAsync: async (id: string) => (id === "space" ? space : null), getVariableCollectionByIdAsync: async () => ({ id: "C:1", defaultModeId: "m1", modes: [{ modeId: "m1", name: "Light" }] }) } };
-    const refused = await writeTokens([{ id: "space", value: 16 }]).finally(() => ((globalThis as Bag).figma = was));
-    expect([refused, space.valuesByMode, hugged]).toEqual([[], { m1: 16 }, ["bound"]]);
+    const inset = { id: "inset", valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: "space" } } };
+    const page = { type: "PAGE", children: sets, loadAsync: async () => {}, findAllWithCriteria: ({ types }: { types: string[] }) => sets.filter((set) => types.includes(set.type as string)) };
+    const why = "in addMode: Limited to 1 modes only";
+    const collection = { id: "C:1", defaultModeId: "m1", modes: [{ modeId: "m1", name: "Light" }], addMode: () => { throw new Error(why); } };
+    (globalThis as Bag).figma = { ...was, root: { children: [page] }, variables: { getLocalVariablesAsync: async () => [inset, space], getVariableByIdAsync: async (id: string) => (id === "space" ? space : null), getVariableCollectionByIdAsync: async () => collection } };
+    /** What Figma refused of one value, and what is settled for it. */
+    const given = async (mode?: string) => [await writeTokens([{ id: "space", value: 16, ...(mode !== undefined && { mode }) }]), { ...space.valuesByMode }, hugged.splice(0)];
+    const all = await (async () => [await given("Dark"), await given()])().finally(() => ((globalThis as Bag).figma = was));
+    // Where Figma took no value nothing has changed.
+    expect(all).toEqual([[[{ at: 0, why }], { m1: 8 }, []], [[], { m1: 16 }, ["bound", "named", "alone"]]]);
   });
   // Seen in Figma on 2026-12-13: the frame is higher for as long as its layers hug, and a hidden layer out of the layout does not follow it back.
   it("puts a layer out of the layout back where it stood before its frame's layers hugged, and writes nothing to one that did not move (0185)", () => {
@@ -1087,6 +1433,31 @@ describe("what a write leaves alone", () => {
     // Plain shadows over it take the variable away.
     await write(variant, [{ path: ["box"], set: { shadow } }]);
     expect(read(box).bound).toEqual({});
+  });
+
+  it("binds a gradient's colors to variables, and reads them back by gradient and by color (0587)", async () => {
+    const box = frame("box", { fills: [solid(1)] });
+    const gradient = "linear-gradient(90deg, #2563eb 0%, transparent 100%), radial-gradient(#ffffff 0%, #2563eb/50% 100%)";
+    for (const name of ["mark", "soft"]) variables.set(`Tokens/${name}`, { id: `Tokens/${name}`, name });
+    const variant = frame("Tone=A", {}, [box], {}, "COMPONENT");
+    const bind = { "gradient.0.0": "mark", "gradient.0.1": "mark", "gradient.1.1": "soft" };
+    await applyLook(one(variant) as never, { op: "look", tokens: { mark: { id: "Tokens/mark" }, soft: { id: "Tokens/soft" } }, variants: [{ nodeId: variant.id as string, layers: [{ path: ["box"], set: { gradient }, bind }] }] } as never);
+    const ids = () => (box.fills as Bag[]).slice(1).map((paint) => (paint.gradientStops as Bag[]).map((stop) => (stop.boundVariables as { color: Bag } | undefined)?.color.id));
+    // A color that is clear takes its neighbor's hue, as a browser fades, and none of a variable's.
+    expect(ids()).toEqual([["Tokens/mark", undefined], [undefined, "Tokens/soft"]]);
+    expect([read(box).values.gradient, read(box).bound]).toEqual([gradient, { "gradient.0.0": "Tokens/mark", "gradient.1.1": "Tokens/soft" }]);
+    // In a paint that is half clear a color is not what its variable has.
+    box.fills = (box.fills as Bag[]).map((paint, n) => (n === 1 ? { ...paint, opacity: 0.5 } : paint));
+    expect(read(box).bound).toEqual({ "gradient.1.1": "Tokens/soft" });
+    // Plain colors over it take the variables away.
+    await write(variant, [{ path: ["box"], set: { gradient } }]);
+    expect(read(box).bound).toEqual({});
+  });
+
+  it("reads a picture under a gradient, with no word that it cannot (0587)", () => {
+    const hash = "a".repeat(40), light = { type: "GRADIENT_LINEAR", gradientTransform: [[0, 1, 0], [-1, 0, 1]], gradientStops: [{ position: 0, color: { r: 1, g: 1, b: 1, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } }] };
+    const layer = read(frame("box", { fills: [solid(1), { type: "IMAGE", imageHash: hash, scaleMode: "TILE", scalingFactor: 1 }, light] }));
+    expect([layer.values.gradient, layer.cant.gradient]).toEqual([expect.stringContaining(`url(#${hash}) repeat, linear-gradient(`), undefined]);
   });
 
   it("keeps the spread of a shadow whose color is bound, as Figma gives it back with none (0250)", async () => {

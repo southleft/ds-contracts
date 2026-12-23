@@ -274,6 +274,13 @@ describe("planFigma", () => {
     ]);
   });
 
+  it("writes no default that is in Figma already, with its own sign for a line break or a blank at the end (0553)", () => {
+    const set = simulate(build(), [{ op: "setDefault", name: "Label", kind: "TEXT", default: "Two\u2028lines " }]);
+    const now = read(set, agreed(set));
+    const ops = (words: string) => planFigma(set, now.names, new Map(now.facts).set("props/children/default", words), naming, "Button").ops.map((op) => op.op);
+    expect([now.facts.get("props/children/default"), ops("Two\nlines"), ops("Two\u2028lines "), ops("Two lines")]).toEqual(["Two\nlines", [], [], ["setDefault"]]);
+  });
+
   it("adds before it removes, so the only option of a property can be replaced", () => {
     const contract: Contract = { ...button(), props: [{ name: "tone", type: { enum: ["calm"] }, default: "calm" }], states: [] };
     const set = build(contract);
@@ -326,15 +333,36 @@ describe("planFigma", () => {
     expect(simulate(set, ops, id).properties.filter((p) => p.kind === "VARIANT").map((p) => p.default)).toEqual(["Lg", "Default", "B"]);
   });
 
-  it("refuses what it cannot do yet, and says so by name", () => {
-    const single = simulate(null, [{ op: "create", name: "Dot", axes: [], props: [{ name: "Label", kind: "TEXT", default: "" }] }]);
-    const grow = new Map(read(single).facts).set("props/size/type", "enum").set("props/size/options/sm", true);
-    expect(planFigma(single, read(single).names, grow, naming, "Dot").problems[0]).toMatch(/single component/);
+  it("makes the set around a component Figma has with no variants, which stays in it as the one at rest (0490)", () => {
+    const single = simulate(null, [{ op: "create", name: "Dot", axes: [], props: [{ name: "Label", kind: "TEXT", default: "" }, { name: "Loud", kind: "BOOLEAN", default: false }] }]);
+    const grow = new Map(read(single).facts).set("props/size/type", "enum").set("props/size/default", "md").set("props/size/options/sm", true).set("props/size/options/md", true).set("props/loud/figma/kind", "VARIANT");
+    const { ops, problems } = planFigma(single, read(single).names, grow, naming, "Dot");
+    // Only the first property makes the set. A true/false property that turns into a variant one makes room for it before.
+    expect([ops, problems]).toEqual([[
+      { op: "removeProperty", name: "Loud", kind: "BOOLEAN", id: expect.any(String) },
+      { op: "addAxis", property: "Loud", options: ["False", "True"], default: "False", around: "Dot" },
+      { op: "addAxis", property: "Size", options: ["Sm", "Md"], default: "Md" },
+    ], []]);
+    const set = simulate(single, ops, counter("9"));
+    expect([set.type, set.name, set.nodeId === single.nodeId, set.defaultNodeId === single.nodeId]).toEqual(["COMPONENT_SET", "Dot", false, true]);
+    expect(set.variants.map((one) => [one.nodeId === single.nodeId, one.values])).toEqual([[true, { Loud: "False", Size: "Md" }], [false, { Loud: "True", Size: "Md" }], [false, { Loud: "False", Size: "Sm" }], [false, { Loud: "True", Size: "Sm" }]]);
+  });
 
+  it("takes the last variant property away again: one variant stays, under the names Figma gives, and the next option prop takes those (0490)", () => {
     const set = build();
     const bare = new Map([...read(set).facts].filter(([key]) => key.startsWith("props/children/")));
-    expect(planFigma(set, read(set).names, bare, naming, "Button").problems[0]).toMatch(/last variant property/);
+    const alone = simulate(set, planFigma(set, read(set).names, bare, naming, "Button").ops);
+    expect([alone.nodeId === set.nodeId, alone.variants.map((one) => [one.nodeId === set.defaultNodeId, one.values])]).toEqual([true, [[true, { "Property 1": "Default" }]]]);
+    const plainOne: Contract = { ...button(), states: [], props: button().props.filter((prop) => prop.name === "children") };
+    const now = read(alone, null, plainOne);
+    expect([[...now.facts.keys()].every((key) => key.startsWith("props/children/")), now.names.waits, now.hands]).toEqual([true, undefined, []]);
+    const again: Contract = { ...plainOne, props: [button().props[0]!, ...plainOne.props] };
+    const next = read(alone, null, again);
+    expect(simulate(alone, planFigma(alone, next.names, wanted(again), naming, "Button").ops, counter("9")).variants.map((one) => [one.nodeId === set.defaultNodeId, one.values.Size])).toEqual([[true, "Md"], [false, "Small"], [false, "Lg"]]);
+  });
 
+  it("refuses what it cannot do yet, and says so by name", () => {
+    const set = build();
     const retyped = new Map(read(set).facts).set("props/fullWidth/type", "text");
     expect(planFigma(set, read(set).names, retyped, naming, "Button").problems[0]).toMatch(/"Full width"/);
   });

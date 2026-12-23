@@ -34,17 +34,19 @@ manual work.
   `bindings.figma.layer` on the root part. The tool never writes it for you.
 - **Not carried** (the tool doesn't take these from one side to the other): Figma's
   native slots that hold more than one item, instances of components that have no
-  contract in the same folder (other than those that show one color, which are read as
+  contract in the same folder (other than those made only of shapes, which are read as
   drawings), states other than hover, active, focus-visible and disabled (in Figma,
-  another option of a state property is read as a true/false prop instead), transitions,
-  and most parts that are moved or scaled in place.
+  another option of a state property is read as a true/false prop instead), transitions
+  and animations, and some parts that are moved or scaled in place.
 - **Variable names can collide when two systems share a Figma file.** When the tool
   writes a token to Figma, it uses any variable in the file with the token's name and
   type, so two systems that have a token of the same name share one variable.
 - **The tool only edits code it can check.** When a value from Figma wins, the tool
-  writes it to code only if the value is set in the component's own stylesheet, script
-  or utility classes, and a render shows that nothing else changes. A value from a
-  library or a theme becomes a `By hand` line in the report, for you to change yourself.
+  writes it in the component's own stylesheet, script or utility classes, and only if a
+  render shows that nothing else changes. A variable's new value goes into the stylesheet
+  that declares its token. What the tool can't write, such as a value from a library or a
+  theme that the component's own files can't override, becomes a `By hand` line in the
+  report, for you to change yourself. The tool writes no elements into your components.
 - **Nothing is on npm.** You build the CLI and the plugin from the
   [DS Contracts repository](https://github.com/southleft/ds-contracts).
 
@@ -108,8 +110,8 @@ its own.
 | `code.wrapper` | The theme or provider that your components need around them: `"src/theme.tsx#Theme"`. |
 | `code.disabledProp` | The true/false prop that disables your components, if it isn't called `disabled`. |
 | `code.attributes` | Props that no set needs: HTML attributes, class names, props that pass a CSS property through. A prop listed here is left out of every contract. |
-| `code.props` | Props that a package declares and that the set should have. If a component uses a library's props type as it is, none of those props are read until you list them here: `["tone", "size"]`. The report lists the props it left out. |
-| `code.modes` | Your additional modes, such as dark: the name of each mode in Figma and how your code turns it on, as in `{ "Dark": ".dark" }`. Each token then has a separate value for each mode. |
+| `code.props` | Props that a package declares and that the set should have. If a component uses a library's props type as it is, none of those props are read until you list them here: `["tone", "size"]`. The same goes for props of React's own, such as `checked`. The report names a package's props, and React's own where the component uses them by name. |
+| `code.modes` | Your additional modes, such as dark: the name of each mode in Figma and how your code turns it on, as in `{ "Dark": ".dark" }`. Each token then has a separate value for each mode. The first mode of a collection has to be the look your code has at rest: a collection that starts with a mode you name here isn't compared. |
 | `code.width` | The width to show a component at when it fills its container, such as `"320px"`. |
 
 Don't set `code.create` here. If it is set, sync tries to write a new component for
@@ -196,7 +198,7 @@ Read it from the top. `status` doesn't write anything.
    conflict starts with the value each side has:
 
    ```
-   padding-right of root (size=2): the contract has "6px", Figma has "5.6px"
+   padding-right of root (size=2): the contract has "6px", code has "6px", Figma has "5.6px"
    ```
 
    and ends with `say different things and have not agreed on it before. Nothing is
@@ -250,10 +252,10 @@ by hand. Run `npx dsc status Badge` after each change.
 produces. Until you do this, the tool reads code's prop and the set's property as two
 props: one that is missing in Figma and one that exists only there.
 
-**The default text of a text prop.** In a contract generated from code, the prop's
-default is sample text that the tool made up (`"default": "children"`), and your set has
-its own text. `--prefer` doesn't settle this difference, whichever side you name. Write
-the set's text as the prop's `default`.
+**The default text of a text prop.** If code gives the prop no default, the contract has
+sample text that the tool made up (`"default": "Children"`), and your set has its own
+text. `--prefer code` doesn't settle this difference, because code has no text to prefer.
+Write the set's text as the prop's `default`.
 
 **A prop that only code has.** Keep it in code:
 
@@ -323,7 +325,9 @@ Figma: before: the contract keeps this part in code alone, so Figma is not given
 If you don't keep the part in code, sync creates a layer for it in your set.
 
 **A layer that only the set has** needs no change. It stays in the set, and the report
-lists it under "Not carried".
+lists it under "Not carried". A layer that someone adds after the first sync is listed
+under "Needs attention" instead, until the contract has a part for it. If code doesn't
+need that layer, give the part `"only": "figma"`.
 
 **Too many combinations.** If the report says
 
@@ -349,8 +353,8 @@ What is left under "Needs attention" should now be real differences. For each of
 one side is right. Decide which side that is, for the whole component:
 
 - **Code is right.** Sync changes the set to match code.
-- **Figma is right.** Sync writes the set's values to the contract. In code, each one is
-  either a value the tool changes in the component's own files or a `By hand` line.
+- **Figma is right.** Sync writes the set's values to the contract. In code, the tool
+  writes each one to the component's own files, or the report has a `By hand` line for it.
 
 Run without `--apply` first:
 

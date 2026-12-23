@@ -29,7 +29,8 @@ asked, and nothing else.
    declaration is added after the last one. Four equal corners, sides or widths are one line.
 3. **Where no rule fits**, a new one is written after the last rule that names one of its classes: the fewest classes
    and states that tell these combinations from the others (`.alert--danger:hover`), three at most. One of its classes has to
-   have a rule in that stylesheet already, so that it is known to be the component's.
+   have a rule in that stylesheet already, so that it is known to be the component's. Where none can, as for an option with no class of its own, a rule
+   for more combinations is changed and the others say their value again ([0529](0529-the-default-look-alone.md)).
 4. **The report** says the line and the rule: `src/Alert.css: now has border-radius: 2px in .alert--danger (line 3)`.
 5. A plain width, height or side in pixels is now changed in place as any other value (0088 left them out).
 6. **Marks.** A state the setup says a component marks itself with (`code.states`, 0144) counts as that state, and an
@@ -38,5 +39,6 @@ asked, and nothing else.
 ## What it does not do
 
 - Styles in utility classes: [0242](0242-a-class-for-one-variant.md). Styles in scripts still get one value for another and no new one.
-- Hug and fill, the display a hidden part had, and a background picture stay by hand.
+- A background picture stays by hand. Hug and fill, a part that is shown again, a gradient, a limit of lines and a side that is let go have their words since
+  [0533](0533-the-words-a-stylesheet-has.md), and a line can go ([0530](0530-a-line-can-go.md)).
 - A rule under a media or a container query is never taken: the reader sees one width.

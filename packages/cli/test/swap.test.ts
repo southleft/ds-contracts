@@ -34,6 +34,17 @@ describe("where a stylesheet uses a token", () => {
     const [gap, padding] = placesOf("a.module.css", css, "var(--space-2)", "6px");
     expect([gap!.now, gap!.was, withSwaps(css, [gap!, padding!])]).toEqual(["6px", "--space-2", css.replace("gap: var(--space-2);", "gap: 6px;").replace("var( --space-2 )", "6px")]);
   });
+
+  it("finds one whose name has a backslash in it, whatever property it stands in (0427)", () => {
+    const sheet = ".card {\n  inset: var(--space-0\\.5) var(--space-0\\.50) var(--space-0x5);\n  inline-size: var( --sizes-4\\.5 );\n}";
+    const [inset, more] = placesOf("a.module.css", sheet, "var(--space-0\\.5)", "var(--space-2)", ["top", "right", "bottom", "left"]);
+    expect([more, inset!.was, inset!.now, withSwaps(sheet, [inset!])]).toEqual([undefined, "--space-0\\.5", "--space-2", sheet.replace("inset: var(--space-0\\.5)", "inset: var(--space-2)")]);
+    const [size] = placesOf("a.module.css", sheet, "var(--sizes-4\\.5)", "var(--sizes-0\\.5)", ["width"]);
+    expect(withSwaps(sheet, [size!])).toBe(sheet.replace("--sizes-4\\.5", "--sizes-0\\.5"));
+    // And one with letters of no plain alphabet in it (0550).
+    const [brand] = placesOf("a.module.css", ".card { color: var(--🎨-é\\(4px\\)); }", "var(--🎨-é\\(4px\\))", "var(--ink)", ["color"]);
+    expect([brand!.was, withSwaps(".card { color: var(--🎨-é\\(4px\\)); }", [brand!])]).toEqual(["--🎨-é\\(4px\\)", ".card { color: var(--ink); }"]);
+  });
 });
 
 describe("where a stylesheet writes a plain value (0088)", () => {
@@ -66,8 +77,27 @@ describe("where a stylesheet writes a plain value (0088)", () => {
     // A word: never the class of that name. A property that shares the field's first word is looked at too; the trial decides.
     expect(at("center", "flex-start", ["align-items"])).toEqual([[10, "center", "flex-start"], [11, "center", "flex-start"]]);
     expect(at("center", "left", ["text-align"])).toEqual([[11, "center", "left"]]);
+    // A property that sets the field by another name: all sides at once, or a size by the way the words run.
+    const other = (property: string, fields: string[]) => placesOf("a.module.css", `.a { ${property}: 12px }`, "12px", "16px", fields).length;
+    expect([other("inset", ["top", "right", "bottom", "left"]), other("inset-inline", ["left", "right"]), other("inset-block", ["left"]), other("inline-size", ["width"]), other("max-block-size", ["max-height"]), other("block-size", ["width"]), other("gap", ["row-gap"])]).toEqual([1, 1, 0, 1, 1, 0, 1]);
+    // One that names a side, or one of the two gaps, is for that one alone (0427).
+    expect([other("bottom", ["top"]), other("top", ["bottom"]), other("right", ["left"]), other("left", ["right"]), other("column-gap", ["row-gap"]), other("inset-inline-end", ["left"]), other("inset-block-end", ["top"])]).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect([other("inset-inline-start", ["left"]), other("inset-inline-end", ["right"]), other("inset-block-start", ["top"]), other("inset-block-end", ["bottom"]), other("column-gap", ["gap"]), other("row-gap", ["row-gap"])]).toEqual([1, 1, 1, 1, 1, 1]);
     // With no field named, in a custom property alone.
     expect(at("12px", "16px", [])).toEqual([[5, "12px", "16px"]]);
+  });
+
+  it("finds a value in pixels where it stands in rem or em, and says the new one in that unit first (0486)", () => {
+    const own = ".a { font-size: 0.875rem; padding: calc(0.25rem * 2) 0.5rem 1.4rem -0.5rem; letter-spacing: -0.02em; gap: 0.5rem 5%; }";
+    const at = (from: string, to: string, fields: string[]) => placesOf("a.css", own, from, to, fields).map((place) => [place.from, place.to]);
+    expect(at("14px", "16px", ["font-size"])).toEqual([["0.875rem", "1rem"], ["0.875rem", "16px"]]);
+    // On a page that makes a rem 10px too, and with a sign of its own. A rem that is another length is no place.
+    expect(at("14px", "18px", ["padding-left"])).toEqual([["1.4rem", "1.8rem"], ["1.4rem", "18px"]]);
+    expect(at("8px", "10px", ["padding-top"])).toEqual([["calc(0.25rem * 2)", "0.625rem"], ["calc(0.25rem * 2)", "10px"], ["0.5rem", "0.625rem"], ["0.5rem", "10px"]]);
+    expect(at("-8px", "-4px", ["padding-top"])).toEqual([["-0.5rem", "-0.25rem"], ["-0.5rem", "-4px"]]);
+    // What an em is worth is told by what stands there now, and only its trial says whether that is right. A token goes in as it is.
+    expect(at("-0.28px", "-0.56px", ["letter-spacing"])).toEqual([["-0.02em", "-0.04em"], ["-0.02em", "-0.56px"]]);
+    expect(at("8px", "var(--space-1)", ["gap"])).toEqual([["0.5rem", "var(--space-1)"]]);
   });
 
   it("changes the value at the places given, and nothing else", () => {
@@ -94,8 +124,8 @@ describe("which stylesheets are a component's alone", () => {
     // The component that is rendered is the second thing its file exports.
     files["src/Two/Two.tsx"] = part("Two", "export function Lead() {\n  return null;\n}\n");
     files["src/Two/Two.module.css"] = sheet;
-    // A file that exports a number, a text and true/false beside its component (0091), and one that exports a list.
-    files["src/Sized/Sized.tsx"] = part("Sized", 'export const SIZE = 20;\nexport const NAME: string = "sized";\nexport const ON = true;\n');
+    // A file that exports an enum, a number, a text and true/false beside its component (0091), and one that exports a list.
+    files["src/Sized/Sized.tsx"] = part("Sized", 'export enum Size { Sm = "sm" }\nexport const SIZE = 20;\nexport const NAME: string = "sized";\nexport const ON = true;\n');
     files["src/Sized/Sized.module.css"] = sheet;
     files["src/Listed/Listed.tsx"] = part("Listed", "export const SIZES = [16, 20];\n");
     files["src/Listed/Listed.module.css"] = sheet;

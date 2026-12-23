@@ -25,7 +25,8 @@ function stop(why) {
 }
 if (!existsSync(built)) stop("Run pnpm build first.");
 const { main, openBridge, loadConfig } = await import(built);
-const { fileKey, page } = loadConfig(fixture).figma;
+const { naming, code, figma } = loadConfig(fixture);
+const { fileKey, page } = figma;
 if (!fileKey) stop("fixtures/ui/dsc.config.json names no Figma file. Put the URL of the one file this project may write to in figma.file, then run this again.");
 
 const read = (name) => readFileSync(path.join(dir, name), "utf8");
@@ -180,15 +181,17 @@ const steps = [
     const [icon, content, dismiss] = edge.children;
     // The Alert's title and the note beside it stand in one line. In Figma that is a row on the baseline, with the title's words, which still follow
     // their property, the note, and between them the room of a space. The sentence under them has a key in it, and is one text with all its words.
-    const [heading, , hint] = content.children;
+    // The title's margin under it and the sentence's over it are each a box's own (0569, 0576), so that they stay where the text between is left out.
+    const [titled, , keyed] = content.children;
+    const [heading, hint] = [titled.children[0], keyed.children[0]];
     check(heading.type === "frame" && heading.values.direction === "row" && heading.values.align === "baseline" && heading.values.gap > 2 && heading.values.gap < 6 && heading.children.length === 2 &&
       heading.children[0].textProperty === "Title" && heading.children[1].characters === "now", "Figma does not have the Alert's title and the note beside it as a row on the baseline, a space apart, with the title from its property");
-    check(alert().anatomy.root.parts.div.parts.p.text === "Press Esc to dismiss." && hint?.characters === "Press Esc to dismiss.", "the Alert's sentence with a key in it is not one text with all its words, in the contract and in Figma");
+    check(alert().anatomy.root.parts.div.parts["margin-2"].parts.p.text === "Press Esc to dismiss." && hint?.characters === "Press Esc to dismiss.", "the Alert's sentence with a key in it is not one text with all its words, in the contract and in Figma");
     // The Alert is a grid of one row in code, and the Toast's text a grid of one column. In Figma each is an ordinary auto layout.
     check(edge.values.direction === "row" && edge.values.align === "flex-start" && edge.values.gap === 12 && edge.bound.gap, "Figma does not have the Alert, a grid of one row in code, as a row with a gap of 12, from a variable");
     check(icon.type === "icon" && icon.bound.color && icon.values.width === 16 && icon.bound.width, "Figma does not have the Alert's icon as a drawing, 16 wide, with its color from a variable");
-    // The Alert's text is a plain block whose title has a margin under it; the Toast's items are pushed apart by margins.
-    check(content.values.direction === "column" && content.values.gap === 4 && content.bound.gap, "Figma does not have the Alert's text as a column with a gap of 4, from a variable");
+    // The Alert's text is a plain block whose title has a margin under it, which its box has as padding; the Toast's items are pushed apart by margins.
+    check(content.values.direction === "column" && titled.values.paddingBottom === 4 && titled.bound.paddingBottom, "Figma does not have the Alert's text as a column with 4 under the title, from a variable");
     // The Alert fills. It is shown at the width the setup file declares (0050): the contract has it, and the frame in Figma is that wide.
     check(alert().anatomy.root.styles.width === "fill" && alert().anatomy.root.styles["shown-width"] === "320px" && edge.values.width === 320 && content.values.width === "fill", "the Alert does not fill in the contract at the width the setup file declares, with its frame that wide in Figma and its text filling in both");
     check(dismiss.values.width === 24 && dismiss.bound.width && dismiss.values.height === 24, "Figma does not have the Alert's dismiss button 24 by 24, from a variable");
@@ -363,8 +366,9 @@ const steps = [
     check(readdirSync(path.join(dir, "contracts")).filter((name) => name.endsWith(".contract.json")).join() === "alert.contract.json,badge.contract.json,button.contract.json,toast.contract.json" && sets() === before, "the four sets this run drew, and no other, did not each get a contract bound to it");
     check(button().bindings.figma.nodeId === was.bindings.figma.nodeId && !button().bindings.code, "the Button's contract is not bound to its set, or names a component in code");
     check(JSON.stringify(button().anatomy.root.styles) === JSON.stringify(was.anatomy.root.styles) && button().anatomy.root.parts.children.text.prop === "children", "the Button's look and its label did not come back from Figma as the contract had them");
-    // The Alert's icon is a drawing, which is no frame and no text: it gets no part, and the report counts it.
-    check(/1 of the \d+ layers of its default variant got no part: "svg"/.test(said) && !alert().anatomy.root.parts.svg, "the report does not count the Alert's drawing as a layer that got no part");
+    // The Alert's icon is a drawing the tool drew: it comes back with the markup it was made from (0417).
+    const drawnBefore = JSON.parse(readFileSync(path.join(dir, "contracts-before/alert.contract.json"), "utf8")).anatomy.root.parts.svg.svg;
+    check(!said.includes("got no part") && alert().anatomy.root.parts.svg?.svg === drawnBefore, "the Alert's drawing did not come back from Figma with its markup");
     await dsc("sync"); // With something to write, the first sync after generate --from figma would end with code 1, and this line throws.
   }],
   ["12. in the plugin's window, Paste draws a set from a contract alone, Copy reads it back as the set sync drew from code, and Paste draws nothing for two marked sets or a token with no variable", async () => {
@@ -398,7 +402,7 @@ const steps = [
       check(read1.text.replace('"id": "alert"', '"id": "ui.alert"') === read("contracts/alert.contract.json"), "Copy of the Alert is not the contract generate --from figma wrote for it, apart from the id");
       check(read1.lines.some((line) => line.includes("comes from the set's name alone") && line.includes("last written under")), "the window does not say where the copied contract's id and names come from");
       // What the contract leaves out of the set is said in the window as generate --from figma says it. "Copied" is the line for a clipboard that took the text; there is another for one that did not.
-      check(read1.lines[0] === 'Copied the contract of "Alert".' && read1.lines.some((line) => line.startsWith("Not carried: Figma: 1 of the 9 layers of its default variant got no part")) && read1.unwritten?.[0].startsWith("The clipboard could not be written, so nothing was copied."), `Copy does not say what the contract leaves out, or has no line for a clipboard that was not written. The window said:\n${read1.lines.join("\n")}`);
+      check(read1.lines[0] === 'Copied the contract of "Alert".' && !read1.lines.some((line) => line.includes("got no part")) && read1.unwritten?.[0].startsWith("The clipboard could not be written, so nothing was copied."), `Copy does not say what the contract leaves out, or has no line for a clipboard that was not written. The window said:\n${read1.lines.join("\n")}`);
       // The set Paste drew from the contract alone reads back as the set sync drew from code.
       const bare = (contract) => JSON.stringify({ ...JSON.parse(contract), id: "", name: "", bindings: {} });
       check(bare((await copy(made.nodeId)).text) === bare(read1.text), "the set Paste drew does not read back, through Copy, as the set sync drew from code");
@@ -489,11 +493,11 @@ const steps = [
       check(JSON.stringify(await whole()) === JSON.stringify(before), "a write of one color changed something else that the plugin reads of the set");
     });
   }],
-  ["15. in the plugin's window, a contract with no props is drawn onto the set it is bound to, and one Figma cannot follow is never said to be as the set is", async () => {
+  ["15. in the plugin's window, a contract with no props is drawn onto the component it is bound to, its first prop makes a set around that component (0490), and one Figma cannot follow is never said to be as the set is", async () => {
     await plugin(async (link) => {
       // A single component with no properties, as a designer makes one. It is made through the plugin and goes on the list at once.
       await free(link, "Solo", "ui.solo");
-      const made = (await link.apply(page, [{ key: "ui.solo", ops: [{ op: "create", name: "Solo", axes: [], props: [] }] }])).items[0].set;
+      const made = (await link.apply(page, [{ key: "ui.solo", ops: [{ op: "create", name: "Solo", axes: [], props: [] }] }], { naming, disabledProp: code.disabledProp })).items[0].set;
       check(made, "the single component was not made");
       drew("ui.solo", made.nodeId);
       const solo = { contract: 1, id: "ui.solo", name: "Solo", bindings: { figma: { fileKey, nodeId: made.nodeId } }, props: [], states: [], anatomy: { root: { styles: { "flex-direction": "row", "background-color": "#ff0000", "padding-left": "8px" } } } };
@@ -501,10 +505,23 @@ const steps = [
       const first = await paste(link, solo.id, JSON.stringify(solo));
       const now = (await link.read([{ key: solo.id, name: solo.name, nodeId: made.nodeId }], [])).items[0].set.variants[0].layer.values;
       check(first.lines[0].startsWith(`Drew "Solo" on the page "${page}": `) && now.paddingLeft === 8 && now.fill?.r === 255, `Paste did not draw a contract with no props onto its own set. The window said:\n${first.lines.join("\n")}`);
-      // A variant property cannot be added to a single component. The problem comes first, then what still differs by name, and the window says the set is not as the contract says, with nothing drawn.
-      const stuck = await paste(link, solo.id, JSON.stringify({ ...solo, props: [{ name: "tone", type: { enum: ["a", "b"] }, default: "a" }] }));
-      check(stuck.lines[0].startsWith("Figma could not follow: ") && stuck.lines[1]?.startsWith("Still differs: prop tone") && stuck.lines[2]?.startsWith(`"Solo" on the page "${page}" is not as the contract says: `) && stuck.lines[2].includes("nothing was drawn") && !stuck.lines.some((line) => line.includes("is as the contract says already")),
+      // The set stands around the component, which keeps its id and its layers and is the variant at rest. By that id the plugin finds the set, which has the tool's mark now and so is on the list.
+      // The component's own property is the set's from then on.
+      await link.apply(page, [{ key: solo.id, nodeId: made.nodeId, ops: [{ op: "addProperty", name: "Label", kind: "TEXT", default: "Words" }] }]);
+      const toned = { ...solo, props: [{ name: "label", type: "text", default: "Words" }, { name: "tone", type: { enum: ["a", "b"] }, default: "a" }] };
+      const grown = await paste(link, solo.id, JSON.stringify(toned));
+      const { set } = (await link.read([{ key: solo.id, name: solo.name, nodeId: made.nodeId }], [])).items[0];
+      check(grown.lines[0].startsWith(`Drew "Solo" on the page "${page}": `) && set.type === "COMPONENT_SET" && set.name === "Solo" && set.nodeId !== made.nodeId && set.defaultNodeId === made.nodeId && ours().some((one) => one.nodeId === set.nodeId) && set.properties.some((one) => one.kind === "TEXT" && one.name === "Label" && one.default === "Words")
+        && JSON.stringify(set.variants.map((one) => [one.values, one.pending ?? false, one.layer.values.paddingLeft])) === JSON.stringify([[{ Tone: "A" }, false, 8], [{ Tone: "B" }, false, 8]]), `Paste did not make a set around the component, with a drawn copy of it for the other option. The window said:\n${grown.lines.join("\n")}`);
+      gone(made.nodeId);
+      // A border Figma cannot draw. The problem comes first, then what still differs, and the window says the set is not as the contract says, with nothing drawn.
+      const edges = Object.fromEntries(["top", "right", "bottom", "left"].flatMap((side, n) => [[`border-${side}-width`, "1px"], [`border-${side}-color`, `#${String(n).repeat(6)}`]]));
+      const stuck = await paste(link, solo.id, JSON.stringify({ ...toned, anatomy: { root: { styles: { ...solo.anatomy.root.styles, ...edges } } } }));
+      check(stuck.lines[0].startsWith("Figma could not follow: ") && stuck.lines[1]?.startsWith("Still differs: ") && stuck.lines[2]?.startsWith(`"Solo" on the page "${page}" is not as the contract says: `) && stuck.lines[2].includes("nothing was drawn") && !stuck.lines.some((line) => line.includes("is as the contract says already")),
         `Paste of a contract Figma cannot follow did not give the problem first, or said the set is as the contract says. The window said:\n${stuck.lines.join("\n")}`);
+      // The last property goes again (0490): the set stays, with the component as its one variant, under the names Figma gives such a set.
+      const bare = (await link.apply(page, [{ key: solo.id, nodeId: set.nodeId, ops: [{ op: "removeAxis", property: "Tone", keep: "A" }] }])).items[0].set;
+      check(JSON.stringify([bare?.nodeId, bare?.variants.map((one) => [one.nodeId, one.values])]) === JSON.stringify([set.nodeId, [[made.nodeId, { "Property 1": "Default" }]]]), "the set did not keep the component as its one variant when its last property was taken away");
     });
   }],
   ["16. a component that fills is shown at its declared width on both sides: before anything is written the tool says what code shows at a designer's width, and how wide a component with a largest width is in a box that wide; then the width reaches the contract", async () => {

@@ -1,11 +1,10 @@
 // A component inside another (0167): what a part that names another contract carries, told from what its component is given in code and from its instance in Figma.
-import type { CodeComponent } from "./code";
 import { keptOn, optionsOf, rulesOf, slotOf, swapOnly, typeName } from "./contract";
 import type { Contract, Naming, Prop } from "./contract";
 import { contractFacts, defaultFor } from "./facts";
 import { addr } from "./address";
 import { stateParts, switchOf } from "./figma";
-import { MARKER, REST, STATE, partsOf } from "./look";
+import { MARKER, REST, STATE, lined, partsOf } from "./look";
 import type { Cell, FlatPart, InstanceOf, Made, Part } from "./look";
 import { textOf, toLabel, whether } from "./naming";
 import { valueAt } from "./rules";
@@ -39,6 +38,10 @@ const unsaid = (other: Contract) => Object.fromEntries([...told(other).map(field
 export function namedBy(part: Part, others: Others | undefined): Contract | string {
   return others?.contracts.get(part.component!) ?? `no contract in the folder has the id "${part.component}"`;
 }
+
+/** The options and switches a component part can be given, by its fields, each with what its component stands at where nobody gives it. */
+export const restsIn = (part: Part, others: Others | undefined): [field: string, rest: string][] =>
+  ((other) => (other ? told(other) : []))(others?.contracts.get(part.component ?? "")).map((prop) => [fieldOf(prop), String(prop.default ?? optionsOf(prop)[0] ?? swapOnly(prop))]);
 
 /** What a slot of a component in this one is given (0201), as the contract says it: nothing, what it is shown with, or another contract's component. */
 const heldBy = (prop: Prop, id: string | undefined): string => (id === undefined ? "false" : id === slotOf(prop) ? "true" : id);
@@ -146,9 +149,8 @@ export function shownIn(instance: InstanceOf, field: string, part: Part, others:
   return option === undefined ? { cant: `Figma shows ${label} "${has}", which the contract of ${other.name} has no option for` } : { value: option };
 }
 
-/** What a text prop of the other component says in its instance. */
-export const wordsIn = (instance: InstanceOf, part: Part, prop: string, others: Others | undefined): string | undefined =>
-  ((other) => (typeof other === "string" ? undefined : ((has) => (typeof has === "string" ? has : undefined))(instance.properties[labels(other, others!.naming).plain(prop) ?? ""])))(namedBy(part, others));
+/** What Figma calls a text prop of the other component. */
+export const labelIn = (part: Part, prop: string, others: Others | undefined): string | undefined => ((other) => (typeof other === "string" ? undefined : labels(other, others!.naming).plain(prop)))(namedBy(part, others));
 
 /** What an instance is told: the properties of its set, by their labels. `words`: what this component's text props say. `lost`: what its set has no property or option for. */
 export function propertiesFor(part: Part, fields: Map<string, string>, words: ((prop: string) => string) | undefined, other: Contract, { naming, contracts }: Pick<Others, "naming" | "contracts">): { properties: Record<string, string | boolean>; swaps: Record<string, string>; lost: string[] } {
@@ -191,12 +193,12 @@ export function partOfInstance(instance: InstanceOf, others: Others | undefined)
   const other = [...(others?.contracts.values() ?? [])].find((one) => one.bindings.figma?.nodeId === instance.of);
   if (!other) return undefined;
   const name = labels(other, others!.naming);
-  const said = texts(other).flatMap((prop): [string, string][] => ((words) => (typeof words === "string" ? [[prop.name, words]] : []))(instance.properties[name.plain(prop.name) ?? ""]));
+  const said = texts(other).flatMap((prop): [string, string][] => ((words) => (typeof words === "string" ? [[prop.name, lined(words)]] : []))(instance.properties[name.plain(prop.name) ?? ""]));
   return { component: other.id, ...(said.length ? { texts: Object.fromEntries(said) } : {}), styles: unsaid(other) };
 }
 
 /** The text props of a component that only a component in it shows: Figma has no property of the set for them, and the instance's own stands in the panel. */
-export function lentTexts(root: Part, component: CodeComponent, nameOf: (code: string) => string): string[] {
+export function lentTexts(root: Part, props: { name: string; type: unknown }[], nameOf = (name: string) => name): string[] {
   const [shown, lent] = [new Set<string>(), new Set<string>()];
   const walk = (part: Part): void => {
     if (typeof part.text === "object") shown.add(part.text.prop);
@@ -204,5 +206,5 @@ export function lentTexts(root: Part, component: CodeComponent, nameOf: (code: s
     Object.values(part.parts ?? {}).forEach(walk);
   };
   walk(root);
-  return component.props.flatMap((prop) => ((name) => (prop.type === "text" && lent.has(name) && !shown.has(name) ? [name] : []))(nameOf(prop.name)));
+  return props.flatMap((prop) => ((name) => (prop.type === "text" && lent.has(name) && !shown.has(name) ? [name] : []))(nameOf(prop.name)));
 }

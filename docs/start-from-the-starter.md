@@ -79,12 +79,12 @@ The report starts with:
 Figma was not read: figma.file in dsc.config.json is empty. Contracts are compared with code only.
 
 Facts
-  Alert: 0 differ, 1196 match, 1 can't compare
+  Alert: 0 differ, … match, 1 can't compare
 ```
 
-It ends with `20 components: all in agreement (contracts and code only)`. Each contract matches its code. The values
-that can't be compared are the defaults of text props that code requires, such as a button's label. Code has no
-default for those.
+It ends with `20 components: all in agreement (contracts and code only)`. Each contract matches its code. The report
+gives the number of values that match for each component. The values that can't be compared are the defaults of text
+props that code requires, such as a button's label. Code has no default for those.
 
 ## 3. Add your Figma file
 

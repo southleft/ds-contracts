@@ -271,6 +271,11 @@ describe("the look in a contract", () => {
     const turned = (rotate: string) => validateContract({ ...button(), anatomy: { root: { parts: { mark: { styles: { rotate } } } } } });
     expect(["-90deg", "180deg", "-180deg"].flatMap(turned)).toEqual([]);
     expect(turned("270deg")).toEqual(['anatomy.mark.styles.rotate: "270deg" must be between -180deg and 180deg: write -90deg, the same turn']);
+    // The axes of a font (0443): the weight has a field of its own, and what is no such list as a whole is refused, not cut to what can be read of it.
+    const axes = (list: string) => validateContract({ ...button(), anatomy: { root: { parts: { label: { text: "Save", styles: { "font-variation-settings": list } } } } } });
+    expect(["normal", '"FILL" 1, "opsz" 20', '"opsz" 20.5,"FILL" 1', '"slnt" -10'].flatMap(axes)).toEqual([]);
+    expect(['"wght" 550', '"FILL" 1, "wght" 550', '"FILL" 1, "opsz" large', '"FILL" 1 "opsz" 20', "FILL 1"].map((list) => axes(list).length)).toEqual([1, 1, 1, 1, 1]);
+    expect(axes('"wght" 550')).toEqual(['anatomy.label.styles.font-variation-settings: "\\"wght\\" 550" must be normal, or the font\'s axes, each with its number (such as "FILL" 1, "opsz" 20): its weight goes in font-weight']);
     const sized = (option: string) => validateContract({ ...button(), props: [{ name: "size", type: { enum: ["sm", option] } }] });
     expect([sized('12" screen'), sized("two\nlines")]).toEqual([[], ["props.size.type: has an option with a line break or another control character in it"]]);
   });

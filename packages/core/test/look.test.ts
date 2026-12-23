@@ -15,6 +15,9 @@ describe("lengths", () => {
     expect(pxOf("1em")).toBeUndefined();
     expect(pxOf("normal")).toBeUndefined();
   });
+  it("reads an endless one as 9999px, however a browser or a build says it (0488)", () => {
+    expect(["1.67772e+07px", "3.40282e38px", "-1e+06px", "1e-05px", "1e7"].map(pxOf)).toEqual([9999, 9999, -9999, 0.00001, undefined]);
+  });
 });
 
 describe("colors", () => {
@@ -37,7 +40,13 @@ describe("colors", () => {
     expect(cssColor("rgb(37, 99, 235)")).toEqual({ r: 37, g: 99, b: 235, a: 1 });
     expect(cssColor("rgba(15, 23, 42, 0.16)")).toEqual({ r: 15, g: 23, b: 42, a: 0.16 });
     expect(cssColor("rgba(0, 0, 0, 0)")).toEqual({ r: 0, g: 0, b: 0, a: 0 });
-    expect(cssColor("lch(50 20 260)")).toBeUndefined();
+    expect(cssColor("color(xyz 0.3 0.3 0.3)")).toBeUndefined();
+  });
+  it("reads a color told as lab or lch, which a browser prints as written, as the red, green and blue it shows (0508)", () => {
+    // Against what Chrome paints for each.
+    const hex = (text: string) => ((c) => c && [c.r, c.g, c.b].map((n) => n.toString(16).padStart(2, "0")).join(""))(cssColor(text));
+    expect(["lab(100 0 0)", "lab(0 0 0)", "lab(98.6 0 0)", "lch(50 20 260)", "lab(29.69 44.89 -29.03)"].map(hex)).toEqual(["ffffff", "000000", "fbfbfb", "607a98", "762074"]);
+    expect(cssColor("lab(100 0 0 / 0.5)")).toEqual({ r: 255, g: 255, b: 255, a: 0.5 });
   });
   it("reads a color told by lightness, strength and hue (oklch), as Tailwind's own colors are, as the red, green and blue it comes to", () => {
     // Tailwind's neutral 900, 400, 200 and 50 and its red 600, against the hex it publishes for each.

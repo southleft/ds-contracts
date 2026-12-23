@@ -18,9 +18,12 @@ export function pageOf(node: BaseNode): PageNode | null {
   return at;
 }
 
-/** The set with this id, with its page loaded. Null when it is gone or is something else. */
+/** The set a component stands in: one made around it, by the tool or by a person, or one it was put into (0490). Anything else is itself. */
+export const whole = (node: BaseNode | null): BaseNode | null => (node?.type === "COMPONENT" && node.parent?.type === "COMPONENT_SET" ? node.parent : node);
+
+/** The set with this id, or with this component in it, with its page loaded. Null when it is gone or is something else. */
 export async function find(nodeId: string): Promise<SetNode | null> {
-  const node = await figma.getNodeByIdAsync(nodeId);
+  const node = whole(await figma.getNodeByIdAsync(nodeId));
   // One that was deleted is still handed over for a while, with no page above it (0227).
   if (!isSet(node) || !pageOf(node)) return null;
   await pageOf(node)?.loadAsync();
@@ -59,11 +62,10 @@ export function describe(node: SetNode): FigmaSet {
       ...(definition.variantOptions ? { options: [...definition.variantOptions] } : {}),
     };
   });
-  if (node.type === "COMPONENT") {
-    return { nodeId: node.id, name: node.name, type: "COMPONENT", properties, variants: [variant(node, {})], defaultNodeId: node.id, ...namesOf(node) };
-  }
+  const own = { nodeId: node.id, name: node.name, properties, ...namesOf(node), ...(node.getPluginData(MARK) ? { made: true as const } : {}) };
+  if (node.type === "COMPONENT") return { ...own, type: "COMPONENT", variants: [variant(node, {})], defaultNodeId: node.id };
   const variants = node.children.flatMap((child) => (child.type === "COMPONENT" ? [variant(child, { ...(child.variantProperties ?? {}) })] : []));
-  return { nodeId: node.id, name: node.name, type: "COMPONENT_SET", properties, variants, defaultNodeId: node.defaultVariant.id, ...namesOf(node) };
+  return { ...own, type: "COMPONENT_SET", variants, defaultNodeId: node.defaultVariant.id };
 }
 
 /** Each variant of a set as a picture (0162). */

@@ -30,4 +30,4 @@ color of a shadow to a variable.
 
 - A token for a shadow's length, or for a whole shadow (`--shadow-md`), is still the plain value, and the
   report names the first. Figma has no variable for a whole shadow.
-- The color of a gradient's stop is still the plain value.
+- The color of a gradient's stop is still the plain value (until [0587](0587-a-token-in-a-gradient.md)).

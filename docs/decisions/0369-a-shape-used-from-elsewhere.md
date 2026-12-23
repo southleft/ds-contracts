@@ -14,3 +14,5 @@ Before anything is read or pictured, each `use` in a mount whose shape stands ou
 shape: a nested `svg` with the symbol's view and its children, at the `use`'s place and size (in user units, as 0365 says them). The shape
 is found in the page, or in a sprite file the project serves (`code.serve`, 0368). A sprite file that is not served is named by 0367's
 line, and its `use` is left. The browser draws the replaced shape as it drew the `use`, so the look and the pictures are the drawing.
+
+Since 2026-12-22 a shape outside its drawing that is no `symbol` and no `svg` is put in as a group at its place, which cuts nothing off ([0577](0577-a-shape-in-the-paint-it-is-used-with.md)).

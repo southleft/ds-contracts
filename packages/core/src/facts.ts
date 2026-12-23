@@ -2,6 +2,7 @@
 import { STATES, isSwitch, keptOn, kindFor, optionsOf, slotOf, swapOnly, typeName } from "./contract";
 import type { Contract, Naming, Prop, State, TypeName, Value } from "./contract";
 import { addr, parts } from "./address";
+import type { Part } from "./look";
 import { nameInCode, textOf, toLabel, whether } from "./naming";
 
 export { addr, parts };
@@ -27,10 +28,10 @@ export function sidesFor(address: string, props: Prop[] = []): Side[] {
   const p = parts(address);
   const marker = p[0] === "props" ? p[2] : p[1];
   const prop = p[0] === "props" ? props.find((one) => one.name === p[1]) : undefined;
-  const kept = prop && swapOnly(prop) ? "code" : prop && keptOn(prop, p[2] === "options" ? p[3] : p[3] === "values" ? p[4] : undefined);
-  // What a slot, or a text that may be left out (0236), shows at first is Figma's to say: code shows what it is given (0171).
+  const kept = prop && swapOnly(prop) && marker !== "slot" ? "code" : prop && keptOn(prop, p[2] === "options" ? p[3] : p[3] === "values" ? p[4] : undefined);
+  // What a slot, or a text that may be left out (0236), shows at first is Figma's to say: code shows what it is given (0171). So is the component a slot is shown with (0552).
   const given = (one: Prop) => slotOf(one) !== undefined || textOf(inCode(one)) !== undefined || props.some((other) => inCode(other) === whether(inCode(one)));
-  const sides: Side[] = marker === "figma" || (marker === "default" && prop && given(prop)) ? ["contract", "figma"] : marker === "code" ? ["contract", "code"] : ["contract", "code", "figma"];
+  const sides: Side[] = marker === "figma" || marker === "slot" || (marker === "default" && prop && given(prop)) ? ["contract", "figma"] : marker === "code" ? ["contract", "code"] : ["contract", "code", "figma"];
   return !kept ? sides : sides.includes(kept) ? ["contract", kept] : [];
 }
 
@@ -78,6 +79,7 @@ export function contractFacts(contract: Contract, naming: Naming): Facts {
     facts.set(at("type"), typeName(prop.type));
     if (prop.default !== undefined) facts.set(at("default"), prop.default);
     for (const option of options) facts.set(at("options", option), true);
+    if (slotOf(prop) !== undefined) facts.set(at("slot"), slotOf(prop)!);
     if (keptOn(prop) !== "figma") facts.set(at("code", "prop"), prop.bindings?.code?.prop ?? prop.name);
     if (keptOn(prop) === "code" || swapOnly(prop)) continue;
     facts.set(at("figma", "label"), figma?.property ?? toLabel(prop.name, naming.labelCase));
@@ -151,6 +153,7 @@ export function applyFacts(contract: Contract, changes: Change[], naming: Naming
         retyped.add(name);
       }
     } else if (facet === "default") put(prop as unknown as Record<string, unknown>, "default", value);
+    else if (facet === "slot") prop.type = { slot: String(value) };
     else if (facet === "options" && sub !== undefined) {
       prop.type = { enum: [...optionsOf(prop).filter((option) => option !== sub), ...(value === true ? [sub] : [])] };
     } else if (facet === "code") put((bindings.code ??= {}), "prop", text(value));
@@ -188,4 +191,22 @@ export function applyFacts(contract: Contract, changes: Change[], naming: Naming
   if (figma?.states && !Object.keys(figma.states).length) delete figma.states;
   if (figma && !Object.keys(figma).length) delete next.bindings.figma;
   return next;
+}
+
+/** What a part says of a prop that went away goes with it (0469): the part is shown whatever, and says the words the prop rested at in the contract as it was, where code has not said others (0478). */
+export function loosen(next: Contract, contract: Contract, naming: Naming): Contract {
+  const removed = new Set(contract.props.map((prop) => prop.name).filter((name) => !next.props.some((prop) => prop.name === name)));
+  const words = (link: Part["text"]) => (typeof link === "object" && removed.has(link.prop) ? String(contract.props.find((prop) => prop.name === link.prop)?.default || defaultFor(link.prop, "text", [], naming)) : link)!;
+  const loose = (part: Part): void => {
+    if (part.visible && removed.has(part.visible.prop)) delete part.visible;
+    if (Object.keys(part.visible?.always ?? {}).some((name) => removed.has(name))) delete part.visible!.always;
+    if (removed.has(part.slot ?? "")) delete part.slot;
+    if (part.text !== undefined) part.text = words(part.text);
+    for (const [name, link] of Object.entries(part.texts ?? {})) part.texts![name] = words(link);
+    for (const inner of Object.values(part.parts ?? {})) loose(inner);
+  };
+  if (!removed.size || !next.anatomy) return next;
+  const all = JSON.parse(JSON.stringify(next)) as Contract;
+  loose(all.anatomy!.root);
+  return all;
 }

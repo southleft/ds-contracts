@@ -4,7 +4,7 @@ type Listener = (said: never) => void;
 function emitter() {
   const listeners = new Map<string, Listener[]>();
   const on = (event: string, run: Listener) => (listeners.set(event, [...(listeners.get(event) ?? []), run]), self);
-  const self = { on, once: on, setEncoding: () => self, emit: (event: string, said?: unknown) => listeners.get(event)?.forEach((run) => run(said as never)) };
+  const self = { on, once: on, setEncoding: () => self, destroy: () => {}, emit: (event: string, said?: unknown) => listeners.get(event)?.forEach((run) => run(said as never)) };
   return self;
 }
 let last = 0;
@@ -21,6 +21,7 @@ export function spawn() {
   const gone = () => (open.delete(id), queueMicrotask(() => child.emit("exit")));
   const input = {
     on: () => input,
+    destroy: () => {},
     write: (text: string) => {
       page.send(id, text.replace(/\0$/, ""));
       if (text.includes('"Browser.close"')) gone();

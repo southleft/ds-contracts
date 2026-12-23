@@ -14,5 +14,6 @@ table with eleven rows are the same case.
 ## What was decided
 
 - Where a box has more than one of a component, each is found by which of them it is:
-  `:nth-child(2 of [data-scope="ScrollBar"])`. Every browser has that since 2023.
+  `:nth-child(2 of [data-scope="ScrollBar"])`. Every browser has that since 2023. Only those that are
+  there are counted (0558).
 - One alone in its box is found by its mark alone, as before.

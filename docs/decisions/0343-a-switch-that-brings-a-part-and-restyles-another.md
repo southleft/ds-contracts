@@ -18,7 +18,8 @@ Such a prop is drawn as a variant where switching it changes any element that is
 in 0336, or an element further in. The elements of the two mounts are paired under each pair already made: a child with the same
 tags and classes all through it, else one with the same tag and the same classes, else the one of the same tag that shares the most classes with it, else none (it is what the prop
 brings or takes). A pair changes where what the look is made of differs on the element itself, or where it has words of its own
-in one mount and none in the other (they moved).
+in one mount and none in the other (they moved). Since [0544](0544-a-switch-that-moves-something.md) elements are paired by their
+drawings too, and elements that stand in another order are a change.
 
 It is proposed once, for a new contract, as `restyling` is. A contract that exists keeps its kind. A prop that only brings an
 element, and changes nothing that stays, stays a property.

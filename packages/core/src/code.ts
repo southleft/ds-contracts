@@ -27,6 +27,8 @@ export interface CodeProp {
   switched?: true;
   /** Its option `none` is the prop left out, which looks like none of its words (0263). */
   lacks?: true;
+  /** The component declares it and does nothing with it: it takes its props apart where it is given them, and leaves this one out (0477). */
+  unused?: true;
   /** The words a text prop is mounted with, where the contract has words of someone's own for it (0099). */
   shown?: string;
 }
@@ -41,6 +43,8 @@ export interface CodeComponent {
   inherited: number;
   /** Those of them a package declares (0262): named, since they are read once named under `code.props`. */
   packaged?: string[];
+  /** Those of React's own that the component uses by name (0542): named too. */
+  used?: string[];
 }
 
 export interface CodeReading extends Reading {
@@ -60,9 +64,9 @@ export type CodeEdit =
 /**
  * Lists a component's props under the contract's names. A prop is found through the
  * contract's code binding, or through the last agreed one while a rename is pending.
- * `shown`: which states change the rendered look; or, as text, why the look was not read.
+ * `shown`: which states change the rendered look; or, as text, why the look was not read. `renamed`: those code has another name for now (0475).
  */
-export function readCode(component: CodeComponent, contract: Facts, base: Facts, disabledProp: string, shown: Partial<Record<string, boolean>> | string = "the look was not read"): CodeReading {
+export function readCode(component: CodeComponent, contract: Facts, base: Facts, disabledProp: string, shown: Partial<Record<string, boolean>> | string = "the look was not read", renamed = new Map<string, string>()): CodeReading {
   const facts: Facts = new Map();
   const cant = new Map<string, string>();
   const names = new Map<string, string>();
@@ -73,14 +77,14 @@ export function readCode(component: CodeComponent, contract: Facts, base: Facts,
   const folded = (same: CodeComponent["notCarried"]) => `${same.length} props: ${same[0]!.reason} (${same.map((item) => item.name).sort().slice(0, 6).join(", ")} and ${same.length - 6} more)`;
   const notCarried = named.flatMap((item) => (alike(item.reason).length <= 10 ? [`${item.name}: ${item.reason}`] : alike(item.reason)[0] === item ? [folded(alike(item.reason))] : []));
   if (component.inherited) {
-    notCarried.push(`${component.inherited} props declared outside the project (DOM attributes and the like)${((some) => (some.length ? `, among them ${some.slice(0, 6).join(", ")}${some.length > 6 ? ` and ${some.length - 6} more` : ""} from a package: name them under code.props to read them` : ""))(component.packaged ?? [])}`);
+    const some = ([[component.packaged, " from a package"], [component.used, ", which the component uses by name"]] as const).flatMap(([names, how]) => (names?.length ? [`${names.slice(0, 6).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}${how}`] : []));
+    notCarried.push(`${component.inherited} props declared outside the project (DOM attributes and the like)${some.length ? `, among them ${some.join(", and ")}: name them under code.props to read them` : ""}`);
   }
   const byName = new Map(component.props.filter((prop) => prop.name !== disabledProp).map((prop) => [prop.name, prop]));
   const taken = new Set<string>();
   for (const key of propKeys(contract.keys(), base.keys())) {
-    for (const source of [contract, base]) {
-      const name = source.get(addr("props", key, "code", "prop"));
-      if (typeof name !== "string" || !byName.has(name) || taken.has(name)) continue;
+    for (const name of [contract.get(addr("props", key, "code", "prop")), base.get(addr("props", key, "code", "prop")), renamed.get(key)]) {
+      if (typeof name !== "string" || !byName.has(name) || taken.has(name) || (renamed.get(key) !== name && [...renamed.values()].includes(name))) continue;
       names.set(key, name);
       taken.add(name);
       break;

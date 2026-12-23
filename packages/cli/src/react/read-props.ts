@@ -34,12 +34,20 @@ export interface Located {
   inherited: number;
   /** Those of them a package declares, not React's own types (0262). */
   packaged: string[];
+  /** Those of React's own that the component uses by name (0542). */
+  used: string[];
   /** Props that only some shapes of a union props type have: those read (0069), and those the shapes give different types, which are not. */
   some: string[];
   partial: string[];
   /** Where the component takes its props apart, when it does. */
   pattern?: ts.ObjectBindingPattern;
   bindings: Map<string, ts.BindingElement>;
+  /** Its function, or its class. */
+  made?: ts.Node;
+  /** It takes them apart in its parameter, with no rest: a prop that is not among them is not used (0477). */
+  closed: boolean;
+  /** Its function is not seen: it stands behind a call that can give it props of its own (0538). */
+  behind: boolean;
 }
 
 export const outside = (program: ts.Program, node: ts.Node): boolean => {
@@ -47,14 +55,14 @@ export const outside = (program: ts.Program, node: ts.Node): boolean => {
   return program.isSourceFileFromExternalLibrary(source) || program.isSourceFileDefaultLibrary(source) || source.fileName.includes("/node_modules/");
 };
 
-const resolved = (checker: ts.TypeChecker, symbol: ts.Symbol) => (symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol);
+export const resolved = (checker: ts.TypeChecker, symbol: ts.Symbol) => (symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol);
 
-/** The function behind a component, through forwardRef, memo and the like. */
+/** The function behind a component, through forwardRef, memo and Object.assign, which hand it on as it is. Any other call can give it defaults of its own (0538). */
 function functionOf(checker: ts.TypeChecker, symbol: ts.Symbol, depth = 0): ts.FunctionLikeDeclaration | undefined {
   const unwrap = (node: ts.Expression): ts.FunctionLikeDeclaration | undefined => {
     if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return node;
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return unwrap(node.expression);
-    if (ts.isCallExpression(node) && node.arguments[0]) return unwrap(node.arguments[0]);
+    if (ts.isCallExpression(node) && node.arguments[0] && /^[(\s]*([\w$.]*(memo\b|forwardRef)|Object\.assign)/i.test(node.expression.getText())) return unwrap(node.arguments[0]);
     const target = ts.isIdentifier(node) && depth < 5 ? checker.getSymbolAtLocation(node) : undefined;
     return target && functionOf(checker, resolved(checker, target), depth + 1);
   };
@@ -123,17 +131,21 @@ export function locate(project: Project, file: string, exportName?: string, keep
   const some = held.filter((_, i) => agreed[i]).map((symbols) => symbols[0]!);
   const partial = names.filter((_, i) => !agreed[i]);
   props.push(...some);
-  const pattern = patternOf(functionOf(checker, symbol));
-  const bindings = new Map<string, ts.BindingElement>();
+  const [fn, bindings] = [functionOf(checker, symbol), new Map<string, ts.BindingElement>()];
+  const pattern = patternOf(fn);
   for (const element of pattern?.elements ?? []) {
     const key = element.propertyName ?? element.name;
     if (!element.dotDotDotToken && (ts.isIdentifier(key) || ts.isStringLiteralLike(key))) bindings.set(key.text, element);
   }
-  return { exportName: chosen.name, source, props, inherited: all.length - props.length + some.length, packaged, some: some.map((each) => each.name), partial, pattern, bindings };
+  const closed = pattern !== undefined && ts.isParameter(pattern.parent) && !pattern.elements.some((element) => element.dotDotDotToken);
+  // What every element takes for its own sake (a class, an id, a handler) is no news.
+  const given = fn?.parameters[0]?.name, spoken = given && ts.isIdentifier(given) ? [...fn!.getText().matchAll(new RegExp(`\\b${given.text}\\.(\\w+)`, "g"))].map((hit) => hit[1]) : [];
+  const used = all.filter((p) => !own(p) && !packaged.includes(p.name) && (bindings.has(p.name) || spoken.includes(p.name)) && !/^(className|style|id|ref|key|children|role|tabIndex|on[A-Z].*|(aria|data)-.*)$/.test(p.name)).map((p) => p.name).sort();
+  return { exportName: chosen.name, source, props, inherited: all.length - props.length + some.length, packaged, used, some: some.map((each) => each.name), partial, pattern, bindings, closed, made: fn ?? symbol.getDeclarations()?.find(ts.isClassDeclaration), behind: !fn && type.getCallSignatures().length > 0 };
 }
 
 /** The alias a bare type name points to, when it is one. */
-export function aliasOf(checker: ts.TypeChecker, node: ts.TypeNode): ts.TypeAliasDeclaration | undefined {
+function aliasOf(checker: ts.TypeChecker, node: ts.TypeNode): ts.TypeAliasDeclaration | undefined {
   if (!ts.isTypeReferenceNode(node) || node.typeArguments) return undefined;
   const symbol = checker.getSymbolAtLocation(node.typeName);
   const declaration = symbol && resolved(checker, symbol).declarations?.[0];
@@ -207,9 +219,10 @@ export function readComponent(project: Project, file: string, exportName?: strin
   const checker = project.program.getTypeChecker();
   const props: CodeProp[] = [];
   const notCarried: CodeComponent["notCarried"] = [];
+  const attribute = (prop: string) => [prop, `${file}:${prop}`].some((name) => attributes.includes(name));
   for (const symbol of found.props) {
     // A prop the setup file names as an attribute (0063), for every component or for this file's alone (0133), is not read further: only code has it.
-    const kind = [symbol.name, `${file}:${symbol.name}`].some((name) => attributes.includes(name)) ? "an attribute (code.attributes in the setup file), which only code can express" : classify(checker, symbol);
+    const kind = attribute(symbol.name) ? "an attribute (code.attributes in the setup file), which only code can express" : classify(checker, symbol);
     // A prop that takes a component (0168): something is in it, or nothing is. It is left out where nothing is.
     const slot = typeof kind === "string" && kind.startsWith("an attribute") ? undefined : slots[symbol.name];
     if (slot !== undefined) {
@@ -232,14 +245,17 @@ export function readComponent(project: Project, file: string, exportName?: strin
     const optional = loose || (symbol.flags & ts.SymbolFlags.Optional) !== 0;
     const element = found.bindings.get(symbol.name);
     let value = ((written) => (kind.switched && typeof written === "boolean" ? String(written) : written))(literal(element?.initializer));
-    // With no default written (or one of null, 0129), a true/false prop that may be left out is false, and left out of a mount at rest (0121).
-    const absent = value === undefined && /^(|null|undefined)$/.test(element?.initializer?.getText() ?? "") && optional && kind.type === "boolean";
-    if (absent) value = false;
+    // With no default written (or one of null, 0129), a true/false prop that may be left out is false, and left out of a mount at rest (0121). So is one whose default
+    // cannot be read here (a constant, a context's, a computed one, one a call around the component gives), and the look says what it is (0538).
+    const absent = value === undefined && optional && kind.type === "boolean";
+    // What a prop is when it is left out is the component's to say, and one it does nothing with has no word on it yet (0477).
+    const unused = found.closed && !element;
+    if (absent && !unused && !found.behind && /^(|null|undefined)$/.test(element?.initializer?.getText() ?? "")) value = false;
     const fits = kind.type === "boolean" ? typeof value === "boolean" : typeof value === "string" && (kind.options?.includes(value) ?? true);
     // A text that is no words by default is still mounted with sample words, so the look is not the one with none (0106).
     if (kind.type === "text" && value === "") notCarried.push({ name: symbol.name, reason: "no words by default in code, so its look is read with sample words: with no words the component can look different" });
-    props.push({ name: symbol.name, ...carried, ...(fits ? { default: value } : {}), optional, ...(absent ? { absent } : {}) });
+    props.push({ name: symbol.name, ...carried, ...(fits ? { default: value } : {}), optional, ...(absent ? { absent } : {}), ...(unused ? { unused, unset: "the component does not take it apart in its parameters yet" } : {}) });
   }
   for (const name of found.partial) notCarried.push({ name, reason: "the shapes of the props give it different types (the props type is a union), so it is not read" });
-  return { file, exportName: found.exportName, props, notCarried, inherited: found.inherited, packaged: found.packaged };
+  return { file, exportName: found.exportName, props, notCarried, inherited: found.inherited, packaged: found.packaged, used: found.used.filter((name) => !attribute(name)) };
 }

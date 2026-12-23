@@ -47,6 +47,11 @@ const ALONE = `(wide, high, stood) => {
   hosts.forEach((host, index) => stood[index].forEach(([slot, side, size]) => [...host.querySelectorAll("*")].filter((el) => within(el, "dsc-slot-" + slot)).forEach((el) => (el.style.setProperty("box-sizing", "border-box", "important"), el.style.setProperty(side, size + "px", "important")))));
   // What covers the window covers its host, which is as large as the set (0228). What a script places on the page stands in it too (0415).
   hosts.forEach((host, index) => host.firstElementChild && ((s) => s.position === "fixed" || (s.position === "absolute" && [s.top, s.left].includes("0px")))(getComputedStyle(host.firstElementChild)) && (host.style.cssText += ";transform:translate(0);width:" + wide[index] + "px;height:" + high[index] + "px"));
+  // One in the line is as high as its font's own line, and its set as its line height: where that is nearer, its line is its picture (0526).
+  hosts.forEach((host, index) => {
+    const el = host.firstElementChild, off = () => Math.abs(el.getBoundingClientRect().height - high[index]), was = el && getComputedStyle(el).display === "inline" ? [off(), el.style.cssText] : [0];
+    if (was[0] >= 1 && ((el.style.cssText += ";display:inline-block!important;vertical-align:top!important"), off() >= was[0])) el.style.cssText = was[1];
+  });
   for (const el of document.querySelectorAll("[data-dsc] *")) if (getComputedStyle(el).outlineStyle === "auto") el.style.setProperty("outline", "none", "important");
   const blocks = [...document.querySelectorAll("[data-dsc-at]")], whole = blocks.map((el) => Math.ceil(el.getBoundingClientRect().height));
   blocks.forEach((el, index) => (el.style.height = whole[index] + "px"));

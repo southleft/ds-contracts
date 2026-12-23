@@ -27,6 +27,11 @@ export function readFileSync(name: string, encoding?: string): string | Buffer {
   const bytes = typeof found === "string" ? Buffer.from(found, "utf8") : Buffer.from(found);
   return encoding ? bytes.toString(encoding as BufferEncoding) : bytes;
 }
+/** The disk has no links, so a file's true place is its own. */
+export function realpathSync(name: string): string {
+  if (!existsSync(name)) throw fail("ENOENT", name);
+  return full(name);
+}
 export function writeFileSync(name: string, text: Bytes, how: { flag?: string } = {}): void {
   if (how.flag === "wx" && files.has(full(name))) throw fail("EEXIST", name);
   files.set(full(name), text);

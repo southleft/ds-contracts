@@ -27,6 +27,9 @@ The line is not a difference: the count of "differ" and the code a command ends
 with stay as they are. The line of 0106 under "Not carried" stays for every such
 prop, also where the elements are the same.
 
+Changed by [0539](0539-a-text-that-changes-more-than-it-brings.md): other words and other styles count as other elements do, a component that shows
+nothing at all without the text gets no line, and the line says what to do.
+
 ## What it does not do
 
 The look with no words is still not read, compared or drawn. Figma has no text
@@ -34,5 +37,5 @@ layer that is there with words and not there with none, short of a true/false
 property the component does not have. A person who wants the set to say which
 look it is writes words under the prop's `default` in the contract (0099).
 
-Elements that are the same and stand elsewhere with no words (a class that
-changes, a rule that counts on `:empty`) are not seen: only the tree is held.
+Until 0539, elements that are the same and look different with no words (a class
+that changes, a rule that counts on `:empty`) were not seen.

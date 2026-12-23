@@ -24,7 +24,7 @@ and the Radio Cards had no item that was. Seen on 2026-12-13.
   "closed", or the eight numbered frames of the kit's spinner) holds no states. It is an option prop as
   any other (0200 has its name in the contract). Until now it was left out.
 - The combinations the set does not draw (selected and hovered) are said under "Can't compare", as for
-  every set that does not draw them all.
+  every set that does not draw them all. A new component looks there as its options do elsewhere (0551).
 - An instance is read the same way: a selected tab in a set is given `selected`.
 - Nothing is changed about such a property by the tool: an option of it that only code has is a line to
   do by hand. A new set made from such a contract gets a property of its own for it.

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = process.env.DSC_SIZE_ROOT ?? fileURLToPath(new URL("..", import.meta.url)); // a test counts a folder of its own
-const BUDGET = { stage: 5, lines: 16500 }; // 4,000 after Stage 1; 7,000 after Stage 2; 10,000 for Stage 3, then 10,300 (0051); 11,000 by the owner's word of 2026-12-10; 11,125 by his word of 2026-12-13; 15,000 by his word of 2026-12-13, for total coverage; 16,500 by his word of 2026-12-15, for the cold reads
+const BUDGET = { stage: 5, lines: 19500 }; // 4,000 after Stage 1; 7,000 after Stage 2; 10,000 for Stage 3, then 10,300 (0051); 11,000 by the owner's word of 2026-12-10; 11,125 by his word of 2026-12-13; 15,000 by his word of 2026-12-13, for total coverage; 16,500 by his word of 2026-12-15, for the cold reads; 19,500 by the owner's word of 2026-12-22 ("Yes, raise it")
 const SOURCE = ["packages/core/src", "packages/cli/src", "packages/cli/bin", "packages/plugin/src", "scripts"];
 const TESTS = ["packages/core/test", "packages/cli/test", "packages/plugin/test"];
 

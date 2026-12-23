@@ -1,5 +1,5 @@
 // The contract file: its shape, its checks, and its one way of being written to disk.
-import { COLUMNS, columnsText, INSETS, REST, RESTING, SHOWN_WIDTH, SIDE_COLORS, SIZE_WORDS, STEP, WORDS, Z_ORDER, canon, cellKey, cells, colorOf, fieldsOf, OWN, STATE, backgroundText, backgroundsOf, isToken, kindOf, lookAddr, num, partsOf, pathed, pxOf, shadowsOf, wrapped } from "./look";
+import { BLURS, blurOf, COMBINATION_LIMIT, CONTENT, FONT_AXES, awayCounts, axesOf, axesText, quoted, COLUMNS, columnsText, INSETS, REST, RESTING, SHOWN_WIDTH, SIDE_COLORS, SIZE_WORDS, STEP, WORDS, Z_ORDER, canon, cellKey, cells, colorOf, fieldsOf, OWN, STATE, backgroundText, backgroundsOf, isToken, kindOf, lookAddr, num, partsOf, pathed, pxOf, shadowsOf, wrapped } from "./look";
 import type { Anatomy, PartKind, Rule, Rules, Space } from "./look";
 import type { Spoke } from "./look-merge";
 import { textOf } from "./naming";
@@ -132,7 +132,8 @@ export function validateContract(value: unknown): string[] {
     const shown = (side: Spoke) => Object.entries(rule.if).every(([key, option]) => space!.props.find((prop) => prop.name === key)?.sides?.[side].includes(option) ?? true);
     if (!shown("code") && !shown("figma")) bad(`when[${index}].if`, "holds in no combination: it names what is kept in code together with what is kept in Figma");
   }
-  if (space && !errors.length && value.anatomy) {
+  // Of a contract past the limit nothing of the look is compared (`countsOf`), and laying its combinations out here would fill the heap.
+  if (space && !errors.length && value.anatomy && countsOf(space).count() <= COMBINATION_LIMIT) {
     const said = unfold(rulesOf(value as unknown as Contract), space);
     const idle = cells(space).filter((cell) => (said.get(lookAddr(cell, "root", SHOWN_WIDTH)) ?? "none") !== "none" && (said.get(lookAddr(cell, "root", "width")) ?? "fill") !== "fill");
     if (idle.length) bad(`anatomy.root.styles.${SHOWN_WIDTH}`, `${JSON.stringify(said.get(lookAddr(idle[0]!, "root", SHOWN_WIDTH)))} is said where the root does not fill (${cover(idle.map(cellKey), space)}), and a root is shown at a width only where it fills: take it out there, or let the root fill`);
@@ -157,14 +158,17 @@ function misfit(field: string, value: unknown): string | undefined {
   if (field === "font-family") return text ? undefined : "must be a non-empty string";
   if (field === "background-image") return backgroundsOf(text) && backgroundText(backgroundsOf(text)!) === text ? undefined : "must be none, or gradients written like linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%), or pictures written like url(src/card.png#<hash>) cover";
   if (field === "box-shadow") return shadowsOf(text) ? undefined : "must be none, or shadows written like 0px 4px 12px 0px #0f172a/16%";
+  if ((BLURS as readonly string[]).includes(field)) return text === "none" || blurOf(text) ? undefined : "must be none, or a blur written like blur(8px)";
+  if (field === FONT_AXES) return text === "normal" || axesText(axesOf(text)) === text ? undefined : 'must be normal, or the font\'s axes, each with its number (such as "FILL" 1, "opsz" 20): its weight goes in font-weight';
+  if (field === CONTENT) return text === "auto" || quoted(text) !== undefined ? undefined : 'must be auto, or other words in quotes (such as "New")';
   if (field === "drawing") return text === "auto" || text.startsWith("<svg") ? undefined : "must be auto, or the markup of another drawing";
   if (field === "rotate") return !/^-?\d+(\.\d+)?deg$/.test(text) ? "must be degrees (such as 45deg)" : Math.abs(parseFloat(text)) > 180 ? `must be between -180deg and 180deg: write ${num(wrapped(parseFloat(text)))}deg, the same turn` : undefined;
   if (field === "opacity") return token || (/^\d+(\.\d+)?$/.test(text) && Number(text) <= 1) ? undefined : "must be a number from 0 to 1 or a token";
   if (field === "font-weight") return token || /^[1-9]\d{0,3}$/.test(text) ? undefined : "must be a number (such as 500) or a token";
   if (field === "line-height") return token || text === "normal" || (pxOf(text) ?? -1) >= 0 ? undefined : "must be pixels, normal or a token";
   if ((INSETS as readonly string[]).includes(field)) return token || pxOf(text) !== undefined ? undefined : `must be ${SIZE_WORDS[field]!.join(", ")}, pixels or a token`;
-  if (field === "letter-spacing" || field === "outline-offset") return token || pxOf(text) !== undefined ? undefined : "must be pixels (such as 0.5px) or a token";
-  if ((SIDE_COLORS as readonly string[]).includes(field)) return token || text === "auto" || colorOf(text) ? undefined : "must be auto, a color (#rrggbb, #rrggbb/50% or transparent) or a token";
+  if (field === "letter-spacing" || field === "outline-offset" || field === "text-underline-offset") return token || pxOf(text) !== undefined ? undefined : "must be pixels (such as 0.5px) or a token";
+  if ((SIDE_COLORS as readonly string[]).includes(field) || field === "text-decoration-color") return token || text === "auto" || colorOf(text) ? undefined : "must be auto, a color (#rrggbb, #rrggbb/50% or transparent) or a token";
   if (field.endsWith("color")) return token || colorOf(text) ? undefined : "must be a color (#rrggbb, #rrggbb/50% or transparent) or a token";
   // A gap can be under zero: items that overlap (0095).
   return token || (pxOf(text) ?? -1) >= 0 || (field === "gap" && pxOf(text) !== undefined) ? undefined : "must be pixels (such as 8px) or a token (such as {space-2})";
@@ -467,6 +471,19 @@ export function spaceOf(contract: Contract): Space {
     return [prop.only === undefined ? one : { ...one, sides: { code: of("code"), figma: of("figma") } }];
   });
   return { props, states: STATES.filter((state) => contract.states.includes(state)), ...(contract.reach === undefined ? {} : { reach: contract.reach }) };
+}
+
+/**
+ * How many combinations of options and states a contract has, with at most `reach` props away from rest (0056). It is asked before anything lays them out:
+ * 17,280 ended a run with the heap full. Where something is kept on one side (0054), they are each side's own, less those both show.
+ */
+export function countsOf(space: Space) {
+  const split = space.props.some((prop) => prop.sides);
+  const per = (side: Spoke | "both") => space.props.map((prop): [string, number] => [prop.name, (side === "both" ? prop.sides?.code.filter((option) => prop.sides!.figma.includes(option)) : prop.sides?.[side] ?? prop.options)?.length ?? prop.options.length]);
+  // Within a reach an option only Figma has is no step away from rest.
+  const free = space.props.map((prop) => 1 + (prop.sides?.figma.filter((option) => !prop.sides!.code.includes(option)).length ?? 0));
+  const times = (side: Spoke | "both", reach: number) => awayCounts(per(side).map(([, options]) => options), side === "figma" ? free : []).slice(0, reach + 1).reduce((n, some) => n + some, 0);
+  return { split, per, times, count: (reach = space.reach ?? Infinity) => (times("code", reach) + (split ? times("figma", reach) - times("both", reach) : 0)) * (1 + space.states.length) };
 }
 
 /** The look of a contract as rules: what each part starts with, and where it changes. */

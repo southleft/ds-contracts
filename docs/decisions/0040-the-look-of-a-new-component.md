@@ -108,7 +108,7 @@ exactly. Later records write them: 0041 a part's hug and fill, 0042 the rest.
   never be finished by the tool. Where no rendering came back, for whatever reason,
   nothing of it stays: no component, no stylesheet, no binding. The report gives the
   true reason: the template where the component does not build or throws on the page,
-  otherwise the reader's own (no browser, the limit on mounts), and says that a run that
+  otherwise the reader's own (no browser, one that does not answer in time, the limit on mounts), and says that a run that
   can read the look writes it. It ends with code 1. This holds without
   `code.create.styles` too. A component with more combinations than the reader mounts
   can therefore never be written by the tool; that is a named limit.

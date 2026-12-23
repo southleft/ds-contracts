@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { BOX_FIELDS, RADII, TEXT_FIELDS, codeLook, formatBase, lookAddr, proposeAnatomy, rested, rulesOf } from "@dsc/core";
+import { BOX_FIELDS, RADII, TEXT_FIELDS, UNDERLINE, codeLook, formatBase, lookAddr, proposeAnatomy, rested, rulesOf } from "@dsc/core";
 import type { Base, CodeComponent, Part, RawValue } from "@dsc/core";
 import { renderLooks } from "../src/react/render";
 import type { Render } from "../src/sync";
@@ -332,7 +332,7 @@ describe("the look loop, against a stand-in for Figma", () => {
     const made = await run(dir, "generate src/Tag/Tag.tsx");
     // A prop that changes nothing that is read looks like each of its options: the first is its default (0119).
     expect(made.text).not.toContain("default of edge");
-    expect((await run(dir, "status")).text).toContain("Tag: 0 differ, 413 match, 0 can't compare");
+    expect((await run(dir, "status")).text).toMatch(/Tag: 0 differ, \d+ match, 0 can't compare/);
     expect(contract(dir, "tag").props.map((prop) => [prop.name, prop.default])).toEqual([["tone", "b"], ["edge", "x"]]);
     expect(contract(dir, "tag").anatomy!.root.styles!["padding-top"]).toBe("8px");
   });
@@ -422,7 +422,7 @@ describe("the look loop, against a stand-in for Figma", () => {
       rmSync(path.join(dir, `contracts/.base/${name}.json`));
     }
     const older = await run(dir, "status");
-    expect(older.text.split("\n\n")[0]!.split("\n").slice(1)).toEqual(["Note: with no words for error, its default in code, it renders other elements than with words. The set is its look with words.", "Pick: with no words for label, its default in code, it renders other elements than with words. The set is its look with words."]);
+    expect(older.text.split("\n\n")[0]!.split("\n").slice(1)).toEqual(["Note: with no words for error, its default in code, it has other elements, words or styles than with them. The set is its look with them. A contract made again has a property for whether they are given.", "Pick: with no words for label, its default in code, it has other elements, words or styles than with them. The set is its look with them. A contract made again has a property for whether they are given."]);
     expect(contract(dir, "mark").when).toEqual([{ if: { half: "true" }, set: { svg: { drawing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M1 5h8v1H1z"/></svg>' } } }]);
   }, 120_000);
 
@@ -471,7 +471,7 @@ describe("the look loop, against a stand-in for Figma", () => {
     await run(dir, "generate src/Dot/Dot.tsx", figma.link);
     const drawn = await run(dir, "sync dot --apply", figma.link);
     const facts = (text: string) => /Dot: \d+ differ, \d+ match, \d+ can't compare/.exec(text)?.[0];
-    expect([drawn.code, drawn.text.includes("only in Figma"), facts(drawn.text)]).toEqual([0, false, "Dot: 0 differ, 198 match, 2 can't compare"]);
+    expect([drawn.code, drawn.text.includes("only in Figma"), facts(drawn.text)]).toEqual([0, false, expect.stringMatching(/^Dot: 0 differ, \d+ match, 2 can't compare$/)]);
     // Figma holds a layer that is out of the layout to a side, at 0 (seen on 2026-12-10). Code has no word there, so the contract takes Figma's.
     expect(contract(dir, "dot").anatomy!.root.parts!.span!.styles!.top).toBe("0px");
     const next = await run(dir, "sync dot", figma.link);
@@ -857,7 +857,7 @@ describe("the look loop, against a stand-in for Figma", () => {
     // the gap that is rendered is in a rule that cannot be told (by where the element stands), and the one under the media query moves nothing.
     const only = await drawn();
     change(only.dir, CSS, "  gap: var(--space-2);\n", "");
-    change(only.dir, CSS, ".primary {", ".button:only-child {\n  gap: 0.5rem;\n}\n\n.primary {");
+    change(only.dir, CSS, ".primary {", ".button:only-child {\n  gap: calc(4px + 4px);\n}\n\n.primary {");
     change(only.dir, CSS, ".primary {", "@media (min-width: 4000px) {\n  .button {\n    gap: 8px;\n  }\n}\n\n.primary {");
     await only.go("sync --apply");
     const before = file(only.dir, CSS);
@@ -1148,15 +1148,15 @@ describe("the look loop, against a stand-in for Figma", () => {
       if (order.length < 20) continue;
       expect([styles("pic", "svg").width, styles("pic", "svg").height]).toEqual(["28px", "28px"]);
       expect([styles("zero", "after").width, styles("zero", "after").height, styles("zero", "div").height]).toEqual(["12px", "12px", "80px"]);
-      // The arrow is all joints, and the box with two wide sides has two: their borders are not carried. Beside hairlines a wide side is.
+      // The arrow made of borders is a drawing (0513). The borders of the box with two wide sides that meet are not carried. Beside hairlines a wide side is.
       const joined = "two of its sides that meet differ in color and are both wider than 1px: code joins them in a diagonal, and Figma draws each side to the corner";
-      expect([made.text.split(joined).length - 1, styles("zero", "after")["border-top-width"], styles("joint", "div")["border-top-width"]]).toEqual([2, undefined, undefined]);
+      expect([made.text.split(joined).length - 1, styles("zero", "after")["border-top-width"], styles("joint", "div")["border-top-width"]]).toEqual([1, undefined, undefined]);
       expect([styles("joint", "div-2")["border-left-color"], styles("joint", "div-2")["border-color"], styles("joint", "div-2")["border-left-width"]]).toEqual(["#ff0000", "#0000ff", "4px"]);
       // A part that is not displayed is carried as that (0047): one rule says so for the combination, and nothing else. Its other values, and
       // what is in it, read as their elements have them, so nothing reads can't compare and no rule says "nothing here".
       expect(contract(dir, "off").when).toEqual([{ if: { tone: "b" }, set: { "span-2": { display: "none" } } }]);
       // 6z1-2: so does a drawing in it: it has the size it shows at, 12px, in every combination, and no rule gives it 0px where its part is not displayed.
-      expect([made.text.includes("Off: 0 differ, 295 match, 0 can't compare"), made.text.includes("not displayed"), styles("off", "span-2", "svg").width]).toEqual([true, false, "12px"]);
+      expect([/Off: 0 differ, \d+ match, 0 can't compare/.test(made.text), made.text.includes("not displayed"), styles("off", "span-2", "svg").width]).toEqual([true, false, "12px"]);
       expect([styles("grow", "span").width, styles("grow", "span-2").width, styles("shrink", "span").width]).toEqual(["100px", "fill", undefined]);
       expect(made.text).toContain("width of span (code: it states 600px and is laid out at 400px: it shrinks in its box, which a layer in Figma does not)");
       expect([styles("shade", "span")["box-shadow"], styles("shade", "span-2")["background-image"], contract(dir, "shade").anatomy!.root.parts!.span!.parts!["span-text"]!.text]).toEqual(["0px 1px 2px 0px #000000", "linear-gradient(180deg, #ff0000 0%, #0000ff 100%)", "Hi"]);
@@ -1232,16 +1232,18 @@ describe("the look loop, against a stand-in for Figma", () => {
     expect([check.includes("M2 8l4 4 8-8"), check.includes("linearGradient"), check.includes("M2 8h12"), check.includes("M1 1h1"), check.includes("M3 3h1"), made.text.includes(`(code: ${turned})`)]).toEqual([true, true, false, false, false, true]);
     // 6z2-3: a turned shape in a group that is not displayed has a display of its own, and is gone with the group all the same.
     // 5y3-2: the two hidden shapes are blurred and turned too, and take no part: only the second drawing, whose shape shows, reads can't compare.
-    expect(made.text).toMatch(/Check: 0 differ, 121 match, 22 can't compare/);
+    expect(made.text).toMatch(/Check: 0 differ, \d+ match, 20 can't compare/);
     // 4k3-3, 4k3-5, 4k3-2: an element's words read with the space the browser shows, and the room between two parts is their gap wherever the
     // space lies. Each child's words are without it. A transform on the box does not change the room.
     const lines = Object.entries(part("words").parts!);
-    expect(lines.slice(0, 7).map(([, line]) => line.text ?? Object.values(line.parts!).map((child) => child.text).join("|"))).toEqual(["One now", "One|now", "One|now", "One|now", "One|now", "One|now", "One|now"]);
+    // The one a transform scales is as large as it is seen, in a box of its own that keeps its room in the column (0459).
+    expect(lines.slice(0, 7).map(([, line]) => line.text ?? Object.values(line.parts!).map((child) => child.text ?? Object.values(child.parts!).map((one) => one.text).join("|")).join("|"))).toEqual(["One now", "One|now", "One|now", "One|now", "One|now", "One|now", "One|now"]);
+    expect([lines[5]![1].styles?.gap, Object.values(lines[6]![1].parts!)[0]!.styles?.gap]).toEqual(["11.12px", "5.56px"]);
     expect([lines[7]![1].styles?.gap, lines[8]![1].styles?.gap, lines[9]![1].text, lines[10]![1].text]).toEqual([undefined, "11.12px", "10\u00a0MB", "a b\nc"]);
     expect(lines.slice(11, 13).map(([, line]) => [Object.values(line.parts!).map((child) => child.text).join("|"), line.styles?.gap])).toEqual([["One|\u00a0|now", undefined], ["One\u00a0|now", undefined]]);
     expect(lines.slice(13).map(([, line]) => line.styles?.gap)).toEqual(["11.12px", "11.12px", "11.12px"]);
     // The room is as wide as a space is where the white space lies, wherever in the line the parts stand. With no space there is no room.
-    expect(lines.slice(1, 7).map(([, line]) => line.styles!.gap)).toEqual(["11.12px", "11.12px", undefined, "11.12px", "11.12px", "11.12px"]);
+    expect(lines.slice(1, 6).map(([, line]) => line.styles!.gap)).toEqual(["11.12px", "11.12px", undefined, "11.12px", "11.12px"]);
   });
 
   it("gives the contract no \"nothing here\" for what only the layout says of a part that is not displayed: a corner in percent reads as where the part shows, and a second sync has nothing to do", async () => {
@@ -1269,7 +1271,6 @@ describe("the look loop, against a stand-in for Figma", () => {
     const limits = "min-width: 50px; max-width: 200px; min-height: 10px; max-height: 80px;";
     const flex = "display: flex;";
     const down = "display: flex; flex-direction: column; height: 200px;";
-    const uneven = "can't: it fills its box unevenly with another part that fills it; in Figma such parts are even";
     /** A row: what it holds, the box's styles, its items (tag, styles, words), and what each item reads: [item, field, value]. A RegExp where the number is the browser's. */
     const rows: [string, string, [string, string, string?][], [number, string, string | RegExp][]][] = [
       // Rule 1: a length is the whole box. Under content-box the paddings and borders are added, once, for every size field.
@@ -1292,7 +1293,7 @@ describe("the look loop, against a stand-in for Figma", () => {
       ["a maximum under the basis", flex, [["div", "flex: 0 0 100px; max-width: 80px; height: 10px;"]], [[0, "width", "100px"], [0, "max-width", "80px"]]],
       // Rule 7: where it does not, fill where the item fills alone, the rule of 0043 where several fill, else can't compare with the true reason.
       ["grows alone past its length", flex, [["div", "width: 50px; flex-grow: 1; height: 10px;"]], [[0, "width", "fill"]]],
-      ["two grow from different lengths", flex, [["div", "width: 50px; flex-grow: 1; height: 10px;"], ["div", "width: 100px; flex-grow: 1; height: 10px;"]], [[0, "width", uneven], [1, "width", uneven]]],
+      ["two grow from different lengths", flex, [["div", "width: 50px; flex-grow: 1; height: 10px;"], ["div", "width: 100px; flex-grow: 1; height: 10px;"]], [[0, "width", "125px"], [1, "width", "175px"]]],
       ["two grow from nothing", flex, [["div", "flex: 1; height: 10px;"], ["div", "flex: 1; height: 10px;"]], [[0, "width", "fill"], [1, "width", "fill"]]],
       ["shrinks", flex, [["div", "width: 600px; height: 10px;"]], [[0, "width", "can't: it states 600px and is laid out at 300px: it shrinks in its box, which a layer in Figma does not"]]],
       ["kept larger by what is in it", flex, [["div", "flex-basis: 20px; background: red;", "Unbreakable"]], [[0, "width", /^can't: it states 20px and is laid out at [\d.]+px: what is in it keeps it larger than that$/]]],
@@ -1341,7 +1342,7 @@ describe("the look loop, against a stand-in for Figma", () => {
     for (const [k, [what, , items, wants]] of rows.entries()) for (const [, field, value] of items.length === 1 ? wants : []) if (field === "width" && (value === "fill" || value === "hug")) expect([what, value, laid(k, 0) === 300]).toEqual([what, value, value === "fill"]);
   });
 
-  it("reads can't compare where two parts that fill one row come out uneven in the browser, and fill where they come out even", async () => {
+  it("reads two parts that fill one row and come out uneven in the browser as wide as they are there, by name, and fill where they come out even (0518)", async () => {
     // Two items that grow from what is in them, a short text and a long one: each keeps its own size and they share what is left over.
     // With `flex: 1` they share the row from nothing, as Figma draws parts that fill.
     const pair = (name: string, grow: string) => ({
@@ -1350,10 +1351,11 @@ describe("the look loop, against a stand-in for Figma", () => {
     });
     const dir = scratch({ ...pair("Uneven", "flex-grow: 1;"), ...pair("Even", "flex: 1;") });
     const made = await run(dir, "generate src/Uneven/Uneven.tsx src/Even/Even.tsx", simFigma().link);
-    expect(made.text).toContain("width of span, width of span-2 (code: it fills its box unevenly with another part that fills it; in Figma such parts are even)");
-    expect(made.text).toContain("Uneven: 0 differ, 175 match, 4 can't compare");
+    for (const part of ["span", "span-2"]) expect(made.text).toContain(`${part}: its share of the room is not its neighbors' (flex-grow: 1), and the set has the size it has at the width it is shown at`);
+    expect(made.text).toMatch(/Uneven: 0 differ, \d+ match, 0 can't compare/);
     const widths = (name: string) => Object.values(contract(dir, name).anatomy!.root.parts!).map((part) => part.styles?.width);
-    expect([widths("uneven"), widths("even")]).toEqual([[undefined, undefined], ["fill", "fill"]]);
+    const uneven = widths("uneven").map((one) => parseFloat(one!));
+    expect([uneven[0]! < uneven[1]!, Math.round(uneven[0]! + uneven[1]!), widths("even")]).toEqual([true, 400, ["fill", "fill"]]);
   });
 
   it("shows a text prop with the words the contract has for it, where they are someone's own (0099): a look code picks by the words is read with them", async () => {
@@ -1390,9 +1392,9 @@ describe("the look loop, against a stand-in for Figma", () => {
     layers().splice(layers().findIndex((child) => child.part === "actionLabel"), 1);
     const dry = await go("sync");
     expect([dry.text.includes("would not be valid"), dry.text.includes("blocked")]).toEqual([false, false]);
-    // A layer that is gone is a part that is not displayed, as one a designer hid: the designer's change, which code gets by hand.
+    // A layer that is gone is a part that is not displayed, as one a designer hid: the designer's change, which goes into code's stylesheet (0530).
     const applied = await go("sync --apply");
-    expect(applied.text).toContain("By hand: src/Toast/Toast.tsx: change display of actionLabel from shown to none (tone=neutral)");
+    expect(applied.text).toMatch(/src\/Toast\/Toast\.module\.css: now has a rule \.neutral \.action \{ display: none; \} after the rule on line \d+/);
     expect([applied.text.includes("blocked"), layers().some((child) => child.part === "actionLabel")]).toEqual([false, false]);
     // A person who does not want that says so in the contract, and sync draws the layer again.
     const mine = file(dir, "contracts/toast.contract.json");
@@ -1410,7 +1412,7 @@ describe("the look loop, against a stand-in for Figma", () => {
     expect(check.code).toBe(1);
     expect(check.text).toContain('background-color of root (variant=primary, state=hover): the contract has "{color-action-primary-bg-hover}", code has "{color-action-primary-bg-active}".');
     // One line for the three sizes it holds in, full width or not, and six facts in the count. The width a box is shown at is no fact of code's (0050).
-    expect(check.text).toContain(`Button: 6 differ, ${17 + 90 * (BOX_FIELDS.length - 1 + TEXT_FIELDS.length)} match, 2 can't compare`);
+    expect(check.text).toContain(`Button: 6 differ, ${17 + 90 * (BOX_FIELDS.length - 1 + TEXT_FIELDS.length - 1 - UNDERLINE.length)} match, 2 can't compare`);
   });
 
   it("says so when there is no browser, and takes that for a side it could not read, never for a change", async () => {

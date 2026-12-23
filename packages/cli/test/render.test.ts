@@ -474,6 +474,32 @@ it("gives every job the error when there is no browser at the path it was given"
   expect([...got]).toEqual([button, alert].map((job) => [job.key, { error: "there is no browser at /no/such/browser" }]));
 });
 
+browser("tells a mount the same wherever it stands on a page that is very long (0467)", async () => {
+  // Rooms and places are distances between two elements, and a browser tells where each stands less exactly the further down it is.
+  const tall = `export const Tall = () => <div style={{ height: 730.3, position: "relative", font: "14px/21.3px Arial" }}><p style={{ margin: "3.3px 0 7.7px" }}>dsc:a</p><p style={{ margin: "0 0 0 2.2px" }}>dsc:b</p><i style={{ position: "absolute", left: 3, transform: "translateY(3.3px)" }}>c</i><b style={{ position: "fixed", top: 9.3, height: 20 }}>d</b></div>;\n`;
+  const root = scratch({ "src/Tall/Tall.tsx": tall, "tmp/keep": "" });
+  const got = (await renderLooks({ root, styles: [] }, [{ key: "ui.tall", file: "src/Tall/Tall.tsx", exportName: "Tall", boxed: true, cases: Array.from({ length: 1500 }, () => ({ values: {}, state: "default", props: {} })) }])).get("ui.tall")!;
+  expect("error" in got ? got.error : [...new Set(got.look.mounts.map((mount) => JSON.stringify(mount.root)))].length).toBe(1);
+}, 60_000);
+
+browser("measures the room in a box as it is laid out, whatever scales or turns it, for a new contract and for one with boxes (0488)", async () => {
+  const room = `export const Room = ({ by }: { by: string }) => <div style={{ width: 90, transform: by }}><h3 style={{ margin: "0 0 4px", height: 10 }} /><p style={{ margin: "0 0 6px", height: 10, rotate: "20deg" }} /><p style={{ margin: 0, height: 10 }} /></div>;\n`;
+  const root = scratch({ "src/Room/Room.tsx": room, "tmp/keep": "" });
+  const cases = ["none", "scale(1.5)", "rotate(90deg)"].map((by) => ({ values: { by }, state: "default", props: { by } }));
+  // The heading has no box: its margin is in the box of what follows it, also where the contract has boxes for the paragraphs alone.
+  for (const boxed of [true, ["p"]]) {
+    const got = (await renderLooks({ root, styles: [] }, [{ key: "ui.room", file: "src/Room/Room.tsx", exportName: "Room", boxed, cases }])).get("ui.room")!;
+    expect("error" in got ? got.error : got.look.mounts.map((mount) => mount.root!.children.map((one) => [one.tag, one.styles["margin-bottom"], one.styles["padding-top"]].join(" ")))).toEqual(cases.map(() => ["h3 0px 0px", "margin 0px 4px", "margin 0px 6px"]));
+  }
+}, 60_000);
+
+browser("tells the width a line's styles state beside the one the browser cuts it to (0489)", async () => {
+  const lines = `export const Lines = () => <p style={{ border: "1.2px solid", borderLeftWidth: 2, outline: "1.25px solid", outlineOffset: "-0.7px", transition: "all 1s" }}>x</p>;\n`;
+  const got = (await renderLooks({ root: scratch({ "src/Lines/Lines.tsx": lines, "tmp/keep": "" }), styles: [] }, [{ key: "ui.lines", file: "src/Lines/Lines.tsx", exportName: "Lines", cases: [{ values: {}, state: "default", props: {} }] }])).get("ui.lines")!;
+  const styles = "error" in got ? {} : got.look.mounts[0]!.root!.styles;
+  expect(["border-top-width", "border-left-width", "outline-width", "outline-offset"].map((prop) => [styles[prop], styles[`dsc-cut-${prop}`]])).toEqual([["1px", "1.2px"], ["2px", undefined], ["1px", "1.25px"], ["-0.5px", "-0.7px"]]);
+}, 60_000);
+
 it("gives every job the error when what is at the path does not answer as a browser", async () => {
   const got = await renderLooks({ ...options, browser: process.execPath }, [broken, button, alert]);
   const error = `the browser at ${process.execPath} closed before it answered`;
@@ -496,6 +522,17 @@ it.skipIf(!existsSync("/bin/bash"))("gives every job the error, and throws nothi
   expect([...got]).toEqual([button, alert].map((job) => [job.key, { error: `the browser at ${fake} gave an answer that could not be read` }]));
   expect(profiles()).toEqual([]);
 });
+
+// Chrome was seen to hang and, once ended, to leave a process behind, stuck as it was started, that held on to both pipes: the run never ended.
+it.skipIf(!existsSync("/bin/sh"))("lets go of a browser that had to be ended, also where a process it left behind holds on to its pipes (0582)", async () => {
+  const messy = path.join(options.root, "messy-browser");
+  writeFileSync(messy, "#!/bin/sh\nsleep 15 &\nexec sleep 30\n", { mode: 0o755 });
+  const pipes = () => process.getActiveResourcesInfo().filter((one) => one === "PipeWrap").length, before = pipes();
+  const got = await renderLooks({ ...options, browser: messy, jobMs: 200 }, [button]);
+  expect([...got]).toEqual([[button.key, { error: expect.stringMatching(/did not answer within/), own: true }]]);
+  await new Promise((done) => setTimeout(done, 50));
+  expect(pipes()).toBe(before);
+}, 60_000);
 
 it("waits longer for a job that holds pictures: a set that looks different takes the longest, and is the one to hear of (0238)", () => {
   const job: RenderJob = { key: "ui.card", file: "Card.tsx", exportName: "Card", cases: Array.from({ length: 64 }, () => ({ values: {}, state: "default", props: {} })) };

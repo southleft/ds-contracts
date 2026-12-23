@@ -22,7 +22,8 @@ switched off, the second was counted as the first.
 - A contract made from a set gets a part for each of them, also for one only some other variant has.
 - In code, parts that the same component makes are told apart by the place each has in what their box
   is given, as React counts it: a place that shows nothing still counts. Where that does not tell
-  them apart (two come from lists of their own), they are counted as before.
+  them apart (two come from lists of their own), they are counted as before. One that is in no
+  render at all is told by the contract or the last agreed copy (0558).
 
 ## What was looked at and left
 

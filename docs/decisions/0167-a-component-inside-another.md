@@ -41,6 +41,8 @@ drawing where it shows one color, and as nothing at all elsewhere.
    instance is exposed, so its own properties stand in the panel beside the set's. That is
    what is written, and the words stay editable there. A text prop that only a nested
    component shows is kept in code (`"only": "code"`) in a new contract for that reason.
+   Since [0559](0559-what-can-be-set-on-a-component-in-this-one.md) a new contract made from Figma has such a prop
+   for each text of an instance that a designer exposed.
 6. **What is drawn first.** A component that others hold is drawn before them. One whose
    set is not there yet, or is blocked, leaves the part undrawn, by name.
 7. **A contract that exists keeps its parts.** Only a new contract gets a component part by

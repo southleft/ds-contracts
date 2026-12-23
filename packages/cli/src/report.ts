@@ -34,13 +34,13 @@ export function opPhrase(op: Op): string {
     case "removeProperty":
       return `remove property "${op.name}"`;
     case "addAxis":
-      return `add property "${op.property}" with options ${op.options.map((option) => `"${option}"`).join(", ")}`;
+      return `${op.around === undefined ? "" : `make a component set around "${op.around}", which stays in it as "${op.default}", and `}add property "${op.property}" with options ${op.options.map((option) => `"${option}"`).join(", ")}`;
     case "addOption":
       return `add option "${op.option}" to "${op.property}" (a copy of "${op.cloneFrom}")`;
     case "addProperty":
       return `add ${op.kind === "BOOLEAN" ? "true/false" : "text"} property "${op.name}"`;
     case "setDefault":
-      return `set the default of "${op.name}" to ${show(op.default)}`;
+      return `set the default of "${op.name}" to ${op.of ?? show(op.default)}`;
     case "defaultVariant":
       return `make ${Object.entries(op.values).map(([name, value]) => `${name}=${value}`).join(", ")} the default variant`;
     case "remove":
@@ -69,8 +69,8 @@ function leaders(d: Decision): string[] {
   return list;
 }
 
-/** A hover, active or focus-visible state that leaves code: code's styles are only changed by a person. */
-const byHand = (d: Decision): boolean => d.winner === undefined && d.to.includes("code") && parts(d.address)[0] === "states" && !["disabled", "figma"].includes(parts(d.address)[1] ?? "");
+/** What a person does in code: a hover, active or focus-visible state that leaves it, which is styles, and an edit of the props the tool cannot make (0543). */
+const byHand = (d: Decision, item: Item): boolean => d.to.includes("code") && (Boolean(item.hand?.has(d.address)) || (d.winner === undefined && parts(d.address)[0] === "states" && !["disabled", "figma"].includes(parts(d.address)[1] ?? "")));
 
 /**
  * How a row starts for a fact whose conflict --prefer settled. Before anything is written: between which sides it was, and for which it is settled.
@@ -98,7 +98,7 @@ function row(d: Decision, direct: Set<string>, mode: Mode, item: Item): string {
     : have.length === 1
       ? `only in ${and(have)}`
       : `in ${and(have)}, not in ${and(lack)}`;
-  const [from, to, whose] = [and(d.from), and(d.to), owner(d.address)];
+  const hand = byHand(d, item), [from, to, whose] = [and(d.from), and(hand ? d.to.filter((side) => side !== "code") : d.to), owner(d.address)];
   const settled = settledFor(d, item, mode);
   // After writing, what is still open could not be written. It is not promised again.
   const open = mode === "apply" && d.action === "write";
@@ -109,12 +109,10 @@ function row(d: Decision, direct: Set<string>, mode: Mode, item: Item): string {
     else if (direct.has(group(d.address))) next = `Waits for the conflict in ${whose}.`;
     else next = `Conflict: ${whose} was removed on one side and changed on another. Nothing is written for it until that is settled.`;
   } else if (d.winner === undefined) {
-    const synced = byHand(d) ? d.to.filter((side) => side !== "code") : d.to;
-    const promise = open || !synced.length ? "" : `; sync removes it from ${and(synced)}${d.action === "held" ? " only with --allow-delete" : ""}`;
-    next = `${settled ?? `Removed in ${from}`}${promise}${byHand(d) ? "; in code it is taken out by hand" : ""}.`;
+    next = `${settled ?? `Removed in ${from}`}${open || !to ? "" : `; sync removes it from ${to}${d.action === "held" ? " only with --allow-delete" : ""}`}${hand ? "; in code it is taken out by hand" : ""}.`;
   }
-  else if (d.to.every((side) => d.values[side] === undefined)) next = `${settled ?? `Added in ${from}`}${open ? "" : `; sync adds it to ${to}`}.`;
-  else next = `${settled ?? `Changed in ${from}`}${open ? "" : `; sync writes ${show(d.winner)} to ${to}`}.`;
+  else if (d.to.every((side) => d.values[side] === undefined)) next = `${settled ?? `Added in ${from}`}${open || !to ? "" : `; sync adds it to ${to}`}${hand ? "; in code it is added by hand" : ""}.`;
+  else next = `${settled ?? `Changed in ${from}`}${open || !to ? "" : `; sync writes ${show(d.winner)} to ${to}`}${hand ? "; in code it is changed by hand" : ""}.`;
   return `${subject(d.address)}: ${state}. ${next}`;
 }
 
@@ -180,7 +178,7 @@ function view(item: Item, mode: Mode = "status"): View {
   const direct = new Set(decisions.filter((d) => d.action === "conflict" && new Set(d.from.map((side) => d.values[side])).size > 1).map((d) => group(d.address)));
   for (const d of decisions.filter((one) => one.result === "differs")) {
     const told = leaders(d).some((leader) => ["write", "held"].includes(differing.get(leader)?.action ?? ""));
-    const settles = d.action === "write" && !(byHand(d) && d.to.length === 1);
+    const settles = d.action === "write" && !(byHand(d, item) && d.to.length === 1);
     if (!told) (settles ? v.differs : v.attention).push(row(d, direct, mode, item));
   }
   if (item.evaluation?.space) lookRows(v, every.filter((d) => lookParts(d.address)), item.evaluation.space, mode);
@@ -193,7 +191,8 @@ function view(item: Item, mode: Mode = "status"): View {
     for (const mend of mends) v.differs.push(`In Figma a frame clips another way than its outline or its shadow needs. Sync will ${mend}.`);
     if (!item.create && undrawn && !mends.length && !v.differs.length && !v.counts.differs) v.differs.push(`Figma has ${count(undrawn, "variant")} that ${undrawn === 1 ? "is" : "are"} not drawn as the contract says yet. Sync draws ${undrawn === 1 ? "it" : "them"}.`);
     for (const problem of item.evaluation?.problems ?? []) v.attention.push(`Figma cannot follow yet: ${problem}.`);
-    v.attention.push(...item.notes, ...item.todo.map((line) => `By hand: ${line}`));
+    v.differs.unshift(...(item.evaluation?.followed ?? []).map((line) => `${line}.${mode === "apply" ? "" : " The contract follows."}`));
+    v.attention.push(...(item.evaluation?.hands ?? []), ...item.notes, ...item.todo.map((line) => `By hand: ${line}`));
     // With neither code nor Figma read there is nothing to agree with. That is not agreement.
     const unread = (["code", "figma"] as const).filter((side) => side in item.unread);
     if (item.evaluation && unread.length === 2) v.attention.push(`Nothing was compared for it: ${unread.map((side) => `${SIDES[side]} was not read (${item.unread[side]})`).join("; ")}.`);
@@ -207,7 +206,7 @@ const differing = (v: View) => !v.item.blocked && (v.counts.differs > 0 || v.dif
 const broken = (v: View) => Boolean(v.item.blocked) || differing(v) || v.attention.length > 0;
 
 /** True when anything is blocked, differs, or waits on a person, or Figma should have been read and was not. */
-export const failing = (result: Result): boolean => Boolean(result.figma.failed) || Boolean(result.tokens?.open) || result.items.some((item) => broken(view(item)));
+export const failing = (result: Result): boolean => Boolean(result.figma.failed) || Boolean(result.tokens?.open || result.tokens?.held.length) || result.items.some((item) => broken(view(item)));
 
 export function report(result: Result, mode: Mode): string[] {
   const views = result.items.map((item) => view(item, mode));
@@ -221,12 +220,14 @@ export function report(result: Result, mode: Mode): string[] {
   out.push(...result.items.flatMap((item) => (item.asked?.length ? [`${item.name}: its scripts asked for ${item.asked.length === 1 ? "a file" : `${item.asked.length} files`} as it ran (${item.asked[0]}${item.asked.length > 1 ? ", …" : ""}). The reader's page gives none, so what they bring is in neither its look nor its set.`] : [])));
   // And what it draws elsewhere in the page beside what it shows in place (0412): a menu under its button.
   out.push(...result.items.flatMap((item) => (item.beside ? [`${item.name}: it also shows something elsewhere in the page (a menu, a tooltip), and that is not read. Where that part is a component of its own, give it a contract, with what it stands inside named in code.parents.`] : [])));
-  // And so is a component that is made of other elements with no words for a text that is none by default (0108): the set is not that look.
-  out.push(...result.items.flatMap((item) => (item.mute ?? []).map((prop) => `${item.name}: with no words for ${prop}, its default in code, it renders other elements than with words. The set is its look with words.`)));
+  // And so is a component of which more changes with no words for a text that is none by default (0108): the set is not that look.
+  out.push(...result.items.flatMap((item) => (item.mute ?? []).map((prop) => `${item.name}: with no words for ${prop}, its default in code, it has other elements, words or styles than with them. The set is its look with them. ${item.again?.includes(prop) ? "A contract made again has a property for whether they are given." : `To draw it without them, name ${prop} in the setup file (code.attributes).`}`)));
   // And a prop that, left out, looks like none of its options (0120): the contract has no word for that, and rests at one of them.
   out.push(...views.flatMap((v) => [...v.cant].flatMap(([why, facts]) => (why.endsWith("left out it looks like none of its options") ? facts : [])).map((fact) => `${v.item.name}: left out, ${fact.replace("default of ", "")} looks like none of its options, and a contract has no word for a prop that is left out: the set rests at one of them. To draw the component without it, name it in the setup file (code.attributes).`)));
   // And a gradient that does not fill its box, or a picture at a size or a place of its own (0131): the set has none there, or the one it was drawn with. And a box cut to a shape (0158): the set has it whole.
-  out.push(...views.flatMap((v) => ([["its gradient is sized in a way", "a gradient that does not fill its box"], ["its picture is sized or placed in a way", "a picture at a size or a place of its own"], [/ clip-path is not carried|[ -]mask-\S+ is not carried \(url/, "a box cut to a shape"], ["its first letter has styles of its own", "a first letter in styles of its own"]] as const).flatMap(([reason, what]) => ([...v.cant.keys(), ...(v.item.evaluation?.notCarried.code ?? [])].some((why) => why.search(reason) >= 0) ? [`${v.item.name}: code draws ${what}, which Figma has no word for. The set does not show it as code does.`] : []))));
+  out.push(...views.flatMap((v) => ([["its gradient is sized in a way", "a gradient that does not fill its box"], ["its picture is sized or placed in a way", "a picture at a size or a place of its own"], [/ clip-path is not carried|[ -]mask-\S+ is not carried \(url/, "a box cut to a shape"], ["its first letter has styles of its own", "a first letter in styles of its own"], ["its border leaves out the room behind its legend", "a border that leaves out the room behind a legend"], [/a line Figma has no word for/, "a border or an outline of a kind of its own"], [/what the browser draws in .* is not carried/, "a control or a page of the browser's own"]] as const).flatMap(([reason, what]) => ([...v.cant.keys(), ...(v.item.evaluation?.notCarried.code ?? [])].some((why) => why.search(reason) >= 0) ? [`${v.item.name}: code draws ${what}, which Figma has no word for. The set does not show it as code does.`] : []))));
+  // And a look of its own in a further mode (0484): the words are those of core's line.
+  out.push(...views.flatMap((v) => ((modes) => (modes ? [`${v.item.name}: in ${modes} code shows it another way than the set ("Not carried" says where), by a rule of its own for that mode or by a value worked out from a token. In Figma only a variable changes with the mode. To carry it, take the value from a token that has one for ${modes}.`] : []))([...new Set((v.item.evaluation?.notCarried.code ?? []).flatMap((line) => /: in (.+) code shows another /.exec(line)?.[1] ?? []))].join(" and "))));
   const section = (title: string, lines: (v: View) => string[], first: string[] = []) => {
     const blocks = views.map((v) => [v, lines(v)] as const).filter(([, list]) => list.length);
     if (!blocks.length && !first.length) return;
@@ -238,7 +239,7 @@ export function report(result: Result, mode: Mode): string[] {
   section("Needs attention", (v) => v.attention, blocked.map((v) => `  ${v.item.name}: ${v.item.blocked}`));
   // The values of the tokens, once for the run (0161): what differs, what was or would be written, and what has no comparison.
   const values = result.tokens;
-  if (values && values.said.length + values.did.length + values.left.length) out.push("", "Tokens", ...[...values.said, ...(mode === "status" ? [] : values.did.map((line) => (mode === "sync" ? `would write ${line}` : line))), ...values.left].map((line) => `  ${line}`));
+  if (values && values.said.length + values.held.length + values.did.length + values.left.length) out.push("", "Tokens", ...[...values.said, ...values.held, ...(mode === "status" ? [] : values.did.map((line) => (mode === "sync" ? `would write ${line}` : line))), ...values.left].map((line) => `  ${line}`));
   // The run that draws a new set says to look at it (0087): what both sides cannot say is not in "0 differ", and may be what the eye sees.
   // What the facts do not see (0162): a set that looks different though they agree.
   const placeOf = (cells: string[], space: Space) => ((all) => (all.endsWith(" combinations") ? `, the farthest at ${cover(cells.slice(0, 1), space)}` : `: ${all}`))(cover(cells, space));
@@ -273,6 +274,7 @@ export function report(result: Result, mode: Mode): string[] {
     off.length ? `${off.length} ${off.length === 1 ? "looks" : "look"} different` : "",
   ];
   if (values?.open) tally.push(`${count(values.open, "token value")} ${values.open === 1 ? "differs" : "differ"}`);
+  if (values?.held.length) tally.push(`${count(values.held.length, "line")} under "Tokens" waiting on you`);
   out.push("", `${count(views.length, "component")}: ${tally.filter(Boolean).join(", ")}${name === undefined ? " (contracts and code only)" : ""}`);
   const pending = views.some((v) => v.item.would.length) || Boolean(values?.did.length);
   const wrote = views.some((v) => v.item.did.length) || Boolean(values?.did.length);

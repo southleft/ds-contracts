@@ -19,6 +19,7 @@ export function subject(address: string): string {
     if (b === "default") return `default of ${a}`;
     if (b === "options") return `option "${c}" of ${a}`;
     if (b === "code") return `code name of ${a}`;
+    if (b === "slot") return `component ${a} is shown with`;
     if (c === "kind") return `how Figma shows ${a} (as a true/false property, BOOLEAN, or as a variant with two options, VARIANT)`;
     return c === "label" ? `Figma label of ${a}` : `Figma label of option "${d}" of ${a}`;
   }
@@ -84,13 +85,13 @@ export interface Seen {
   unsaid: string[];
   notCarried: string[];
 }
-export function seen(e: { decisions: Decision[]; space: Space | null; notCarried: { code: string[]; figma: string[] } }, unread: Partial<Record<Side, string>>): Seen {
+export function seen(e: { decisions: Decision[]; space: Space | null; hands: string[]; notCarried: { code: string[]; figma: string[] } }, unread: Partial<Record<Side, string>>): Seen {
   const space = e.space ?? undefined;
   const open = e.decisions.filter((d) => d.result === "differs" && (space || !lookParts(d.address)));
   const unsaid = open.filter((d) => lookParts(d.address) && d.values.contract === undefined);
   const { agreed, cant, lines } = tally(e.decisions, space, unread);
   const differs = open.filter((d) => !unsaid.includes(d));
-  return { agreed, differs: differs.length, differLines: told(differs, space), cant, cantLines: cantLines(lines), unsaid: told(unsaid, space), notCarried: carriedLines(e.notCarried) };
+  return { agreed, differs: differs.length, differLines: told(differs, space), cant, cantLines: cantLines(lines), unsaid: told(unsaid, space), notCarried: [...e.hands, ...carriedLines(e.notCarried)] };
 }
 
 /**

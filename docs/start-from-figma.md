@@ -18,14 +18,27 @@ Read this list before you start. This way of starting is the newest of the three
   behavior: no event handlers, focus management or roles. All boxes are written with
   one tag and all texts with another. You choose those two tags once, for all
   components. If a part should be a `button` or a link, change its tag by hand.
-- **Layers that get no part.** The tool makes a part from a frame, a text layer or a
-  drawing of one color (a vector, a shape, a group or an instance that holds no text and
-  shows only one color). It also makes one from an instance of a set that has a contract
-  in the same folder, and the new component then uses that set's component. So make
-  the contracts for the small components (Button, Badge) first. These layers get no
-  part: an instance of any other component that is not a drawing of one color, a
-  drawing with more than one color, a hidden drawing and a drawing with a blend mode.
-  The tool's report lists them, and the component is written without them.
+- **Layers that get no part.** The tool makes a part from a frame, a rectangle, a
+  straight line, a text layer or a drawing (a vector, another shape, a group or an
+  instance, if everything in it is a shape with solid colors or gradients). It also makes
+  one from an instance of a set that has a contract in the same folder, and the new
+  component then uses that set's component. So make the contracts for the small
+  components (Button, Badge) first. These layers get no part: a group, or an instance of
+  any other component, that holds a text, a picture or a blend mode; a text layer that has
+  no words and no text property; a layer that is another kind of layer in some variants,
+  or an instance of another component there; and a drawing that is hidden in every variant
+  and has a mask, an effect or a gradient. The report lists them with the reason, and the
+  component is written without them. An icon that is another icon in some variants does
+  get a part: it is one drawing that changes.
+- **A property that still has the name Figma gave it.** If a set has a variant property
+  called "Property 1" with two or more options, it gets no contract until you name the
+  property and its options in Figma. The report says so. If you can't edit the file,
+  duplicate it first.
+- **A set that doesn't draw every combination.** Where a variant is missing, the component
+  looks as its options do in the other variants. The report says so under "Not carried".
+- **Properties exposed from a nested instance.** An exposed text becomes a text prop of
+  the new component. The other exposed properties of that instance are listed under
+  "Not carried".
 - **An image fill on a frame** is saved as a file next to the new component and
   referenced from the component's stylesheet, if it is 4 MB or smaller. If you change
   the image in the set later, the report lists it as a change to make by hand.
@@ -42,11 +55,12 @@ Read this list before you start. This way of starting is the newest of the three
   into the contract. It lists the other under "Not carried", and if that one is a text
   property, its text is then hard-coded in the component. To carry both, rename one of
   them in the set.
-- **Variables with modes** (light and dark). A token that the tool writes along with a
-  new component gets only one value, the one the layer has when the tool reads it. Add the
-  other mode's values to your stylesheet yourself, declare the mode in the tool's setup
-  file (`"code": { "modes": { "Dark": ".dark" } }`), and from then on the tool keeps
-  both values in sync between code and Figma.
+- **Variables with modes** (light and dark). Declare each additional mode in the tool's
+  setup file, with the way your code turns it on (`"code": { "modes": { "Dark": ".dark" } }`),
+  before the first `dsc sync --apply`. A token that the tool writes then gets its value in
+  that mode too, in a rule for it (`.dark { … }`), and the tool keeps both values in sync.
+  Without the key, a token gets only the default mode's value. The default mode is the
+  collection's first one, and it has to be the one your code shows at rest.
 - **Four states only:** hover, active, focus-visible and disabled. A set's other states
   (selected, read only) are not carried as states. Each becomes a true/false prop with
   the option's name instead, drawn as a variant.
@@ -206,7 +220,7 @@ These are the keys that matter when you start from Figma:
 | `code.create.file` | Where a new component is written. `{Name}` is replaced with the component's name. The path has to be one that the pattern under `code.components` matches. |
 | `code.create.styles` | Where the component's stylesheet is written. The path must contain `{Name}` and end in `.module.css`. If you leave the key out, no stylesheet is written, and the template must not import one. |
 | `code.create.box`, `code.create.text` | The tag for every box, and the tag for every text. |
-| `code.create.tokens` | A stylesheet for tokens. If a set uses a variable that your code has no token for, the tool writes the token there once, under `:root`, with the variable's value. The variable `Spacing/2` becomes the token `--Spacing-2`. If you leave the key out, each such value is reported as a `By hand` line instead. |
+| `code.create.tokens` | A stylesheet for tokens. If a set uses a variable that your code has no token for, the tool writes the token there once, under `:root`, with the variable's value. The variable `Spacing/2` becomes the token `--Spacing-2`. If you leave the key out, the token goes into the stylesheet under `code.styles` that has your other tokens. If no stylesheet there has any, each such value is reported as a `By hand` line instead. |
 
 If the state property's name is wrong, the tool reads the set's states as an ordinary
 prop with options. The component then has a prop for hover and no `:hover` style.
@@ -250,7 +264,7 @@ Now read the "Not carried" and "Can't compare" sections of that report. They tel
 how much of the set did not make it into the contract:
 
 ```
-Figma: 1 of the 9 layers of its default variant got no part: "icon" (it is not a frame, a text or a drawing of one color)
+Figma: 1 of the 9 layers of its default variant got no part: "avatar" (it is not a frame, a text or a drawing the tool can read)
 ```
 
 If the report begins with `Figma was not read`, or contains `Figma could not read it:
@@ -270,8 +284,9 @@ Open `contracts/chip.contract.json` and check these keys:
 - **`states`.** The states the set has. If this is empty and the set has states, fix
   the state keys in the setup file, delete the contract and its copy in
   `contracts/.base/`, and read the set again.
-- **`anatomy`.** The parts, taken from the layers of the set's default variant. Their
-  names become class names in the stylesheet.
+- **`anatomy`.** The parts, taken from the layers of the set's default variant and then
+  from the layers that only other variants have. Their names become class names in the
+  stylesheet.
 
 A set with many variant properties can have more combinations than the tool can
 render. Above 6,000 combinations of options and states, the tool blocks the component
@@ -326,10 +341,10 @@ Written
 ```
 
 The tool writes the component, renders it in the browser, and keeps a declaration in
-the stylesheet only if the value it reads back from the render matches the contract.
-Each value it couldn't produce this way is counted as `left By hand`, and has a
-`By hand:` line under "Needs attention" with the part, the field and the value. Add
-those values to the stylesheet yourself.
+the stylesheet only if the value it reads back from the render matches the contract in at
+least one combination. Each value that doesn't match is counted as `left By hand`. It has
+a `By hand:` line under "Needs attention" with the part, the field, the value and the
+combinations it is for. Add those values to the stylesheet yourself.
 
 None of the components imports `src/tokens.css`. Import it once, where your app
 starts. Without it the tokens have no values, and the components look bare.
@@ -338,6 +353,30 @@ The tool writes each component, stylesheet and token only once. After that they 
 your code, and the tool treats them like any other code. Steps 6 and 7 of
 [Start from code](start-from-code.md) describe how a change in code or in Figma is
 synced from then on.
+
+The tool writes no elements into a component that exists, so part of what a designer
+does to the layers of a set is yours to do in code. The tool marks each layer that it
+draws or writes to, and finds it again by that mark. In a set that it has only read, it
+finds a layer by its name.
+
+- **A new layer** is listed under "Needs attention", and the command exits with code 1,
+  until the contract has a part for it. Add the element in code and a part for it in the
+  contract. If code doesn't need the layer, add only the part, with `"only": "figma"`.
+  Layers that had no part when the contract was made stay under "Not carried".
+- **A deleted layer** is hidden (`display: none`) in the variants it was deleted from, in
+  the contract and in the component's styles. Its element stays in the markup. To remove
+  it for good, delete the element and its part in the contract.
+- **A layer moved into another frame** is still found, and changes to its values are still
+  carried. The report says where the layer went, until you move the element in code or
+  someone puts the layer back.
+- **A renamed layer** is found by its mark. Without a mark it is read as deleted, and as a
+  new layer under its new name. In that case write the new name into the part before you
+  sync: `"bindings": { "figma": { "layer": "New name" } }`.
+- **A layer tied to a property**, by its text or by whether it is shown: sync adds the
+  property to the contract and the prop to the component. A `By hand:` line says where to
+  use the prop in the markup.
+- **An instance swapped for another component** is listed under "Needs attention". In a
+  slot, sync carries the new component if it has a contract in the folder.
 
 Then write the rest, one by one or all at once:
 
@@ -366,8 +405,7 @@ Then turn the draft into a working component:
   because the tool uses them to find each part.
 - Add behavior, roles and handlers. A contract records none of these, so they don't
   change a report.
-- Add the layers that got no part: drawings with more than one color, and instances of
-  sets that have no contract and are not drawings of one color.
+- Add the layers that got no part, such as an instance of a set that has no contract.
 
 Run `npx dsc status` afterward. If one of your changes altered the look (the visual
 properties the contract records), the report shows it as a difference in code.

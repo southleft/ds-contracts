@@ -20,4 +20,5 @@ works on has. Halves are then read as they are written. It has to be told at its
 page alone, the browser still rounds to whole pixels (tried on 2026-12-13). The page itself goes on
 at one, so the pictures held beside Figma's keep their size.
 
-A width between two halves (`1.25px`) is still rounded, as it is on such a screen.
+A width between two halves (`1.25px`) is still rounded, as it is on such a screen. Since
+[0555](0555-a-hairline-between-two-halves-of-a-pixel.md) it is held to be the contract's where rounding that gives it.

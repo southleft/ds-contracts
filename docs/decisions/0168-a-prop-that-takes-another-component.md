@@ -38,7 +38,8 @@ gets a line under "Not carried".
    that shows the layer, and an instance swap on it, whose default is the set of the
    component it is shown with. Their labels are the prop's, and the prop's with "swap".
 6. **Which component a designer swaps in where the set is used** is theirs, and is no
-   difference. Which one the set itself shows by default is a fact, and is compared.
+   difference. Which one the set itself shows by default is a fact, and is compared
+   (since 0552; until then a report could only say that the layer was another component's).
 7. **A slot that takes anything** (Figma's own slot property) is the same prop with a
    component to show in it. Reading one a designer made, and drawing one, is a step after
    this one, and is said as not carried until then.

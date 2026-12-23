@@ -1,5 +1,5 @@
 // A prop that takes another component (0168), over the whole command, against the stand-in for Figma: an icon that is swapped, a slot that is filled.
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { contract, file, run, simFigma, withFigma } from "./run";
@@ -68,6 +68,25 @@ describe("a prop that takes another component (0168)", () => {
     for (const { layer } of set("Panel").variants) expect(layer!.children.find((one) => one.name === "button")).toMatchObject({ visibleProperty: "Action", swapProperty: "Action swap" });
     const status = await go("status");
     expect([status.code, status.text.includes("Panel: 0 differ"), status.text.includes("instance-swap")]).toEqual([0, true, false]);
+  });
+
+  it("is shown with the component Figma has in it by default, with that one's words and options, and Figma takes the contract's (0552)", async () => {
+    const [base, own] = ["contracts/.base/panel.json", "contracts/panel.contract.json"].map((name) => path.join(dir, name)) as [string, string], before = readFileSync(own, "utf8");
+    const marks = () => set("Panel").variants.map(({ layer }) => layer!.children[0]!.children[0]!);
+    // A folder that agreed on its sets before this was a fact has nothing new to say.
+    const copy = JSON.parse(readFileSync(base, "utf8"));
+    writeFileSync(base, JSON.stringify({ ...copy, facts: Object.fromEntries(Object.entries(copy.facts).filter(([at]) => !at.endsWith("/slot"))) }));
+    expect([(await go("status")).code, (await go("sync --apply")).code]).toEqual([0, 0]);
+    const button = set("Button"), properties = Object.fromEntries(button.properties.map((one) => [one.name, one.default!]));
+    for (const mark of marks()) mark.instance = { of: button.nodeId, properties, own: ["width", "height"] };
+    expect((await go("status")).text).toContain('component mark is shown with: the contract has "ui.badge", Figma has "ui.button". Changed in Figma; sync writes "ui.button" to the contract.');
+    const taken = await go("sync --apply"), { props, anatomy } = contract(dir, "panel");
+    expect([taken.code, taken.text.includes("3 components: all in agreement"), props.find((prop) => prop.name === "mark")!.type]).toEqual([0, true, { slot: "ui.button" }]);
+    expect(Object.values(anatomy!.root.parts!)[0]!.parts!.badge).toMatchObject({ component: "ui.button", slot: "mark", texts: { children: "Children" }, styles: { "prop:variant": "primary", "prop:size": "md", "prop:fullWidth": "false" } });
+    writeFileSync(own, before);
+    const given = await go("sync --apply");
+    expect([given.code, given.text.includes('Figma: set the default of "Mark swap" to Badge'), given.text.includes("3 components: all in agreement")]).toEqual([0, true, true]);
+    expect(marks().map((mark) => mark.instance!.of)).toEqual(marks().map(() => set("Badge").nodeId));
   });
 
   it("from a designer's set, is written into a new component as a prop that takes an element", async () => {
@@ -208,7 +227,8 @@ export function Chip({ tone = "plain", pinned = false, closable = false, label }
     const figma = simFigma();
     await run(dir, "generate src/Chip/Chip.tsx", figma.link);
     const first = await run(dir, "sync --apply", figma.link);
-    expect([first.code, first.text.includes("Figma: its gap is automatic")]).toEqual([0, true]);
+    // The gap Figma shares out itself is no difference (0420): the contract keeps its own, and no line says so.
+    expect([first.code, first.text.includes("Figma: its gap is automatic")]).toEqual([0, false]);
     writeFileSync(path.join(dir, "src/Chip/Chip.module.css"), styles("flex-end"));
     const turned = await run(dir, "sync --apply", figma.link);
     expect([turned.code, turned.text.includes("Conflict")]).toEqual([0, false]);

@@ -18,7 +18,8 @@ else, was left by hand. In a stylesheet it has been written since 0241.
 2. **Which block is tried first** is told by the words around it: the name it stands under (`danger: { … }`), the condition before it
    (`tone === "danger" && css…`), the case it is in, a state's name (`"&:hover"`). A block in a constant
    also has the words around the one place the constant is used in, and those of its own name (`dangerStyles`). A block told by an option that was not asked for is not
-   tried. At most four are tried for one change.
+   tried. At most four are tried for one change. A block with no option named around it comes last
+   ([0529](0529-the-default-look-alone.md)).
 3. **The line is written as the file writes its own**: `borderRadius: "6px"` in an object, a number where its lengths are numbers, the
    quotes of the file, a line of its own where the others have one; `border-radius: 6px;` in a template. A property the object has
    already, with a value that could not be changed for another, gets the new value.

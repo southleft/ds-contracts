@@ -25,7 +25,7 @@ const asText = { name: "text", setup: (hooks) => {
   hooks.onLoad({ filter: /.*/, namespace: "text" }, async (args) => ({ contents: (await build({ ...shared, entryPoints: [args.path], write: false, format: "iife", minify: true })).outputFiles[0].text, loader: "text", watchFiles: [args.path] }));
 } };
 /** What the tool's files take from Node, and its two large tools, come from src/node. Anything else of Node's that TypeScript asks for is empty. */
-const STANDS = { "node:fs": "fs", "node:path": "path", "node:os": "rest", "node:crypto": "rest", "node:url": "rest", "node:child_process": "child_process", esbuild: "esbuild", typescript: "typescript" };
+const STANDS = { "node:fs": "fs", "node:path": "path", "node:os": "rest", "node:crypto": "rest", "node:url": "rest", "node:module": "rest", "node:child_process": "child_process", esbuild: "esbuild", typescript: "typescript" };
 const inBrowser = { name: "in-browser", setup: (hooks) => {
   hooks.onResolve({ filter: /^(node:\w+|esbuild|typescript)$/ }, (args) => (STANDS[args.path] ? { path: at("src/node", `${STANDS[args.path]}.ts`) } : undefined));
   hooks.onResolve({ filter: /^(fs|path|os|inspector|perf_hooks|crypto|module|url|source-map-support)$/ }, (args) => (args.importer.endsWith("typescript.js") ? { path: args.path, namespace: "empty" } : undefined));

@@ -1,5 +1,5 @@
 // A layer's look: read into plain values, and written from plain values. No judgment here; core decides what to write.
-import { AXIS, INSETS, UNWRITTEN, backgroundText, backgroundsOf, bandsOf, capital, cornerAngle, dashesOf, layerNamed, mostOf, pieceOf, regrid, shadowText, shadowsOf, switchOf } from "@dsc/core";
+import { AXIS, axesOf, axesText, blurOf, INSETS, UNDERLINE, UNWRITTEN, underlineOf, backgroundText, backgroundsOf, bandsOf, capital, cornerAngle, dashesOf, layerNamed, mostOf, pieceOf, printFrom, regrid, samePrint, shadowText, shadowsOf, switchOf } from "@dsc/core";
 import type { Background, FigmaFile, FigmaVariable, InstanceOf, LayerWrite, LookOp, RawLayer, RawValue, Rgba, Shadow, VariableWorth, VariableWrite } from "@dsc/core";
 import type { SetNode } from "./read";
 import { NAMES } from "./read";
@@ -14,16 +14,22 @@ const PART = "dsc-part";
 /** A drawing the tool made from an SVG carries "icon" under this key. A shape in it carries what takes the text color: its fill ("f"), its stroke ("s"), or both. */
 const ICON = "dsc-icon";
 const DRAWN = "dsc-drawn";
+/** What the shapes of a drawing the tool made were when it made them (0461). It counts for as long as they are that: then the drawing is still the one under `DRAWN`. */
+const PRINT = "dsc-print";
 /** The frame the plugin draws an outline as carries "ring" under this key, or the id of the variable its distance came from. */
 const RING = "dsc-ring";
 /** The rectangle the plugin draws a frame's shadows on, where one has a spread and the frame does not clip, carries "shade" under this key. */
 const SHADE = "dsc-shade";
 /** The rectangle the plugin clips a frame with, where the frame also has an outline, carries "mask" under this key. */
 const MASK = "dsc-mask";
+/** An instance the tool exposed itself, as it does each it draws (0167), carries this note: what can be set on it from outside is no designer's word (0559). */
+const OPENED = "dsc-exposed";
 /** A layer whose place came from variables carries them under this key: side to the variable's id and the distance it stood for. */
 const PLACE = "dsc-place";
 /** A frame with a gradient the tool wrote to run to a corner carries the backgrounds it wrote under this key. The gradient reads as that corner for as long as it runs there. */
 const GRADE = "dsc-grade";
+/** A text whose underline the tool drew carries under this key what its thickness and its offset were written for, such as `auto` or a variable's id, each with the pixels that came to (0433). */
+const PEN = "dsc-pen";
 /** The color of each side of a border where it is not the border's own, from the top around to the right. */
 const STROKES = ["strokeTop", "strokeRight", "strokeBottom", "strokeLeft"] as const;
 const PADDINGS = ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"] as const;
@@ -46,6 +52,8 @@ const ACROSS = { MIN: "flex-start", CENTER: "center", MAX: "flex-end", BASELINE:
 /** Figma's words for a text's case, decoration and alignment, to the look's. */
 const CASE = { ORIGINAL: "none", UPPER: "uppercase", LOWER: "lowercase", TITLE: "capitalize" } as const;
 const LINE = { NONE: "none", UNDERLINE: "underline", STRIKETHROUGH: "line-through" } as const;
+const PENNED = { SOLID: "solid", DOTTED: "dotted", WAVY: "wavy" } as const;
+const PENS = [["lineThickness", "textDecorationThickness", UNDERLINE[2]], ["lineOffset", "textDecorationOffset", UNDERLINE[3]]] as const;
 const ALIGNED = { LEFT: "left", CENTER: "center", RIGHT: "right", JUSTIFIED: "justify" } as const;
 /** A text's vertical trim, in the words of `text-box` (0098). */
 const TRIM = { NONE: "normal", CAP_HEIGHT: "cap alphabetic" } as const;
@@ -109,6 +117,7 @@ function drawing(svg: string): FrameNode {
     // The drawing keeps its shape when its frame is given another size.
     if ("constraints" in shape) shape.constraints = { horizontal: "SCALE", vertical: "SCALE" };
   }
+  frame.setPluginData(PRINT, printOf(frame, true));
   return frame;
 }
 /** Gives the shapes of a drawing that take the text color this paint. */
@@ -122,16 +131,20 @@ function ink(icon: FrameNode, paint: SolidPaint[]): void {
 /** Whether a frame's border is what CSS calls an outline (0189): outside it and in no layout, in one color and of one width, with no dashes. */
 const worn = (frame: Frame): boolean =>
   frame.strokeAlign === "OUTSIDE" && !!onePaint(frame.strokes) && typeof frame.strokeWeight === "number" && frame.strokeWeight > 0 && !frame.dashPattern.length && !(laid(frame) && frame.strokesIncludedInLayout);
-/** Whether a frame's border is drawn inside it and takes no room in its layout (0191), in one color and of one width, with no dashes. Core says whether it is an outline. */
-const roomless = (frame: Frame): boolean =>
-  frame.strokeAlign === "INSIDE" && laid(frame) && !frame.strokesIncludedInLayout && !!onePaint(frame.strokes) && typeof frame.strokeWeight === "number" && frame.strokeWeight > 0 && !frame.dashPattern.length && !ringOf(frame)?.visible;
+/** Whether a frame's border is drawn inside it and takes no room in its layout (0191). Core says what it is: an outline, unless it has one besides, lines on some sides that are inner shadows (0554), or a border all the same. */
+const roomless = (frame: Frame): boolean => frame.strokeAlign === "INSIDE" && laid(frame) && !frame.strokesIncludedInLayout && edges(frame).some((wide) => wide > 0) && (!ringOf(frame)?.visible || new Set(edges(frame)).size > 1);
 const edges = (frame: Frame): [top: number, right: number, bottom: number, left: number] =>
   frame.strokes.some((stroke) => stroke.visible !== false) && !worn(frame) ? [frame.strokeTopWeight, frame.strokeRightWeight, frame.strokeBottomWeight, frame.strokeLeftWeight] : [0, 0, 0, 0];
 /** How much deeper an inner shadow starts in CSS than in Figma (0165): at the inner edge of the border, which here has one width on all four sides. */
 const rimOf = (frame: Frame): number => (edges(frame).every((width, _, all) => width === all[0]) ? edges(frame)[0] : 0);
+/** Whether a layer is mirrored in its frame (0417). */
+const mirrored = (node: SceneNode): boolean => "relativeTransform" in node && Array.isArray(node.relativeTransform) && (([[a, c], [b, d]]) => a * d - b * c < 0)(node.relativeTransform);
+/** How far a layer is turned, counter-clockwise as Figma counts. A mirrored one can be said to be turned in two ways, by where its mirror stands: the smaller turn is it (0417). */
+const turned = (node: Layer): number => ((by) => (mirrored(node) && Math.abs(by) > 90 ? by - 180 * Math.sign(by) : by))(node.rotation || 0);
 /** Where a layer's top left corner would stand were it upright (0100): Figma turns a layer about that corner, and a turn here is about the middle. */
 const corner = (layer: Layer): [x: number, y: number] => {
   const [t, w, h] = [((layer.rotation || 0) * Math.PI) / 180, layer.width / 2, layer.height / 2];
+  if (mirrored(layer)) return (([[a, c, x], [b, d, y]]) => [x + a * w + c * h - w, y + b * w + d * h - h] as [number, number])(layer.relativeTransform);
   return [layer.x + Math.cos(t) * w + Math.sin(t) * h - w, layer.y - Math.sin(t) * w + Math.cos(t) * h - h];
 };
 /** A layer held to both sides of a frame that was smaller than its gaps for a moment, which Figma turned or mirrored and keeps so (0264), as it was, where it stands. */
@@ -159,7 +172,9 @@ function holdOf(layer: Layer): { across: ConstraintType; down: ConstraintType; g
   const frame = layer.parent as Frame;
   const [[top, right, bottom, left], [x, y]] = [edges(frame), corner(layer)];
   const gaps: [number, number, number, number] = [y - top, frame.width - right - x - layer.width, frame.height - bottom - y - layer.height, x - left];
-  return { across: heldBy(layer.constraints.horizontal, gaps[3], gaps[1], [left, right]), down: heldBy(layer.constraints.vertical, gaps[0], gaps[2], [top, bottom]), gaps };
+  // A group has no constraints of its own: it stands where it stands (0417).
+  const { horizontal, vertical } = "constraints" in layer ? layer.constraints : ({ horizontal: "MIN", vertical: "MIN" } as const);
+  return { across: heldBy(horizontal, gaps[3], gaps[1], [left, right]), down: heldBy(vertical, gaps[0], gaps[2], [top, bottom]), gaps };
 }
 /**
  * Where a layer that is out of the layout stands: its distance to each side its constraints hold it to, and "auto" for a side they do not.
@@ -252,10 +267,13 @@ function outline(frame: Frame, set: Record<string, RawValue>, bind: Record<strin
   // A designer's own border outside the frame is its outline, and is written where it is (0189). So is one inside it that takes no room (0191).
   if (worn(frame) || (own && roomless(frame))) {
     if (set.outlineWidth === 0 && bind.outlineWidth === undefined) return void (frame.strokes = []);
+    // Its dashes are its own as long as the word for them is, and fit its width where a browser's do.
+    const dashes = typeof set.outlineStyle === "string" && set.outlineStyle !== strokeWord(frame) ? set.outlineStyle : dashesNow(frame);
     if (isColor(set.outlineColor)) frame.strokes = kept(frame.strokes, solid(set.outlineColor));
     if (typeof set.outlineWidth === "number") frame.strokeWeight = set.outlineWidth;
     if (bind.outlineWidth !== undefined) frame.setBoundVariable("strokeWeight", variable(bind.outlineWidth));
     if (bind.outlineColor !== undefined) frame.strokes = kept(frame.strokes, tint(frame, frame.strokes, variable(bind.outlineColor)));
+    if (dashes !== undefined) frame.dashPattern = dashesOf(dashes, frame.strokeWeight as number);
     return;
   }
   // A width of nothing takes the outline away. A width that comes with a token is bound, whatever code's number for it is.
@@ -298,13 +316,13 @@ function outline(frame: Frame, set: Record<string, RawValue>, bind: Record<strin
 /** Takes a border that is an outline off its frame and draws it as the tool draws one (0189, 0191), where the frame gets a border of its own besides or the outline another distance. */
 function loosen(frame: Frame): void {
   const inset = !worn(frame);
-  const [paints, width, id] = [frame.strokes, frame.strokeWeight as number, frame.boundVariables?.strokeTopWeight?.id];
+  const [paints, width, id, dashes] = [frame.strokes, frame.strokeWeight as number, frame.boundVariables?.strokeTopWeight?.id, frame.dashPattern];
   const { color, opacity } = onePaint(paints) as SolidPaint;
-  frame.strokes = [];
+  [frame.strokes, frame.dashPattern] = [[], []];
   for (const side of SIDES) frame[side] = 0;
   outline(frame, { outlineWidth: width, outlineColor: rgba(color, opacity ?? 1), outlineOffset: inset ? -width : 0 }, {}, () => known.get(id!)!);
   const ring = ringOf(frame)!;
-  ring.strokes = paints;
+  [ring.strokes, ring.dashPattern] = [paints, dashes];
   if (known.has(id!)) ring.setBoundVariable("strokeWeight", known.get(id!)!);
   if (frame.clipsContent) clip(frame, "mask");
 }
@@ -371,11 +389,14 @@ function fitMask(frame: Frame): void {
   const sides: Record<(typeof CORNERS)[number], number> = { topLeftRadius: Math.max(top, left), topRightRadius: Math.max(top, right), bottomRightRadius: Math.max(bottom, right), bottomLeftRadius: Math.max(bottom, left) };
   for (const corner of CORNERS) mask[corner] = Math.max(0, frame[corner] - sides[corner]);
 }
+/** The two blurs of a frame, by the key core knows each by (0460). */
+const BLUR = { blur: "LAYER_BLUR", backdrop: "BACKGROUND_BLUR" } as const;
+const isBlur = (effect: Effect): effect is BlurEffect => effect.type === BLUR.blur || effect.type === BLUR.backdrop;
 const isShadow = (effect: Effect): effect is DropShadowEffect | InnerShadowEffect => effect.type === "DROP_SHADOW" || effect.type === "INNER_SHADOW";
 /** A frame's shadows as one text, in Figma's order, from the frame and from the rectangle that holds them where one has a spread. Undefined when it has an effect that is no plain shadow. */
 function shadowsNow(frame: Frame): { text: string; bound: Record<string, string | undefined>[] } | undefined {
   // A hidden layer shows nothing, whatever it holds.
-  const effects = [...frame.effects, ...shaded(frame, true)].filter((effect) => effect.visible);
+  const effects = [...frame.effects, ...shaded(frame, true)].filter((effect) => effect.visible && !isBlur(effect));
   const cast = effects.flatMap((effect) => (isShadow(effect) && effect.blendMode === "NORMAL" ? [effect] : []));
   if (cast.length < effects.length) return undefined;
   const text = shadowText(cast.map((one) => ({ inset: one.type === "INNER_SHADOW", x: one.offset.x, y: one.offset.y, blur: one.radius, spread: Math.round(((one.spread ?? 0) - (one.type === "INNER_SHADOW" ? rimOf(frame) : 0)) * 1000) / 1000, color: rgba(one.color, one.color.a) })));
@@ -475,9 +496,9 @@ const REACH = Math.SQRT1_2;
 /**
  * A gradient as a Figma paint, for a frame of this size. CSS runs a line through the middle of the box at an angle, as long as the box is
  * across that angle, or to a corner, and Figma places a gradient in the frame's own unit square, so the paint of an angle depends on the size.
- * A gradient around the middle is an ellipse of the box's shape through its corners: the same paint at every size.
+ * A gradient around the middle is an ellipse of the box's shape through its corners: the same paint at every size. `ink` gives the variable of a color (0587).
  */
-function gradientPaint(one: Exclude<Background, { hash: string }>, width: number, height: number): GradientPaint {
+function gradientPaint(one: Exclude<Background, { hash: string }>, width: number, height: number, ink: (stop: number) => Variable | undefined = () => undefined): GradientPaint {
   const [w, h] = [Math.max(width, 0.01), Math.max(height, 0.01)];
   const turn = "radial" in one ? 0 : ((typeof one.angle === "number" ? one.angle : cornerAngle(one.angle, w, h)) * Math.PI) / 180;
   const [dx, dy] = [Math.sin(turn), -Math.cos(turn)];
@@ -488,13 +509,13 @@ function gradientPaint(one: Exclude<Background, { hash: string }>, width: number
   const stops = one.stops.flatMap((stop, i) => {
     const near = stop.color.a > 0 ? [stop] : [one.stops[i - 1], one.stops[i + 1]].flatMap((other) => (other && other.color.a > 0 ? [other] : []));
     const hues = (near.length ? near : [stop]).map((other) => ({ ...other.color, a: stop.color.a }));
-    return hues.filter((hue, k) => k === 0 || JSON.stringify(hue) !== JSON.stringify(hues[0])).map((hue) => ({ at: stop.at, color: hue }));
+    return hues.filter((hue, k) => k === 0 || JSON.stringify(hue) !== JSON.stringify(hues[0])).map((hue) => ({ at: stop.at, color: hue, id: stop.color.a > 0 ? ink(i)?.id : undefined }));
   });
   return {
     ...("radial" in one
       ? { type: "GRADIENT_RADIAL", gradientTransform: [[REACH, 0, (1 - REACH) / 2], [0, REACH, (1 - REACH) / 2]] }
       : { type: "GRADIENT_LINEAR", gradientTransform: [row(dx, dy), row(-dy, dx)] }),
-    gradientStops: stops.map((stop) => ({ position: stop.at / 100, color: { r: stop.color.r / 255, g: stop.color.g / 255, b: stop.color.b / 255, a: stop.color.a } })),
+    gradientStops: stops.map((stop) => ({ position: stop.at / 100, color: { r: stop.color.r / 255, g: stop.color.g / 255, b: stop.color.b / 255, a: stop.color.a }, ...(stop.id !== undefined && { boundVariables: { color: { type: "VARIABLE_ALIAS", id: stop.id } } }) })),
   };
 }
 /** How Figma fits a picture to a frame, to the look's words. */
@@ -526,7 +547,8 @@ function backgroundOf(paint: Paint, w: number, h: number, said?: Background): Ba
   const [[a, b, tx], [c, d, ty]] = paint.gradientTransform;
   const off = (...values: number[]): boolean => values.some((value) => Math.abs(value) > 0.005);
   if (off(a / 2 + b / 2 + tx - 0.5)) return undefined;
-  const all = paint.gradientStops.map((stop) => ({ color: rgba(stop.color, stop.color.a * (paint.opacity ?? 1)), at: stop.position * 100 }));
+  // A color that shows as its variable has it is told with that (0587): not in a paint that is partly clear, and not one that draws nothing.
+  const all = paint.gradientStops.map((stop) => ({ color: rgba(stop.color, stop.color.a * (paint.opacity ?? 1)), at: stop.position * 100, id: (paint.opacity ?? 1) === 1 && stop.color.a > 0 ? stop.boundVariables?.color?.id : undefined }));
   // Two colors with no opacity at one place are one: the plugin writes them so, to fade as a browser does.
   const stops = all.filter((stop, i) => !(i > 0 && stop.color.a === 0 && all[i - 1]!.color.a === 0 && stop.at === all[i - 1]!.at));
   // Around the middle: the same reach along both of the frame's sides, however the paint is turned.
@@ -587,13 +609,13 @@ function fit(frame: Frame, text: string): void {
   });
 }
 /** Gives a frame its backgrounds, written as text in Figma's order, over its solid fill: gradients at the size the frame has now, and pictures by the hash of their bytes. */
-function grade(frame: Frame, text: string): void {
+function grade(frame: Frame, text: string, ink: (key: string) => Variable | undefined): void {
   const [list, { base }] = [backgroundsOf(text), split(frame.fills)];
   // A picture has to be in the file: one that was there, or one made from the bytes that came with the operation.
   const lost = (list ?? []).find((one) => "hash" in one && !figma.getImageByHash(one.hash));
   if (lost && "hash" in lost) throw new Error(`the picture ${lost.hash} is not in this Figma file, and code does not have it to send`);
-  const paint = (one: Background): Paint =>
-    "hash" in one ? / at /.test(one.fit) ? cropOf(one.hash, one.fit) : { type: "IMAGE", imageHash: one.hash, scaleMode: back(FITS, one.fit as "cover")!, ...(one.fit === "repeat" ? { scalingFactor: 1 } : {}) } : gradientPaint(one, frame.width, frame.height);
+  const paint = (one: Background, n: number): Paint =>
+    "hash" in one ? / at /.test(one.fit) ? cropOf(one.hash, one.fit) : { type: "IMAGE", imageHash: one.hash, scaleMode: back(FITS, one.fit as "cover")!, ...(one.fit === "repeat" ? { scalingFactor: 1 } : {}) } : gradientPaint(one, frame.width, frame.height, (m) => ink(`gradient.${n}.${m}`));
   if (!list) return;
   frame.fills = kept(frame.fills, [...(base ? [base] : []), ...list.map(paint)]);
   frame.setPluginData(GRADE, list.some((one) => "angle" in one && typeof one.angle === "string") ? text : "");
@@ -634,32 +656,128 @@ function sizedAs(node: Layer, wide: boolean): "FIXED" | "HUG" | "FILL" {
  * a blend mode is not read: without the blend, which the look does not carry, it would lie over what is under it.
  */
 const BOX: Record<string, unknown> = { type: "FRAME", layoutMode: "NONE", clipsContent: false, children: [] };
-const boxed = (node: SceneNode): Frame | undefined =>
-  node.type !== "RECTANGLE" || (node.blendMode !== "PASS_THROUGH" && node.blendMode !== "NORMAL")
-    ? undefined
-    : (new Proxy(node, { get: (to, key) => (key in BOX ? BOX[key as string] : ((value: unknown) => (typeof value === "function" ? value.bind(to) : value))(Reflect.get(to, key))) }) as unknown as Frame);
+/** A whole circle is one too, with corners as round as it is (0417). */
+const round = (node: SceneNode): boolean => node.type === "ELLIPSE" && Math.abs(node.width - node.height) < 0.01 && !node.arcData?.innerRadius && Math.abs(Math.abs(node.arcData.endingAngle - node.arcData.startingAngle) - 2 * Math.PI) < 1e-3;
+/** A shape as a frame: these are the fields it answers as one, and the rest are its own. */
+const posing = (node: SceneNode, own: Record<string, unknown>): Frame =>
+  new Proxy(node, { get: (to, key) => (key in own ? own[key as string] : ((value: unknown) => (typeof value === "function" ? value.bind(to) : value))(Reflect.get(to, key))) }) as unknown as Frame;
+const boxed = (node: SceneNode): Frame | undefined => {
+  if ((node.type !== "RECTANGLE" && !round(node)) || ("isMask" in node && node.isMask) || ("blendMode" in node && node.blendMode !== "PASS_THROUGH" && node.blendMode !== "NORMAL")) return undefined;
+  return posing(node, node.type === "RECTANGLE" ? BOX : { ...BOX, ...Object.fromEntries([...CORNERS.map((key) => [key, node.width / 2]), ...SIDES.map((key) => [key, (node as EllipseNode).strokeWeight])]) });
+};
+const numbers = (text: string): number[] => (text.match(/-?\d*\.?\d+(?:e-?\d+)?/g) ?? []).map(Number);
+/**
+ * A line that lies or stands straight (0557), as a box as thick as it, where it shows: Figma has it 0 high, and of a drawing 0 high a browser shows nothing.
+ * With dashes it is a box with such a border along it. One with round ends or an arrow, or in more pieces, is told by its outline and is none.
+ */
+function ruled(line: LineNode | VectorNode): Frame | undefined {
+  const [t, flat, dashed, outline] = [((line.rotation || 0) * Math.PI) / 180, line.height <= line.width, line.dashPattern.length > 0, line.strokeGeometry.map(({ data }) => data).join(" ")];
+  const [xs, ys] = [0, 1].map((at) => [...new Set(numbers(outline).filter((_, n) => n % 2 === at).map((one) => Number(short(one, 2))))]) as [number[], number[]];
+  const [[a = 0, b = 0, ...more], along] = flat ? [ys, xs] : [xs, ys];
+  if (Math.abs(Math.sin(2 * t)) > 1e-3 || /[CQA]/i.test(outline) || a === b || more.length || (along.length !== 2 && !dashed)) return undefined;
+  const [thick, off, long, upright, [left, top]] = [Math.abs(a - b), (a + b) / 2, line.width + line.height, flat === Math.abs(Math.sin(t)) > 0.5, corner(line as unknown as Layer)];
+  const [width, height, side] = upright ? [thick, long, "strokeLeftWeight"] : [long, thick, "strokeTopWeight"];
+  const [x, y] = [left + (line.width - width) / 2 + off * (flat ? Math.sin(t) : Math.cos(t)), top + (line.height - height) / 2 + off * (flat ? Math.cos(t) : -Math.sin(t))];
+  return posing(line, {
+    ...BOX, id: "", x, y, width, height, rotation: 0, relativeTransform: [[1, 0, x], [0, 1, y]], strokeAlign: "INSIDE", strokeWeight: thick, fills: dashed ? [] : line.strokes, strokes: dashed ? line.strokes : [],
+    ...Object.fromEntries([...CORNERS, ...SIDES].map((key) => [key, dashed && key === side ? thick : 0])), boundVariables: { ...line.boundVariables, [dashed ? side : upright ? "width" : "height"]: line.boundVariables?.strokeWeight },
+  });
+}
 /** One layer with everything under it. A value that is not one plain value is left out and named in `cant`. */
 /** The markup of each drawing a designer made, by its layer: Figma's own SVG of it, with its one color as the text color (0082). */
 const drawings = new Map<string, string>();
 /** A paint under half a percent shows as nothing: a kit gives each icon such a fill, for the pointer to hit. */
 const shows = (paints: Paints): boolean => ((one) => one !== null && !(one && (one.opacity ?? 1) < 0.005))(onePaint(paints));
-/**
- * What a layer a designer drew is painted with, where that is one color (0082): the fill and the line of everything in it that shows, each the
- * same plain paint. Nothing where it is no such drawing: it holds a text, a blend mode, a gradient, a picture or a second color, or nothing shows.
- */
+/** A layer with everything in it that shows. The shapes a union or a cut-out is made of show nothing themselves. */
+const seenIn = (node: SceneNode): SceneNode[] => [node, ...("children" in node && node.type !== "BOOLEAN_OPERATION" ? node.children.filter((one) => one.visible).flatMap(seenIn) : [])];
+/** Every paint that shows in a layer whose shapes say the whole of it (0417). Nothing where they do not: it holds a text, a blend mode or a picture, or nothing shows. */
+function paintsIn(node: SceneNode): Paints[] | undefined {
+  const all = seenIn(node);
+  if (!("constraints" in node || node.type === "GROUP") || ("isMask" in node && node.isMask) || all.some((one) => one.type === "TEXT" || ("blendMode" in one && one.blendMode !== "PASS_THROUGH" && one.blendMode !== "NORMAL"))) return undefined;
+  const paints = all.flatMap((one) => ("fills" in one && "strokes" in one && !("isMask" in one && one.isMask) ? [one.fills as Paints, one.strokes] : [])).filter(shows);
+  return paints.length && !paints.some((some) => some !== figma.mixed && some.some((one) => one.visible !== false && !/^(SOLID|GRADIENT_)/.test(one.type))) ? paints : undefined;
+}
+/** What a layer a designer drew is painted with, where that is one color (0082): the fill and the line of everything in it that shows, each the same plain paint. */
 function inksOf(node: SceneNode): Paints[] | undefined {
-  const all = [node, ...("findAll" in node ? node.findAll((one) => one.visible) : [])];
-  if (!("constraints" in node) || all.some((one) => one.type === "TEXT" || ("blendMode" in one && one.blendMode !== "PASS_THROUGH" && one.blendMode !== "NORMAL"))) return undefined;
-  const inks = all.flatMap((one) => ("fills" in one && "strokes" in one ? [one.fills as Paints, one.strokes] : [])).filter(shows);
+  const inks = paintsIn(node);
   const said = (paints: Paints) => ((one) => (one ? JSON.stringify([one.color, one.opacity ?? 1]) : "another"))(onePaint(paints));
-  return inks.length && inks.every((one) => onePaint(one) && said(one) === said(inks[0]!)) ? inks : undefined;
+  return inks?.every((one) => onePaint(one) && said(one) === said(inks[0]!)) ? inks : undefined;
+}
+/** A change of place as SVG writes one: the six numbers of `matrix(...)`. */
+type Shift = [a: number, b: number, c: number, d: number, e: number, f: number];
+const shiftOf = ([[a, c, e], [b, d, f]]: Transform): Shift => [a, b, c, d, e, f];
+const after = ([a, b, c, d, e, f]: Shift, [g, h, i, j, k, l]: Shift): Shift => [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
+const still = ([a, b, c, d]: Shift): boolean => Math.hypot(a - 1, b, c, d - 1) < 1e-3;
+const short = (n: number, places = 4): string => String(Math.round(n * 10 ** places) / 10 ** places || 0);
+/** What takes the page's coordinates into a layer's own box, as it stands before its turn (0417): the turns of what holds it are taken off, and a mirror of its own stays. */
+function into(node: SceneNode & DimensionAndPositionMixin): Shift {
+  const [t, w, h, held] = [(turned(node as Layer) * Math.PI) / 180, node.width / 2, node.height / 2, node.parent && "absoluteTransform" in node.parent ? shiftOf(node.parent.absoluteTransform) : ([1, 0, 0, 1, 0, 0] as Shift)];
+  const [a, b, c, d] = after(held, [Math.cos(t), -Math.sin(t), Math.sin(t), Math.cos(t), 0, 0]);
+  const by = a * d - b * c;
+  const back: Shift = [d / by, -b / by, -c / by, a / by, 0, 0];
+  const [, , , , x, y] = after(after(back, shiftOf(node.absoluteTransform)), [1, 0, 0, 1, w, h]);
+  return after([1, 0, 0, 1, w - x, h - y], back);
+}
+/** The markup of a drawing as large as its layer. `out`: some of it stands outside, as half of a line around its middle does: that shows in Figma, and an svg element cuts it off unless it is told. */
+const sheet = (node: DimensionAndPositionMixin, inner: string, [x, y]: [number, number], out: boolean): string =>
+  `<svg width="${short(node.width)}" height="${short(node.height)}" viewBox="${[x, y, node.width, node.height].map((n) => short(n)).join(" ")}" fill="none" xmlns="http://www.w3.org/2000/svg"${out ? ' overflow="visible"' : ""}>\n${inner}\n</svg>\n`;
+/**
+ * Figma gives the markup of a layer as it shows on the page: turned as the layer and what holds it are, at the layer's own opacity, from the corner
+ * of what shows of it, in a view of whole pixels. This says it in the layer's own box and at full opacity (0417): its turn and opacity are its own fields.
+ */
+function framed(svg: string, node: SceneNode & DimensionAndPositionMixin & MinimalBlendMixin): string {
+  const [seen, size] = ["absoluteRenderBounds" in node ? node.absoluteRenderBounds : null, /^<svg width="([\d.]+)" height="([\d.]+)"/.exec(svg)?.slice(1).map(Number)];
+  const faded = node.opacity < 0.995 ? svg.replace(/^(<svg\b[^>]*>\s*<\w+\b[^>]*?) opacity="([\d.]+)"/, (all, open: string, said: string) => (Math.abs(Number(said) - node.opacity) < 0.006 ? open : all)) : svg;
+  if (!seen || !size || Math.abs(size[0]! - seen.width) > 1.01 || Math.abs(size[1]! - seen.height) > 1.01) return faded;
+  const move = after(into(node), [1, 0, 0, 1, seen.x, seen.y]);
+  const [flat, x, y] = [still(move), move[4], move[5]];
+  if (flat && Math.abs(x) < 0.01 && Math.abs(y) < 0.01 && Math.abs(size[0]! - node.width) < 0.01 && Math.abs(size[1]! - node.height) < 0.01) return faded;
+  const inner = faded.trim().replace(/^<svg\b[^>]*>\s*/, "").replace(/\s*<\/svg>$/, "");
+  return flat ? sheet(node, inner, [-x, -y], x < -0.01 || y < -0.01 || x + seen.width > node.width + 0.01 || y + seen.height > node.height + 0.01) : sheet(node, `<g transform="matrix(${move.map((n) => short(n, 6)).join(" ")})">\n${inner}\n</g>`, [0, 0], true);
+}
+/** What tells one shape from another, on whichever kind of node has it. */
+type Drawn = Partial<GeometryMixin> & { cornerRadius?: number | PluginAPI["mixed"]; arcData?: ArcData; pointCount?: number; innerRadius?: number; vectorPaths?: VectorPaths; booleanOperation?: string; isMask?: boolean };
+/** What the shapes of a drawing are (0461): the same at any size, at any place and in any one color, and another as soon as a shape is. `marked`: the tool made it, and marked what takes the text color. */
+function printOf(drawn: SceneNode & DimensionAndPositionMixin, marked: boolean): string {
+  const [ink, wide, words, points] = [marked ? undefined : onePaint(inksOf(drawn)?.[0] ?? []), Math.max(drawn.width, drawn.height) || 1, [String(mirrored(drawn))], [] as number[]];
+  const many = (text: string) => ((all) => ((most) => all.map((n) => n / most))(all.reduce((most, n) => Math.max(most, Math.abs(n)), 1e-6)))(numbers(text));
+  const said = (paints: Paints, takes: boolean) => takes ? "ink" : paints === figma.mixed ? "mixed" : paints.filter((one) => one.visible !== false).map((one) => ink && one.type === "SOLID" && JSON.stringify(rgba(one.color, one.opacity ?? 1)) === JSON.stringify(rgba(ink.color, ink.opacity ?? 1)) ? "ink"
+    : JSON.stringify([one.type, short(one.opacity ?? 1, 2), "color" in one ? rgba(one.color, 1) : "gradientStops" in one ? [one.gradientStops.map(({ color, position }) => [rgba(color, short(color.a, 2) as never), short(position, 2)]), (one.gradientTransform ?? []).flat().map((n) => short(n, 2))] : "imageHash" in one ? one.imageHash : ""])).join();
+  let lines = 0;
+  const walk = (node: SceneNode, home: Shift): void => {
+    if (!node.visible && node !== drawn) return;
+    const at = node === drawn || !("relativeTransform" in node) ? home : after(home, shiftOf(node.relativeTransform));
+    const [it, take] = [node as unknown as Drawn, node.getPluginData(ICON)];
+    points.push(...at.map((n, i) => (i > 3 ? n / wide : n)), node.width / wide, node.height / wide, ...[it.cornerRadius, it.arcData?.startingAngle, it.arcData?.endingAngle, it.arcData?.innerRadius, it.pointCount, it.innerRadius].map((n, i) => (typeof n === "number" ? (i ? n : n / wide) : 0)));
+    for (const path of it.vectorPaths ?? []) words.push(path.windingRule, path.data.replace(/[^A-Za-z]/g, "")), points.push(...many(path.data));
+    words.push([node.type, it.booleanOperation, it.isMask, String(it.strokeCap), String(it.strokeJoin), it.dashPattern?.length, said(it.fills ?? [], take.includes("f")), said(it.strokes ?? [], take.includes("s"))].join());
+    if (it.strokes?.some((one) => one.visible !== false) && typeof it.strokeWeight === "number") lines += it.strokeWeight * (2 + Math.cos(points.length));
+    // What is in a group, or in shapes made one, stands in the frame around it.
+    if ("children" in node) for (const child of node.children) walk(child, node.type === "GROUP" || node.type === "BOOLEAN_OPERATION" ? home : at);
+  };
+  walk(drawn, [1, 0, 0, 1, 0, 0]);
+  return printFrom(words.join(), points, lines, wide);
+}
+/** Whether a drawing the tool made has other shapes now (0461). One drawn before that was noted cannot be asked. */
+const redrawn = (icon: FrameNode): boolean => ((was) => was !== "" && !samePrint(was, printOf(icon, true)))(icon.getPluginData(PRINT));
+/** The markup of a drawing from the outlines Figma holds of its shapes, which it also has of a layer that is hidden (0417). Undefined where they do not say the whole of it: it has a mask or an effect, or a paint that is not one solid color. */
+function traced(node: SceneNode & DimensionAndPositionMixin): string | undefined {
+  const [home, all] = [into(node), seenIn(node)];
+  if (all.some((one) => ("isMask" in one && one.isMask) || ("effects" in one && one.effects.some((effect) => effect.visible)) || (one !== node && "opacity" in one && one.opacity < 0.995))) return undefined;
+  const lines = all.flatMap((one) => ("fillGeometry" in one ? ([[one.fillGeometry, one.fills as Paints], [one.strokeGeometry, one.strokes]] as const).flatMap(([paths, paints]) => {
+    const [ink, move] = [onePaint(paints), after(home, shiftOf(one.absoluteTransform))];
+    if (!ink) return ink === null ? [] : [undefined];
+    const [hex, there] = [`#${[ink.color.r, ink.color.g, ink.color.b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`, still(move) && Math.abs(move[4]) < 0.001 && Math.abs(move[5]) < 0.001];
+    return paths.map(({ windingRule, data }) => `<path d="${data}"${windingRule === "EVENODD" ? ' fill-rule="evenodd" clip-rule="evenodd"' : ""} fill="${hex}"${(ink.opacity ?? 1) < 0.995 ? ` fill-opacity="${short(ink.opacity!, 2)}"` : ""}${there ? "" : ` transform="matrix(${move.map((n) => short(n)).join(" ")})"`}/>`);
+  }) : []));
+  return lines.length && lines.every((one) => one !== undefined) ? sheet(node, lines.join("\n"), [0, 0], true) : undefined;
 }
 /** The key a component's one drawing is held under, beside its own id: the component is the frame it is in. */
 const WHOLE = "drawing";
-/** A component that is an icon (0195): a frame of one size with no auto layout, nothing of its own that shows, and nothing in it but shapes of one color. A single rectangle is a box. */
+/** A component that is an icon (0195): a frame of one size with no auto layout, nothing of its own that shows, and nothing in it but shapes of one color, or paths of any (0417). A single rectangle is a box. */
 const iconic = (node: SceneNode): boolean =>
   node.type === "COMPONENT" && node.layoutMode === "NONE" && !shows(node.fills) && !shows(node.strokes) && node.effects.length === 0 && node.children.some((one) => !boxed(one))
-  && node.children.every((one) => !isFrame(one) && one.type !== "TEXT" && one.type !== "INSTANCE" && one.getPluginData(PART) === "") && inksOf(node) !== undefined;
+  && node.children.every((one) => !isFrame(one) && one.type !== "TEXT" && one.type !== "INSTANCE" && one.getPluginData(PART) === "") && (inksOf(node) ?? (node.children.every((one) => ["VECTOR", "BOOLEAN_OPERATION", "GROUP"].includes(one.type)) ? paintsIn(node) : undefined)) !== undefined;
 /** The component each instance comes from, by the instance's id: Figma hands it over only when it is waited for (0167). */
 const mains = new Map<string, ComponentNode>();
 /** The set, or the component in none, of each component an instance swap stands at, by that component's id (0201). */
@@ -670,11 +788,11 @@ export async function sketch(set: SceneNode): Promise<void> {
   drawings.clear();
   mains.clear();
   const walk = (node: SceneNode): void => {
-    if (isIcon(node)) return;
+    if (isIcon(node)) return void (redrawn(node) && found.push([node.id, node]));
     if (node.type === "INSTANCE") instances.push(node);
     if (iconic(node)) found.push([node.id + WHOLE, node]);
     else if (isFrame(node) || node.type === "COMPONENT_SET") node.children.forEach(walk);
-    else if (node.type !== "TEXT" && !boxed(node) && inksOf(node)) found.push([node.id, node]);
+    else if (node.type !== "TEXT" && (!boxed(node) || round(node)) && paintsIn(node)) found.push([node.id, node]);
   };
   walk(set);
   await Promise.all(instances.map(async (node) => ((main) => void (main && mains.set(node.id, main)))(await node.getMainComponentAsync().catch(() => null))));
@@ -682,25 +800,34 @@ export async function sketch(set: SceneNode): Promise<void> {
     const held = await figma.getNodeByIdAsync(id).catch(() => null);
     if (held) swapped.set(id, held.parent?.type === "COMPONENT_SET" ? held.parent.id : held.id);
   }
-  await Promise.all(found.map(async ([key, node]) => {
-    const { color: { r, g, b }, opacity = 1 } = onePaint(inksOf(node)![0]!)!;
+  const told = await Promise.all(found.map(async ([key, node]) => {
+    const [ink, at] = [onePaint(inksOf(node)?.[0] ?? []), node as SceneNode & DimensionAndPositionMixin & MinimalBlendMixin];
+    const { r, g, b } = ink?.color ?? { r: 0, g: 0, b: 0 };
     const hex = [r, g, b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("");
-    // Figma writes white and black by their names. It gives no markup for a layer that is hidden: that one stays a layer the tool does not read.
+    // Figma writes white and black by their names.
     const named = hex === "ffffff" ? "|white" : hex === "000000" ? "|black" : "";
-    const markup = await node.exportAsync({ format: "SVG_STRING" }).catch(() => undefined);
     // Only a paint at the drawing's own opacity is its color: the same color at another opacity stays as it is written.
-    const own = (all: string, attr: string, said?: string) => (Math.abs(Number(said ?? 1) - opacity) < 0.006 ? `${attr}="currentColor"` : all);
+    const own = (all: string, attr: string, said?: string) => (Math.abs(Number(said ?? 1) - (ink!.opacity ?? 1)) < 0.006 ? `${attr}="currentColor"` : all);
+    const say = (markup: string | undefined) => (ink ? markup?.replace(new RegExp(`(fill|stroke)="(?:#${hex}${named})"(?: \\1-opacity="([^"]*)")?`, "gi"), own) : markup);
+    const given = await node.exportAsync({ format: "SVG_STRING" }).then((svg) => framed(svg, at), () => undefined);
     // What the frame of an icon has for the pointer to hit, Figma writes as a rectangle at one percent: no drawing of a person's has it.
-    const drawn = key === node.id ? markup : markup?.replace(/<rect [^>]*fill-opacity="0\.0[01]\d*"[^>]*\/>\n?/g, "");
-    if (drawn !== undefined) drawings.set(key, drawn.replace(new RegExp(`(fill|stroke)="(?:#${hex}${named})"(?: \\1-opacity="([^"]*)")?`, "gi"), own));
+    return { key, whole: key !== node.id, svg: say(key === node.id ? given : given?.replace(/<rect [^>]*fill-opacity="0\.0[01]\d*"[^>]*\/>\n?/g, "")), lines: say(traced(at)) };
   }));
+  // Figma gives no markup for a layer that is hidden: it is the drawing that shows the same outlines elsewhere, or else those outlines (0417). Nothing:
+  // it is a drawing all the same, and which one is told where it shows. The same outlines have one markup, wherever on the page they stand.
+  for (const { key, whole, svg, lines } of told) {
+    const markup = (lines === undefined ? undefined : told.find((one) => one.svg !== undefined && one.lines === lines)?.svg) ?? svg ?? lines;
+    if (markup !== undefined || !whole) drawings.set(key, markup ?? "");
+  }
 }
-/** What an instance is (0167): the set it comes from, the properties it stands at, and the sides along which it is as large as its component. */
+/** What an instance is (0167): the set it comes from, the properties it stands at, the sides along which it is as large as its component, and what a designer exposed of it: a text or a swap where its layer shows. */
 function instanceOf(node: InstanceNode, main: ComponentNode): InstanceOf {
+  const shown = (layer: SceneNode): string[] => (layer.visible ? [...Object.values(tiesOf(layer)), ...("children" in layer && layer.type !== "INSTANCE" ? layer.children.flatMap(shown) : [])] : []);
+  const exposed = node.isExposedInstance && !node.getPluginData(OPENED) ? ((ties) => Object.entries(node.componentProperties).flatMap(([key, { type }]) => (type === "VARIANT" || type === "BOOLEAN" || ties.includes(key) ? [labelOf(key)] : [])))(node.children.flatMap(shown)) : [];
   const properties = Object.entries(node.componentProperties).flatMap(([key, { type, value }]): [string, string | boolean][] => (type === "VARIANT" ? [[key, value]] : type === "BOOLEAN" || type === "TEXT" ? [[labelOf(key), value]] : []));
   const own = SIZES.filter((key) => ((wide) => sizing(node, wide) === (wide ? main.layoutSizingHorizontal : main.layoutSizingVertical) && (sizing(node, wide) === "HUG" || Math.abs(node[key] - main[key]) < 0.01))(key === "width"));
   const swaps = Object.entries(node.componentProperties).flatMap(([key, { type, value }]): [string, string][] => ((id) => (type === "INSTANCE_SWAP" && id !== undefined ? [[labelOf(key), id]] : []))(swapped.get(String(value))));
-  return { of: main.parent?.type === "COMPONENT_SET" ? main.parent.id : main.id, properties: Object.fromEntries(properties), ...(swaps.length ? { swaps: Object.fromEntries(swaps) } : {}), ...(own.length ? { own } : {}) };
+  return { of: main.parent?.type === "COMPONENT_SET" ? main.parent.id : main.id, properties: Object.fromEntries(properties), ...(swaps.length ? { swaps: Object.fromEntries(swaps) } : {}), ...(own.length ? { own } : {}), ...(exposed.length ? { exposed } : {}) };
 }
 type Shape = SceneNode & GeometryMixin;
 /**
@@ -736,6 +863,7 @@ function changedIn(node: InstanceNode, main: ComponentNode): string[] {
       ...("fills" in mine && "fills" in its && !inked.has(mine) ? said(other(seen(mine.fills as Paints), seen(its.fills as Paints)), "fill") : []),
       ...("strokes" in mine && "strokes" in its && !inked.has(mine) ? said(other(seen(mine.strokes), seen(its.strokes)), "border") : []),
       ...("effects" in mine && "effects" in its ? said(other(mine.effects, its.effects), "effect") : []),
+      ...("opacity" in mine && "opacity" in its ? said(Math.abs(mine.opacity - its.opacity) > 0.005, "opacity") : []),
       ...(mine.type === "TEXT" && its.type === "TEXT" && !links.characters ? said(mine.characters !== its.characters, "text") : []),
     ];
     if (mine.type === "INSTANCE" && its.type === "INSTANCE") {
@@ -750,18 +878,21 @@ function changedIn(node: InstanceNode, main: ComponentNode): string[] {
   };
   return walk(node, main);
 }
-/** The one drawing of a component that is an icon, as a layer that fills it (0195). */
+/** The one drawing of a component that is an icon, as a layer that fills it (0195). A logo of several colors or a gradient has none that is its own (0556). */
 function iconOf(seen: SceneNode, svg: string): RawLayer {
-  const ink = onePaint(inksOf(seen)![0]!)!;
+  const ink = onePaint(inksOf(seen)?.[0] ?? []);
   const id = whole(ink, seen);
   return {
-    name: WHOLE, type: "icon", svg, shape: true, extra: [], children: [], cant: {}, bound: id ? { color: id } : {}, laidOut: [(seen as ComponentNode).width, (seen as ComponentNode).height],
-    values: { color: rgba(ink.color, ink.opacity ?? 1), width: "fill", height: "fill", opacity: 1, turn: 0, display: "shown", ...Object.fromEntries(INSETS.map((side) => [side, "auto"])) },
+    name: WHOLE, type: "icon", svg, shape: true, print: printOf(seen as ComponentNode, false), extra: [], children: [], cant: ink ? {} : { color: "nothing in it takes the text color" }, bound: id ? { color: id } : {}, laidOut: [(seen as ComponentNode).width, (seen as ComponentNode).height],
+    values: { ...(ink && { color: rgba(ink.color, ink.opacity ?? 1) }), width: "fill", height: "fill", opacity: 1, turn: 0, display: "shown", ...Object.fromEntries(INSETS.map((side) => [side, "auto"])) },
   };
 }
 export function readLayer(seen: SceneNode): RawLayer {
   const [node, svg, main] = [(boxed(seen) ?? seen) as Frame | TextNode, drawings.get(seen.id), mains.get(seen.id)];
-  const layer: RawLayer = { name: node.name, type: isIcon(node) || svg !== undefined ? "icon" : isFrame(node) ? "frame" : seen.type === "TEXT" ? "text" : "other", values: {}, cant: {}, bound: {}, extra: [], children: [], ...(node === seen && svg === undefined ? {} : { shape: true as const }), ...(svg === undefined ? {} : { svg }), ...(seen.getPluginData(DRAWN) ? { drawn: seen.getPluginData(DRAWN) } : {}) };
+  // A circle is a box, with its markup for a contract that has it as a drawing. A component that shows several colors is read as one, with its markup too (0417).
+  const [drawn, ours] = [svg !== undefined && node === seen && ((seen.type as string) !== "INSTANCE" || inksOf(seen) !== undefined), isIcon(seen)];
+  const layer: RawLayer = { name: node.name, type: isIcon(node) || (svg !== undefined && node === seen) ? "icon" : isFrame(node) ? "frame" : seen.type === "TEXT" ? "text" : "other", values: {}, cant: {}, bound: {}, extra: [], children: [], ...(node === seen && (svg === undefined || ours) ? {} : { shape: true as const }), ...(svg ? { svg } : {}),
+    ...(svg === undefined ? (seen.getPluginData(DRAWN) ? { drawn: seen.getPluginData(DRAWN) } : {}) : { ...(ours ? { edited: true as const } : {}), print: printOf(seen as FrameNode, ours) }) };
   if (node.getPluginData(PART)) layer.part = node.getPluginData(PART);
   if (seen.type === "INSTANCE" && main) layer.instance = instanceOf(seen, main);
   if (!isFrame(node) && seen.type !== "TEXT" && svg === undefined && !layer.instance) return layer;
@@ -783,7 +914,7 @@ export function readLayer(seen: SceneNode): RawLayer {
     tie(key, whole(one, node));
   };
   values.opacity = node.opacity;
-  values.turn = -node.rotation || 0;
+  values.turn = -turned(node) || 0;
   tie("opacity", variables.opacity?.id);
   // A layer a designer or the tool hid is not displayed (0047). One that a true/false property shows is hidden by that property: it is displayed.
   values.display = node.visible || node.componentPropertyReferences?.visible ? "shown" : "none";
@@ -798,7 +929,7 @@ export function readLayer(seen: SceneNode): RawLayer {
   // A layer at the smallest size Figma takes is one the tool drew for a size of 0, and reads as that.
   // A drawing a designer made is as large as it stands (0082), also where it fills or hugs: that is how code's reader gives one.
   const hold = out ? holdOf(node) : undefined;
-  const word = (mode: string, length: number, held?: ConstraintType) => (svg !== undefined ? length : out && held === "STRETCH" ? "fill" : mode === "HUG" && !hollow ? "hug" : mode === "FILL" ? "fill" : length <= 0.01 ? 0 : length);
+  const word = (mode: string, length: number, held?: ConstraintType) => (drawn && !ours ? length : out && held === "STRETCH" ? "fill" : mode === "HUG" && !hollow ? "hug" : mode === "FILL" ? "fill" : length <= 0.01 ? 0 : length);
   [values.width, values.height] = [word(sizing(node, true), node.width, hold?.across), word(sizing(node, false), node.height, hold?.down)];
   // Where nothing is in it but instances, core knows whether they are parts, and then it hugs them.
   if (hollow && (seen.type === "INSTANCE" || (isFrame(node) && node.children.some((one) => mains.has(one.id) && !lifted(one))))) layer.hugs = SIZES.filter((key) => sizing(node, key === "width") === "HUG");
@@ -822,20 +953,20 @@ export function readLayer(seen: SceneNode): RawLayer {
     if (layer.instance.own && out) layer.instance.own = layer.instance.own.filter((key) => key === "color" || values[key] !== "fill");
     if (inks.every(([mine, its]) => said(mine) === said(its))) layer.instance.own = [...(layer.instance.own ?? []), "color"];
     // One that shows one color is a drawing too (0082), for a set whose contract names no component for it: core takes it as what its part is.
-    if (svg !== undefined) layer.instance.fills = SIZES.filter((key) => sizing(node, key === "width") === "FILL");
-    else if (Math.abs(node.rotation) > 0.01) layer.extra.push("a rotation");
-    if (svg === undefined) {
+    if (drawn) layer.instance.fills = SIZES.filter((key) => sizing(node, key === "width") === "FILL");
+    if (Math.abs(node.rotation) > 0.01) layer.extra.push("a rotation");
+    const changes = [...new Set(changedIn(seen as InstanceNode, main!))];
+    if (changes.length) layer.extra.push(`a change inside it that no property of it says (${changes.slice(0, 3).join("; ")}${changes.length > 3 ? `; and ${changes.length - 3} more` : ""})`);
+    if (!drawn) {
       if (inks.some(([mine]) => said(mine) !== said(inks[0]![0]))) cant.color = "the drawings in it do not all show one color";
       else if (inks.length && !layer.instance.own?.includes("color")) paint("color", inks[0]![0], "color");
-      const changes = [...new Set(changedIn(seen as InstanceNode, main!))];
-      if (changes.length) layer.extra.push(`a change inside it that no property of it says (${changes.slice(0, 3).join("; ")}${changes.length > 3 ? `; and ${changes.length - 3} more` : ""})`);
       return layer;
     }
   }
-  if (isIcon(node) || svg !== undefined) {
+  if (isIcon(node) || drawn) {
     // A drawing has one color: every shape that takes the text color has to show the same one, in its fill and in its line.
     const marks = (shape: SceneNode & GeometryMixin): Paints[] => [...(shape.getPluginData(ICON).includes("f") ? [shape.fills as Paints] : []), ...(shape.getPluginData(ICON).includes("s") ? [shape.strokes] : [])];
-    const inks = svg !== undefined ? (inksOf(seen) ?? []) : inked(node as FrameNode).filter((shape) => shape.visible).flatMap(marks);
+    const inks = drawn ? (inksOf(seen) ?? []) : inked(node as FrameNode).filter((shape) => shape.visible).flatMap(marks);
     // "Nothing shows" and "something the tool cannot name" are two answers, so a shape with no paint beside one with a gradient is two colors.
     const said = (paints: Paints) => (onePaint(paints) === null ? "none" : JSON.stringify(onePaint(paints) ?? "another"));
     if (!inks.length) cant.color = "nothing in it takes the text color";
@@ -882,6 +1013,7 @@ export function readLayer(seen: SceneNode): RawLayer {
       tie("fill", whole(base, node));
       if (lines.every((line) => line)) values.gradient = backgroundText(lines as Background[]);
       else cant.gradient = `it has ${over.some((one) => one.type === "IMAGE" && (one.rotation || Object.values(one.filters ?? {}).some((amount) => amount))) ? "a picture that is turned or filtered, or " : ""}a fill that is not a solid color, a picture that covers it, fits in it, is cropped or is tiled, a gradient that runs through its middle from edge to edge, or one around its middle that reaches its corners`;
+      for (const [n, line] of lines.entries()) if (line && "stops" in line) line.stops.forEach((stop, m) => tie(`gradient.${n}.${m}`, (stop as { id?: string }).id));
     }
     // A border is one color, or where the tool drew sides in colors of their own, the color most sides have and each other side's.
     const sides = sidesNow(node);
@@ -896,9 +1028,9 @@ export function readLayer(seen: SceneNode): RawLayer {
       if (!sides![side] || tintKey(sides![side]!) === main) values[key] = "auto";
       else put(key, sides![side]);
     }
-    // Dashes of a length of their own are dashes (0207). Code cannot say how long.
-    values.strokeStyle = dashesNow(node) ?? (node.dashPattern[0]! > Math.max(...edges(node)) ? "dashed" : "dotted");
+    values.strokeStyle = strokeWord(node);
     const shadows = shadowsNow(node);
+    for (const [key, type] of Object.entries(BLUR)) ((all, radius = all.reduce((sum, one) => sum + one.radius, 0)) => (all.some((one) => one.blurType === "PROGRESSIVE") ? (cant[key] = "its blur changes along the frame") : radius && (values[key] = `blur(${short(radius / 2)}px)`)))(node.effects.filter(isBlur).filter((one) => one.visible && one.type === type));
     if (shadows === undefined) cant.shadow = "it has an effect that is not a plain shadow";
     else (values.shadow = shadows.text), shadows.bound.forEach((ids, n) => Object.entries(ids).forEach(([key, id]) => tie(`shadow.${n}${key}`, id)));
     const masked = maskOf(node) !== undefined;
@@ -931,13 +1063,20 @@ export function readLayer(seen: SceneNode): RawLayer {
     else values.fontFamily = node.fontName.family;
     plain("fontWeight", (node.fontName !== figma.mixed && (node.fontName as { variationSettings?: Record<string, number> }).variationSettings?.[AXIS]) || node.fontWeight, "it has more than one font weight");
     // An italic is one of the styles a font comes in.
+    if (node.fontName !== figma.mixed) {
+      // The slant an italic style has by itself is the style's, and nobody set it.
+      const axes = { ...(node.fontName as { variationSettings?: Record<string, number> }).variationSettings };
+      if (axes.slnt === -10 && /Italic$/.test(node.fontName.style)) delete axes.slnt;
+      values.fontAxes = axesText(axes);
+    }
     if (node.fontName !== figma.mixed) values.fontSlant = /Italic$/.test(node.fontName.style) ? "italic" : "normal";
     else cant.fontSlant = "it has more than one font";
     plain("fontSize", node.fontSize, "it has more than one font size");
     const height = node.lineHeight;
     if (height === figma.mixed) cant.lineHeight = "it has more than one line height";
-    else if (height.unit === "PERCENT") cant.lineHeight = "its line height is a percentage";
-    else values.lineHeight = height.unit === "AUTO" ? "normal" : height.value;
+    else if (height.unit === "PERCENT" && node.fontSize === figma.mixed) cant.lineHeight = "its line height is a percentage of more than one font size";
+    // A percentage is of the font size (0436): the length it comes to is what both sides can say.
+    else values.lineHeight = height.unit === "AUTO" ? "normal" : height.unit === "PERCENT" ? (height.value * (node.fontSize as number)) / 100 : height.value;
     // Figma's own unit for letter spacing is percent of the font size.
     const spacing = node.letterSpacing;
     const size = node.fontSize;
@@ -951,6 +1090,25 @@ export function readLayer(seen: SceneNode): RawLayer {
     };
     say("textCase", CASE, node.textCase, "case");
     say("textDecoration", LINE, node.textDecoration, "decoration");
+    // How an underline is drawn (0433). A length Figma holds in percent is of the font size. Left alone, both lengths are the font's own.
+    if (node.textDecoration === "UNDERLINE") {
+      say("lineStyle", PENNED, node.textDecorationStyle ?? "SOLID", "underline");
+      const tint = node.textDecorationColor;
+      if (tint === figma.mixed) cant.lineColor = "it has more than one underline";
+      else if (!tint || tint.value === "AUTO") values.lineColor = "auto";
+      else [values.lineColor] = [rgba(tint.value.color, tint.value.opacity ?? 1), tie("lineColor", tint.value.boundVariables?.color?.id)];
+      const noted = JSON.parse(node.getPluginData(PEN) || "[]") as [of: RawValue, px: number][];
+      for (const [n, [key, field, css]] of PENS.entries()) {
+        const one = node[field], [of, was] = noted[n] ?? [];
+        if (one === figma.mixed || (one?.unit === "PERCENT" && size === figma.mixed)) cant[key] = "it has more than one underline";
+        else values[key] = !one || one.unit === "AUTO" ? "from-font" : one.unit === "PIXELS" ? one.value : (one.value * (size as number)) / 100;
+        // Pixels as the tool wrote them are what they were written for. Where the text's size or the variable comes to others by now, they are to be written again.
+        if (typeof of !== "string" || values[key] !== was) continue;
+        if (of === "auto" ? size === figma.mixed || underlineOf(size, Number(values.lineThickness) || undefined)[css] !== was : known.has(of) && !holds(of, node, was!)) [cant[key]] = [UNWRITTEN, delete values[key]];
+        else if (of === "auto") values[key] = of;
+        else if (known.has(of)) tie(key, of);
+      }
+    }
     say("textAlign", ALIGNED, node.textAlignHorizontal, "alignment");
     say("leadingTrim", TRIM, node.leadingTrim, "vertical trim");
     // A text is cut off with an ellipsis after a number of lines, or not at all.
@@ -963,20 +1121,29 @@ export function readLayer(seen: SceneNode): RawLayer {
     layer.characters = node.characters;
     // On a text these are lists, one entry per stretch of text.
     for (const field of TEXT_FIELDS) tie(field, variables[field]?.length === 1 ? variables[field][0]?.id : undefined);
+    // A word ("Medium") bound to the style of the font gives the weight too, and a token for a weight is a number (0482).
+    if (variables.fontStyle?.length && !variables.fontWeight?.length) cant.fontWeight = ["its weight comes from a text variable", known.get(variables.fontStyle[0]!.id)?.name].filter(Boolean).join(", ");
   }
   if (links.characters) layer.textProperty = labelOf(links.characters);
   if (links.visible) layer.visibleProperty = labelOf(links.visible);
   // What the look does not carry, each in plain words.
   const notes: [boolean, string][] = [
     [node.type === "TEXT" && node.effects.some((effect) => effect.visible), "an effect (a shadow or a blur)"],
-    [node.strokes.some((stroke) => stroke.visible !== false) && node.strokeAlign !== "INSIDE" && !(isFrame(node) && worn(node)), node.strokeAlign === "OUTSIDE" ? "a border outside its frame, which makes the box larger in code," : "a border on the middle of its frame's edge"],
+    [!drawn && node.strokes.some((stroke) => stroke.visible !== false) && node.strokeAlign !== "INSIDE" && !(isFrame(node) && worn(node)), node.strokeAlign === "OUTSIDE" ? "a border outside its frame, which makes the box larger in code," : "a border on the middle of its frame's edge"],
     [Math.abs(node.rotation) > 0.01 && node.type === "TEXT", "a rotation"],
+    [!drawn && mirrored(node) && (node.type === "TEXT" || (isFrame(node) && node.children.length > 0)), "a mirror"],
     [!out && node.type !== "TEXT" && node.type !== "COMPONENT" && Math.abs(node.rotation % 90) > 0.01, "a turn in an auto layout, which makes room for it as it is turned, and a browser as it is before the turn,"],
     [(isFrame(node) || isIcon(node)) && dashesNow(node) === undefined, `the length of its border's dashes (${node.dashPattern.join(", ")})`],
     [node.blendMode !== "PASS_THROUGH" && node.blendMode !== "NORMAL", "a blend mode"],
     [isFrame(node) && node.layoutMode === "VERTICAL" && node.layoutWrap === "WRAP", "a column that wraps"],
   ];
-  layer.extra = notes.filter(([there]) => there).map(([, words]) => words);
+  layer.extra.push(...notes.filter(([there]) => there).map(([, words]) => words));
+  if (drawn && !ours && Math.min(node.width, node.height) <= 0.01) {
+    layer.extra.push("a line with no height of its own, of which a browser shows nothing (Outline stroke in Figma gives it one),");
+    const box = seen.type === "LINE" || seen.type === "VECTOR" ? ruled(seen) : undefined;
+    // Down its frame's layout it takes no room, where a box takes as much as it is thick.
+    if (box) layer.box = { ...readLayer(box), shape: true, ...(!out && laid(node.parent) && ((node.parent as Frame).layoutMode === "VERTICAL") === box.width > box.height && { roomless: true as const }) };
+  }
   return layer;
 }
 
@@ -995,28 +1162,42 @@ async function worthIn(variable: Variable, mode: { name: string; modeId: string 
   return "r" in value ? { r: value.r, g: value.g, b: value.b, a: "a" in value ? value.a : 1 } : undefined;
 }
 
+/** The fonts of a text, loaded: nothing on it can be changed before that. Where it gets another size, what it has in percent of the one it had (`size`) is held at the pixels that came to: nobody asked for others (0436). */
+async function ready(text: TextNode, size?: TextNode["fontSize"]): Promise<FontName[]> {
+  const fonts = text.fontName === figma.mixed ? text.getRangeAllFontNames(0, text.characters.length) : [text.fontName];
+  await Promise.all(fonts.map((font) => figma.loadFontAsync(font)));
+  if (typeof size === "number") for (const field of ["lineHeight", "letterSpacing", "textDecorationThickness", "textDecorationOffset"] as const)
+    ((now) => now && now !== figma.mixed && now.unit === "PERCENT" && now.value && (text[field] = { unit: "PIXELS", value: (now.value * size) / 100 }))(text[field]);
+  return fonts;
+}
+
 /** Gives variables new values (0161), each by itself. A mode a collection lacks is added to it. Says what Figma refused, by the write's place in the list. */
 export async function writeTokens(writes: VariableWrite[]): Promise<{ at: number; why: string }[]> {
-  const refused: { at: number; why: string }[] = [];
-  for (const [at, { id, mode, value }] of writes.entries()) {
+  const [refused, sets] = [[] as { at: number; why: string }[], [] as SetNode[]];
+  // A layer that fills a frame that hugs keeps the size it had when a length it stands in changes (0396): each set the tool wrote to that has a layer bound to one of these
+  // variables, or to one that takes its value from it, is left as a fresh draw would leave it. CDS's banner kept its old height when its padding's token grew.
+  const [changed, locals] = [new Set(writes.map(({ id }) => id)), await figma.variables.getLocalVariablesAsync()];
+  for (const id of changed) for (const one of locals) if (Object.values(one.valuesByMode).some((value) => isAlias(value) && value.id === id)) changed.add(one.id);
+  const bound = (layer: SceneNode, to: object = ("boundVariables" in layer && layer.boundVariables) || {}) => Object.values(to).flat().some((one) => changed.has((one as VariableAlias).id));
+  for (const page of changed.size ? figma.root.children : []) {
+    await page.loadAsync();
+    for (const set of page.findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT"] })) if ((set.getPluginData(MARK) || set.getPluginData(NAMES)) && (bound(set) || set.findAll((layer) => bound(layer)).length)) sets.push(set);
+  }
+  const sizes = sets.flatMap((set) => set.findAllWithCriteria({ types: ["TEXT"] })).filter((text) => text.getPluginData(PART) && !within(text) && bound(text, text.boundVariables?.fontSize ?? [])).map((text) => [text, text.fontSize] as const);
+  for (const [at, { id, mode, value, alias }] of writes.entries()) {
     try {
       const variable = await figma.variables.getVariableByIdAsync(id);
       const collection = variable && (await figma.variables.getVariableCollectionByIdAsync(variable.variableCollectionId));
       if (!variable || !collection) throw new Error(`variable ${id} is not in this file`);
       const there = mode === undefined ? collection.defaultModeId : (collection.modes.find((one) => one.name === mode)?.modeId ?? collection.addMode(mode));
-      variable.setValueForMode(there, typeof value === "object" ? held(value) : value);
+      variable.setValueForMode(there, alias !== undefined ? await figma.variables.createVariableAliasByIdAsync(alias) : typeof value === "object" ? held(value) : value);
     } catch (error) {
       refused.push({ at, why: (error as Error).message });
     }
   }
-  // A layer that fills a frame that hugs keeps the size it had when a length it stands in changes (0396): each set the tool wrote to that has
-  // a layer bound to a changed variable is left as a fresh draw would leave it. CDS's banner kept its old height when its padding's token grew.
-  const changed = new Set(writes.filter((_, at) => !refused.some((one) => one.at === at)).map(({ id }) => id));
-  const bound = (layer: SceneNode) => Object.values(("boundVariables" in layer && layer.boundVariables) || {}).flat().some((one) => changed.has((one as VariableAlias).id));
-  for (const page of changed.size ? figma.root.children : []) {
-    await page.loadAsync();
-    for (const set of page.findAllWithCriteria({ types: ["COMPONENT_SET"] })) if ((set.getPluginData(MARK) || set.getPluginData(NAMES)) && set.findAll(bound).length) settle(set);
-  }
+  // Only a text the tool drew or wrote to, and only where its size is another now (0436): not for another mode's value, nor for one Figma refused. One whose font is not there stays as it is.
+  for (const [text, size] of sizes) if (text.fontSize !== size) await ready(text, size).catch(() => []);
+  if (refused.length < writes.length) for (const set of sets) settle(set);
   return refused;
 }
 const held = (value: Rgba): RGBA => ({ r: value.r / 255, g: value.g / 255, b: value.b / 255, a: value.a });
@@ -1028,7 +1209,8 @@ export async function fileInfo(families: string[], seen: RawLayer[]): Promise<Fi
   for (const variable of await figma.variables.getLocalVariablesAsync()) {
     const [syntax, collection] = [variable.codeSyntax.WEB, collections.get(variable.variableCollectionId)];
     const modes: NonNullable<FigmaVariable["modes"]> = [];
-    for (const mode of collection?.modes ?? []) {
+    // The mode a layer shows at rest comes first, wherever its column stands (0480).
+    for (const mode of [...(collection?.modes ?? [])].sort((a, b) => Number(b.modeId === collection!.defaultModeId) - Number(a.modeId === collection!.defaultModeId))) {
       const [value, first] = [await worthIn(variable, mode), variable.valuesByMode[mode.modeId]];
       if (value !== undefined) modes.push({ name: mode.name, value, ...(isAlias(first) ? { alias: first.id } : {}) });
     }
@@ -1044,7 +1226,7 @@ export async function fileInfo(families: string[], seen: RawLayer[]): Promise<Fi
   const fonts: Record<string, string[]> = {};
   for (const family of wanted) {
     const styles = available.filter((font) => font.fontName.family === family).map((font) => font.fontName.style);
-    if (styles.length && (await draws(family, styles.includes("Regular") ? "Regular" : styles[0]!))) fonts[family] = [...styles, ...(figma.getFontFamilyVariationAxes?.(family)?.includes(AXIS) ? [AXIS] : [])];
+    if (styles.length && (await draws(family, styles.includes("Regular") ? "Regular" : styles[0]!))) fonts[family] = [...styles, ...(figma.getFontFamilyVariationAxes?.(family) ?? [])];
   }
   return { variables, fonts };
 }
@@ -1087,7 +1269,8 @@ async function variablesFor(tokens: LookOp["tokens"]): Promise<Map<string, Varia
       let collection = collections.find((candidate) => candidate.name === name);
       if (!collection) collections.push((collection = figma.variables.createVariableCollection(name)));
       variable = figma.variables.createVariable(token.replace(/\./g, "_"), collection, type);
-      variable.setValueForMode(collection.defaultModeId, typeof value === "object" ? held(value) : value);
+      // In every mode the collection has: Figma would start it white, or at 0, in each but the first (0484).
+      for (const { modeId } of collection.modes) variable.setValueForMode(modeId, typeof value === "object" ? held(value) : value);
       variable.setVariableCodeSyntax("WEB", `var(--${token})`);
     }
     found.set(token, variable);
@@ -1166,6 +1349,8 @@ function band(frame: Frame, sides: Tint[]): void {
 }
 /** The word whose dashes a border has, as a browser draws them at its width. None: they have a length of their own. */
 const dashesNow = (node: Layer) => ["solid", "dashed", "dotted"].find((word) => dashesOf(word, Math.max(...edges(node as Frame))).join() === node.dashPattern.join());
+/** The word for them all the same: dashes of a length of their own are dashes (0207). Code cannot say how long. */
+const strokeWord = (node: Frame) => dashesNow(node) ?? (node.dashPattern[0]! > Math.max(...edges(node)) ? "dashed" : "dotted");
 /** A frame has its border's one color by now. Each side takes that, or the color the write gives it; then the dashes. */
 function edge(frame: Frame, set: Record<string, RawValue>, bind: Record<string, string>, variable: (token: string) => Variable): void {
   const now = sidesNow(frame)?.find((tint) => tint);
@@ -1274,6 +1459,8 @@ function reach(variant: ComponentNode, write: LayerWrite, sets?: Map<string, Set
   for (const [depth, name] of write.path.entries()) {
     const parent: SceneNode = layer;
     let next = named(parent, name);
+    // A layer whose element stands in another box of code's now goes into that one's frame, with all that is in it (0472).
+    if (!next && write.from && depth === write.path.length - 1 && isFrame(parent)) parent.appendChild(seatOf((next = reach(variant, { path: write.from }))));
     // A drawing that is to be another is taken out and made again in its place (0139).
     const place = next && write.svg !== undefined && depth === write.path.length - 1 && isFrame(parent) ? [parent.children.indexOf(next), next.remove()][0] : undefined;
     if (!next || place !== undefined) {
@@ -1284,7 +1471,7 @@ function reach(variant: ComponentNode, write: LayerWrite, sets?: Map<string, Set
       parent.insertChild(place ?? Math.min(write.make.index + owned(parent), parent.children.length), next);
       // Its own properties stand in the panel with the set's. Figma takes this only once it is in a component, and only for one with a property on
       // something in it: an icon with none is refused (seen on 2026-12-13).
-      if (next.type === "INSTANCE" && next.findAll((one) => Object.keys(one.componentPropertyReferences ?? {}).length > 0 || (one.type === "INSTANCE" && one.isExposedInstance)).length) next.isExposedInstance = true;
+      if (next.type === "INSTANCE" && next.findAll((one) => Object.keys(one.componentPropertyReferences ?? {}).length > 0 || (one.type === "INSTANCE" && one.isExposedInstance)).length) (next.isExposedInstance = true), next.setPluginData(OPENED, "tool");
       if (write.make.type === "frame" && next.type === "FRAME") {
         // A new frame is 100 by 100, white, and clips what is in it. One that hugs nothing keeps the size it has, so it starts at none (0083).
         sizeTo(next, 0, 0);
@@ -1378,7 +1565,7 @@ function drawFrame(frame: Frame, set: Record<string, RawValue>, nested: boolean,
   if (across) frame.counterAxisAlignItems = across;
   if (isColor(set.fill)) frame.fills = kept(frame.fills, [...solid(set.fill), ...split(frame.fills).over]);
   if (typeof set.gradient === "string") graded.set(frame, { text: set.gradient, size: "" });
-  if (typeof set.gradient === "string") grade(frame, set.gradient);
+  if (typeof set.gradient === "string") grade(frame, set.gradient, ink);
   if (typeof set.gap === "number") frame[frame.layoutMode === "GRID" ? "gridColumnGap" : "itemSpacing"] = set.gap;
   // A row that begins to wrap has no room between its lines until it is told some: left alone it would take the room between its items.
   if (set.wrap !== undefined && frame.layoutMode === "HORIZONTAL" && (set.wrap === "wrap") !== (frame.layoutWrap === "WRAP")) {
@@ -1392,6 +1579,7 @@ function drawFrame(frame: Frame, set: Record<string, RawValue>, nested: boolean,
   clip(frame, set.clip);
   if (shadows) cast(frame, shadows.map((one, n) => effectOf(one, rim, (key) => ink(`shadow.${n}${key}`))), rim), casted.add(frame);
   else if (frame.clipsContent !== clipped) recast(frame, held);
+  for (const [key, type] of Object.entries(BLUR)) if (typeof set[key] === "string") frame.effects = [...frame.effects.filter((one) => one.type !== type), ...((radius) => (radius ? [{ type, blurType: "NORMAL", radius: 2 * radius, visible: true } as BlurEffect] : []))(blurOf(set[key]))];
   // Dashes as a browser draws them are as long as the border is wide.
   const dashes = dashesNow(frame);
   for (const key of [...PADDINGS, ...SIDES, ...CORNERS]) {
@@ -1431,10 +1619,9 @@ export async function applyLook(node: SetNode, op: LookOp): Promise<void> {
   };
   const drawText = async (text: TextNode, write: LayerWrite) => {
     const [set, bind] = [write.set ?? {}, write.bind ?? {}];
-    // Nothing on a text can be changed before its font is loaded.
-    const current = text.fontName === figma.mixed ? text.getRangeAllFontNames(0, text.characters.length) : [text.fontName];
-    await Promise.all(current.map((font) => figma.loadFontAsync(font)));
-    const now = current[0]!;
+    const worth = (key: string) => (bind[key] === undefined ? set[key] : (variable(bind[key]).resolveForConsumer(text).value as RawValue));
+    const size = worth("fontSize") ?? text.fontSize;
+    const now = (await ready(text, size === text.fontSize ? undefined : text.fontSize))[0]!;
     const family = typeof set.fontFamily === "string" ? set.fontFamily : now.family;
     if (set.fontFamily !== undefined || set.fontStyle !== undefined || bind.fontFamily !== undefined || bind.fontWeight !== undefined) {
       await load(family);
@@ -1447,17 +1634,27 @@ export async function applyLook(node: SetNode, op: LookOp): Promise<void> {
       if (pick === undefined) throw new Error(`"${family}" is not a font this Figma file can use`);
       text.fontName = { family, style: pick };
     }
-    if (typeof set.fontWeight === "number") text.fontName = { ...(text.fontName as FontName), variationSettings: { [AXIS]: set.fontWeight } } as FontName;
+    const along = { ...axesOf(String(set.fontAxes ?? "")), ...(typeof set.fontWeight === "number" ? { [AXIS]: set.fontWeight } : {}) };
+    if (Object.keys(along).length) text.fontName = { ...(text.fontName as FontName), variationSettings: along } as FontName;
     // A text that is linked to a property gets its words from the property.
-    const characters = write.textProperty === undefined ? write.characters : undefined;
+    const characters = write.textProperty ? undefined : write.characters;
     if (characters !== undefined) text.characters = characters;
     if (typeof set.fontSize === "number") text.fontSize = set.fontSize;
     if (set.lineHeight !== undefined) text.lineHeight = typeof set.lineHeight === "number" ? { unit: "PIXELS", value: set.lineHeight } : { unit: "AUTO" };
     if (typeof set.letterSpacing === "number") text.letterSpacing = { unit: "PIXELS", value: set.letterSpacing };
-    const [textCase, line, aligned, trim] = [back(CASE, set.textCase), back(LINE, set.textDecoration), back(ALIGNED, set.textAlign), back(TRIM, set.leadingTrim)];
+    const [textCase, line, drawn, aligned, trim] = [back(CASE, set.textCase), back(LINE, set.textDecoration), back(PENNED, set.lineStyle), back(ALIGNED, set.textAlign), back(TRIM, set.leadingTrim)];
     if (trim) text.leadingTrim = trim;
     if (textCase) text.textCase = textCase;
     if (line) text.textDecoration = line;
+    if (drawn) text.textDecorationStyle = drawn;
+    // Figma binds neither length of an underline to a variable, and has no word for the browser's own: both are written in pixels, with a note of what they were written for (0433). One the write does not have stays as it stands.
+    if (PENS.some(([key]) => worth(key) !== undefined)) text.setPluginData(PEN, JSON.stringify(PENS.map(([key, field, css], n) => {
+      const said = worth(key), value = said === "auto" && typeof size === "number" ? underlineOf(size, Number(worth("lineThickness") ?? readLayer(text).values.lineThickness) || undefined)[css] : said;
+      if (said === undefined) return JSON.parse(text.getPluginData(PEN) || "[]")[n] ?? [];
+      text[field] = typeof value === "number" ? { unit: "PIXELS", value } : { unit: "AUTO" };
+      return [bind[key] === undefined ? said : variable(bind[key]).id, (text[field] as { value?: number }).value];
+    })));
+    if (set.lineColor !== undefined || bind.lineColor !== undefined) text.textDecorationColor = bind.lineColor !== undefined ? { value: tint(text, [], variable(bind.lineColor))[0]! } : isColor(set.lineColor) && set.lineColor ? { value: solid(set.lineColor)[0]! } : { value: "AUTO" };
     if (aligned) text.textAlignHorizontal = aligned;
     if (set.maxLines === "none") text.textTruncation = "DISABLED";
     else if (typeof set.maxLines === "number") [text.textTruncation, text.maxLines] = ["ENDING", set.maxLines];
@@ -1483,6 +1680,12 @@ export async function applyLook(node: SetNode, op: LookOp): Promise<void> {
     for (const write of entry.layers) {
       const layer = reach(variant, write, sets);
       const bind = write.bind ?? {};
+      // A layer that is shown always now, or has words of its own, is tied to the property no longer (0472). Before its words are written, or the property's would be.
+      if (write.textProperty === null || write.visibleProperty === null) {
+        const { characters, visible, ...rest } = layer.componentPropertyReferences ?? {};
+        layer.componentPropertyReferences = { ...rest, ...(characters && write.textProperty !== null && { characters }), ...(visible && write.visibleProperty !== null && { visible }) };
+        if (write.visibleProperty === null && visible) layer.visible = true;
+      }
       if (layer.type === "INSTANCE") {
         if (write.instance) await tell(layer, write.instance.properties, write.instance.swaps, sets);
         const main = await layer.getMainComponentAsync();
@@ -1491,7 +1694,9 @@ export async function applyLook(node: SetNode, op: LookOp): Promise<void> {
         const ink = bind.color !== undefined ? tint(layer, [], variable(bind.color)) : isColor(write.set?.color) ? solid(write.set.color) : undefined;
         if (main && (ink || write.set?.color === "own")) for (const { mine, its, paints } of inkIn(layer, main)) for (const key of paints) mine[key] = ink ? kept(mine[key] as Paints, ink) : (its[key] as Paint[]);
       }
-      const own = write.own === true && isFrame(layer) && roomless(layer);
+      const mine = write.own === true && isFrame(layer) && roomless(layer), own = mine && !!onePaint(layer.strokes) && typeof layer.strokeWeight === "number";
+      // Its lines are among the shadows that are written (0554).
+      if (mine && !own && write.set?.shadow !== undefined) layer.strokes = [], SIDES.forEach((side) => (layer[side] = 0));
       if (own) owns.add(layer.id);
       const rim = isFrame(layer) && !own ? rimOf(layer) : 0;
       if (isIcon(layer)) {
@@ -1501,7 +1706,7 @@ export async function applyLook(node: SetNode, op: LookOp): Promise<void> {
         const told = (key: string) => write.set?.[key] !== undefined || bind[key] !== undefined;
         // Its own border, as its outline, is as far from the edge as it always is: 0 outside it, and inside it as far as it is wide.
         const far = own ? -(typeof write.set?.outlineWidth === "number" ? write.set.outlineWidth : (layer.strokeWeight as number)) : 0;
-        const apart = (told("outlineOffset") && (write.set?.outlineOffset !== far || bind.outlineOffset !== undefined)) || (typeof write.set?.outlineStyle === "string" && write.set.outlineStyle !== "solid");
+        const apart = (told("outlineOffset") && (write.set?.outlineOffset !== far || bind.outlineOffset !== undefined)) || (!own && typeof write.set?.outlineStyle === "string" && write.set.outlineStyle !== "solid");
         if ((worn(layer) || own) && (["stroke", "strokeStyle", ...SIDES, ...STROKES].some(told) || apart)) loosen(layer);
         drawFrame(layer, { ...write.set, ...(own && roomless(layer) && write.set?.clip === "mask" && { clip: "content" }) }, layer.id !== variant.id, rim, (key) => (bind[key] === undefined ? undefined : variable(bind[key])));
       } else if (layer.type === "TEXT") await drawText(layer, write);
@@ -1535,11 +1740,11 @@ export async function applyLook(node: SetNode, op: LookOp): Promise<void> {
         }
       } else if (write.set || write.bind) throw new Error(`layer "${layer.name}" is not a frame, a text or an instance`);
       const links = { ...(layer.componentPropertyReferences ?? {}) };
-      if (write.textProperty !== undefined) links.characters = keyOf(node, write.textProperty, "TEXT");
-      if (write.visibleProperty !== undefined) links.visible = keyOf(node, write.visibleProperty, "BOOLEAN");
+      if (write.textProperty) links.characters = keyOf(node, write.textProperty, "TEXT");
+      if (write.visibleProperty) links.visible = keyOf(node, write.visibleProperty, "BOOLEAN");
       const main = write.swapProperty === undefined ? undefined : mains.get(layer.id);
       if (main && !write.open) links.mainComponent = swapOf(node, write.swapProperty!, main);
-      if (write.textProperty !== undefined || write.visibleProperty !== undefined || main) layer.componentPropertyReferences = links;
+      if (write.textProperty || write.visibleProperty || main) layer.componentPropertyReferences = links;
       // In a slot of Figma's own the frame of the slot is what shows and hides (0248).
       if (main && write.open && layer.type === "INSTANCE") slot(node, layer, write.swapProperty!);
     }

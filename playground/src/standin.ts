@@ -2,7 +2,7 @@
 // simulator the engine's own tests use (packages/core/test/sim.ts). It holds what we believe Figma does. It is not Figma.
 import type { FigmaFile, FigmaSet, Op, RawLayer, VariableWrite } from "@dsc/core";
 import type { FigmaLink } from "../../packages/cli/src/sync";
-import { simulate, simulateTokens } from "../../packages/core/test/sim";
+import { handed, simulate, simulateTokens, whole } from "../../packages/core/test/sim";
 
 export interface Figma {
   sets: FigmaSet[];
@@ -12,19 +12,19 @@ export interface Figma {
 }
 const STYLES = ["Regular", "Medium", "Semi Bold", "Bold"];
 export const emptyFigma = (): Figma => ({ sets: [], file: { variables: [], fonts: { Inter: STYLES.flatMap((style) => [style, style === "Regular" ? "Italic" : `${style} Italic`]) } }, last: 0 });
-const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** Carries out operations on one set, as the plugin would. `byHand`: a person did it, so no new variant waits to be drawn. */
 export function change(figma: Figma, nodeId: string | undefined, ops: Op[], byHand = false): FigmaSet {
-  const before = figma.sets.find((set) => set.nodeId === nodeId) ?? null;
+  const before = whole(figma.sets, nodeId) ?? null;
   const set = simulate(before, ops, () => `1:${++figma.last}`, figma.file);
   if (byHand) for (const variant of set.variants) if (!before?.variants.some((one) => one.nodeId === variant.nodeId)) delete variant.pending;
-  figma.sets = [...figma.sets.filter((one) => one.nodeId !== set.nodeId), set];
+  figma.sets = [...figma.sets.filter((one) => one !== before), set]; // Also where it is a set made around a component, which is another node (0490).
   return set;
 }
 
 /** The link the tool is given in place of the one to the plugin. It changes `figma` in place. */
 export function linkTo(figma: Figma): FigmaLink {
+  const copy = <T>(value: T): T => handed(value, figma.sets);
   /** Like the plugin, an answer lists the styles of the fonts that were asked for and of those the layers use. */
   const about = (asked: string[], sets: (FigmaSet | undefined)[]): FigmaFile => {
     const wanted = new Set(asked);
@@ -39,7 +39,7 @@ export function linkTo(figma: Figma): FigmaLink {
     fileName: "Stand-in for Figma",
     async read(targets, fonts) {
       const items = targets.map(({ key, name, nodeId }) => {
-        const set = figma.sets.find((one) => one.nodeId === nodeId);
+        const set = whole(figma.sets, nodeId);
         if (nodeId) return set ? { key, set: copy(set) } : { key, gone: true as const };
         return { key, candidates: figma.sets.filter((one) => one.name === name).map((one) => ({ nodeId: one.nodeId, page: "Components" })) };
       });

@@ -5,27 +5,33 @@ import { planCode, readCode } from "./code";
 import type { CodeComponent, CodeEdit, CodeReading } from "./code";
 import { codeLook, proposeAnatomy, restyling, seenDefaults, stateChanges, type CodeLook } from "./code-look";
 import type { Near } from "./code-look";
-import { DEFAULT_NAMES, isSwitch, keptOn, rested, rulesOf, slotOf, spaceOf, typeName, validateContract, withPaths, withRules } from "./contract";
+import { DEFAULT_NAMES, countsOf, isSwitch, keptOn, rested, rulesOf, slotOf, spaceOf, typeName, validateContract, withPaths, withRules } from "./contract";
 import type { Contract, Names, Naming, Prop, Value } from "./contract";
-import { addr, applyFacts, contractFacts, defaultFor, parts, sidesFor } from "./facts";
+import { addr, applyFacts, contractFacts, loosen, defaultFor, parts, sidesFor } from "./facts";
 import type { Facts, Side } from "./facts";
-import { planFigma, readFigma, switchOf, withStates } from "./figma";
+import { own, planFigma, readFigma, switchOf, withStates } from "./figma";
 import type { FigmaNames, FigmaReading, FigmaSet, Op } from "./figma";
-import { PAINT, figmaLook, planLook, proposeFromFigma, tokenOf, unaliased } from "./figma-look";
+import { PAINT, figmaLook, planLook, proposeFromFigma, tiesOf, tokenOf, unaliased } from "./figma-look";
 import type { FigmaLook } from "./figma-look";
-import { COMBINATION_LIMIT, HAIR, LAID, LAID_STEP, RESTING, SHOWN_WIDTH, SIZE_WORDS, Z_ORDER, WIDTHS, awayCounts, cellKey, cells, OWN, STATE, isToken, lookAddr, lookParts, partsOf, px, pxOf, restCell, shows, tokenId, variantKey, awayOf, shadowsOf, color, tokensIn } from "./look";
-import type { Gauge, Cell, FigmaFile, RawLook, RawMount, RawToken, RenderCase, Rules, Space, Stood } from "./look";
+import { became, follow, renames, treeOf } from "./follow";
+import type { Followed } from "./follow";
+import { backgroundsOf, COMBINATION_LIMIT, HAIR, LAID, LAID_STEP, REST, RESTING, SHOWN_WIDTH, SIZE_WORDS, CONTENT, UNDERLINE, Z_ORDER, WIDTHS, samePrint, sameShapes, cellKey, cells, OWN, STATE, isToken, lookAddr, lookParts, markOf, partsOf, px, pxOf, restCell, shows, tokenId, variantKey, awayOf, shadowsOf, color, colorOf, tokensIn, cssColor, SIDE_COLORS } from "./look";
+import type { Also, Anatomy, Gauge, Cell, Part, FigmaFile, RawLook, RawMount, RawToken, RenderCase, Rgba, Rules, Space, Stood, RawLayer } from "./look";
 import { mergeLook } from "./look-merge";
-import { lentTexts, swapLabel, wordsFor } from "./nested";
+import { lentTexts, partOfInstance, restsIn, swapLabel, wordsFor } from "./nested";
 import type { Others } from "./nested";
 import type { Spoke } from "./look-merge";
 import { textOf, toLabel } from "./naming";
+import { UNWRITTEN } from "./protocol";
 import { merge } from "./merge";
 import type { Decision, Relay } from "./merge";
 import { cover, foldSides, prune, settle, unfold, valueAt } from "./rules";
 import { seen } from "./says";
 import type { Seen } from "./says";
+import { boundIn } from "./tokens";
 
+/** What Figma starts a text in. */
+const START = { color: "#000000", "font-family": "Inter", "font-size": "12px", "font-weight": "400", "line-height": "normal" };
 export interface Input {
   contract: Contract;
   base: Base;
@@ -70,12 +76,20 @@ export interface Evaluation {
   ops: Op[];
   /** What Figma cannot be made to do. With one about its properties `ops` is empty; one about the look only says what was left out. */
   problems: string[];
+  /** What a designer did to the layers of the set that a person carries over to code (0470, 0471), each with where. */
+  hands: string[];
+  /** What the parts of the contract follow in code, in words (0472). */
+  followed?: string[];
+  /** Something in the set still has the name Figma gave it (0491). `hands` says what: nothing is made from such a set for the first time. */
+  unnamed?: true;
   edits: CodeEdit[];
   notCarried: { code: string[]; figma: string[] };
   /** The last agreed copy, moved forward for every fact the sides agree on now. */
   base: Base;
   /** Fields the tool learned after the contract was made, at rest on every side (0184): the part and the field. `base` holds them, and a copy without them is as good. */
   learned?: (readonly [part: string, field: string])[];
+  /** `base` as it was written before the tool kept what a hidden part had (0419): a copy that is this one is as good. */
+  older?: Base;
   /** What the contract takes from other sides. Once it is written, add these to `base.relayed` for the next look. */
   relays: Record<string, Relay>;
   /** What each token a variable of Figma's gives is worth on a layer that uses it, with the field it was read for (0077). */
@@ -133,23 +147,45 @@ export function evaluate(input: Input): Evaluation {
   // What is drawn as an option of the state property and is no state is a true/false prop (0198).
   input = { ...input, figma: input.figma && withStates(input.figma, facts, base, naming) };
   // A set this contract was never paired with took no part in what was agreed, so for
-  // everything Figma can show, the comparison with it starts from nothing.
-  const stranger = input.figma !== null && input.figma.nodeId !== base.figma.nodeId;
+  // everything Figma can show, the comparison with it starts from nothing. One made around the component it was paired with is that one, and so is what is left of one (0490).
+  const stranger = input.figma !== null && ![input.figma, ...input.figma.variants].some((one) => one.nodeId === base.figma.nodeId || own(base.figma.variants, one.nodeId) !== undefined);
   const agreed: Facts = new Map(Object.entries(base.facts).filter(([address]) => !stranger || !sidesFor(address, contract.props).includes("figma")));
   const why = noLook(input);
   const raw = why === undefined ? input.raw! : null;
   // From here on the component has the defaults the look shows where code writes none (0055).
   input = { ...input, code: input.code && seenDefaults(input.code, raw, restOf(contract)) };
-  const code = input.code ? readCode(input.code, facts, agreed, disabledProp, raw ? stateChanges(raw) : why) : null;
   // What the contract keeps in code (0054) is not looked for in Figma: a property with such a prop's name is another prop's, or a new one.
   const shown = (all: Iterable<[string, Value]>) => [...all].filter(([address]) => sidesFor(address, contract.props).includes("figma"));
-  const figma = input.figma ? readFigma(input.figma, new Map(shown(facts)), { ...base, facts: Object.fromEntries(shown(Object.entries(base.facts))) }, naming, disabledProp) : null;
+  const seen = raw ? stateChanges(raw) : {}, turning = input.code ? became(contract, input.code) : new Map<string, string>();
+  const renamed = input.code ? new Map([...renames(contract, input.code, raw, agreed, disabledProp), ...(input.allowDelete ? turning : [])]) : undefined;
+  const codeOf = (quiet: string[]) => (input.code ? readCode(input.code, facts, agreed, disabledProp, raw ? { ...seen, ...Object.fromEntries(quiet.map((state) => [state, true])) } : why, renamed) : null);
+  const figma = input.figma ? readFigma(input.figma, new Map(shown(facts)), { ...base, facts: Object.fromEntries(shown(Object.entries(base.facts))) }, naming, disabledProp, new Map(shown(codeOf([])?.facts ?? []))) : null;
+  // A state that looks as rest does by the contract does so in code where nothing changes in it: the two agree (0428), but where Figma was read and has the
+  // state no more: code has nothing to take out. A press is made with the pointer over the component, so one that looks as hover does changes nothing there either.
+  const whole = spaceOf(contract), asked = raw && contract.anatomy && countsOf(whole).count() <= COMBINATION_LIMIT;
+  const still = contract.states.filter((state) => asked && state !== "disabled" && !seen[state] && figma?.facts.has(addr("states", state)) !== false);
+  const theirs = still.length ? unfold(rulesOf(contract), whole) : new Map<string, string>(), says = (cell: Cell, part: string, field: string) => theirs.get(lookAddr(cell, part, field)) ?? RESTING[field];
+  const alike = (state: string, other: string, all = partsOf(contract.anatomy, "code")) => cells(whole).every((cell) => cell.state !== state || !shows(whole, "code", cell) || ((like: Cell) => all.every(({ name, fields }) => fields.every((field) => says(cell, name, field) === says(like, name, field))))({ ...cell, state: other }));
+  const quiet = still.filter((state) => alike(state, REST) || (state === "active" && contract.states.includes("hover") && alike(state, "hover")));
+  const code = codeOf(quiet);
   // And a prop it keeps in Figma is none of code's, also where code has one of that name.
   for (const prop of contract.props) if (keptOn(prop) === "figma") code?.names.delete(prop.name);
+  // Which component a slot is shown with is Figma's to say too (0168, 0552): the one whose instance stands in the layer that has its swap.
+  const within = (layer: RawLayer): RawLayer[] => [layer, ...(layer.children ?? []).flatMap(within)], stands = new Map<string, Pick<Part, "component" | "texts" | "styles">>();
+  const layers = figma && contract.props.some(slotOf) ? input.figma!.variants.flatMap((variant) => (variant.layer && !variant.pending ? within(variant.layer) : [])) : [];
+  for (const prop of figma ? contract.props.filter(slotOf) : []) {
+    const [at, label] = [addr("props", prop.name, "slot"), swapLabel(prop, naming)], layer = layers.find((one) => one.instance && one.swapProperty === label);
+    const its = layer && partOfInstance(layer.instance!, input.others);
+    if (its) figma!.facts.set(at, its.component!), stands.set(prop.name, its);
+    else figma!.cant.set(at, layer ? `the component "${layer.name}" shows has no contract in the folder` : `no layer of the set has the swap "${label}"`);
+    if (layer && !its && agreed.has(at)) figma!.hands.push(`Figma shows another component by default in "${layer.name}" than ${input.others?.contracts.get(slotOf(prop)!)?.name ?? slotOf(prop)}, and no contract in the folder is for it. Make one and sync takes it, or put the other back.`);
+  }
   const unread = { ...input.unread, ...(input.createFigma ? { figma: "there is no component set in Figma yet" } : {}) };
   const decisions = merge(agreed, { contract: { facts, cant: new Map() }, code, figma }, { allowDelete: input.allowDelete, unread, relayed: base.relayed, props: contract.props, ...(input.prefer ? { prefer: input.prefer } : {}) });
   const writes = (side: Side) => decisions.filter((d) => d.action === "write" && d.to.includes(side));
 
+  // How a variant with no name of its own looks is no news yet (0491): from here on the set is the component's own variants.
+  if (figma?.names.left) input = { ...input, figma: { ...input.figma!, variants: input.figma!.variants.filter((one) => figma.names.left!.every(([label, option]) => one.values[label] === option)) } };
   const none: FigmaNames = { axes: new Map(), props: new Map() };
   const set = figma ? input.figma : input.createFigma ? null : undefined;
   const names = figma ? figma.names : input.createFigma ? none : undefined;
@@ -159,6 +195,8 @@ export function evaluate(input: Input): Evaluation {
     errors: [],
     ops: [],
     problems: [],
+    hands: figma?.hands ?? [],
+    ...(figma?.names.waits ? { unnamed: true as const } : {}),
     edits: [],
     notCarried: { code: code?.notCarried ?? [], figma: figma?.notCarried ?? [] },
     base: nextBase({ ...base, facts: Object.fromEntries(agreed) }, decisions, set, names),
@@ -171,8 +209,9 @@ export function evaluate(input: Input): Evaluation {
     space: null,
     drawn: [],
   };
-  // Said once (0054): what the contract keeps on one side, the other side is not given.
-  for (const prop of contract.props) {
+  // Said once (0054): what the contract keeps on one side, the other side is not given. For a text that only an instance shows, Figma has the instance's own property (0167).
+  const elsewhere = contract.anatomy ? lentTexts(contract.anatomy.root, contract.props) : [];
+  for (const prop of contract.props.filter(({ name }) => !elsewhere.includes(name))) {
     for (const [kept, other] of [["code", "figma"], ["figma", "code"]] as const) {
       const options = typeof prop.only === "object" ? (prop.only[kept] ?? []) : [];
       const what = prop.only === kept ? "this prop" : options.length === 1 ? `the option "${options[0]}"` : options.length ? `${options.length} of its options` : undefined;
@@ -184,25 +223,57 @@ export function evaluate(input: Input): Evaluation {
   const changes = writes("contract").map((d) => ({ address: d.address, value: d.winner }));
   let next = changes.length ? applyFacts(contract, changes, naming) : contract;
   if (changes.length) {
+    // The part of a slot that another component is shown in now is that one's: with its words, and its options, which the look gives a value.
+    for (const { name, part } of partsOf(next.anatomy)) {
+      const its = part.slot !== undefined && changes.some((one) => one.address === addr("props", part.slot!, "slot")) ? stands.get(part.slot) : undefined;
+      for (const bag of its ? [(part.styles ??= {}), ...(next.when ?? []).map((rule) => rule.set[name] ?? {})] : []) for (const field of Object.keys(bag)) if (field.startsWith("prop:") || (field === "color" && !("color" in its!.styles!))) delete bag[field];
+      if (its) Object.assign(part, { texts: undefined, ...its, styles: { ...its.styles, ...part.styles } });
+    }
     // Rules about a prop, an option or a state that just went away go with it.
     const rules = rulesOf(next);
-    const kept = prune(rules, spaceOf(next), partsOf(next.anatomy).map((part) => part.name));
+    const kept = prune(rules, spaceOf(next), partsOf(next.anatomy));
     if (JSON.stringify(kept) !== JSON.stringify(rules)) next = withRules(next, kept);
   }
-  // Proposed once, with the parts: a true/false prop whose switch changes how what is there looks is drawn in Figma as a variant.
-  const turned = !next.anatomy && raw && input.code && code ? new Set(restyling(raw, input.code, disabledProp)) : new Set<string>();
-  const turns = (name: string) => turned.has(code?.names.get(name) ?? "");
-  if (next.props.some((prop) => typeName(prop.type) === "boolean" && turns(prop.name))) {
-    next = { ...next, props: next.props.map((prop) => (typeName(prop.type) === "boolean" && turns(prop.name) ? { ...prop, bindings: { ...prop.bindings, figma: { ...prop.bindings?.figma, kind: "VARIANT" as const } } } : prop)) };
-  }
+  // Proposed once, with the parts: a true/false prop whose switch changes how what is there looks is drawn in Figma as a variant. So is one that is new
+  // to a contract that exists (0476), where the set can have every combination that leaves.
+  const late = (prop: Contract["props"][number]) => typeName(prop.type) === "boolean" && (!next.anatomy || !contract.props.some((one) => one.name === prop.name));
+  const turned = raw && input.code && code && !input.written && next.props.some(late) ? new Set(restyling(raw, input.code, disabledProp)) : new Set<string>();
+  const turns = { ...next, props: next.props.map((prop) => (late(prop) && turned.has(code?.names.get(prop.name) ?? "") ? { ...prop, bindings: { ...prop.bindings, figma: { ...prop.bindings?.figma, kind: "VARIANT" as const } } } : prop)) };
+  if (turned.size && (!next.anatomy || (next.reach === undefined && ((space) => space.props.reduce((n, prop) => n * prop.options.length, 1 + space.states.length))(spaceOf(turns)) <= COMBINATION_LIMIT))) next = turns;
   // A prop the setup file calls a slot (0168): code's type does not say it, so it is true or false until here.
   const slots = new Map((input.code?.props ?? []).flatMap((prop) => (prop.slot === undefined ? [] : [[prop.name, prop.slot]])));
   const slot = (prop: Contract["props"][number]) => (prop.type === "boolean" ? slots.get(code?.names.get(prop.name) ?? "") : undefined);
   if (next.props.some(slot)) next = { ...next, props: next.props.map((prop) => ((id) => (id === undefined ? prop : { ...prop, type: { slot: id } }))(slot(prop))) };
   // A text that only a component in this one shows (0167) is kept in code: no property of a set reaches into an instance, whose own stands in the panel.
-  const lent = !next.anatomy && raw && input.code && code && input.others ? lentTexts(proposeAnatomy(raw, input.code, code.names, input.others).root, input.code, (name) => [...code.names].find(([, one]) => one === name)?.[0] ?? name) : [];
+  const lent = !next.anatomy && raw && input.code && code && input.others ? lentTexts(proposeAnatomy(raw, input.code, code.names, input.others).root, input.code.props, (name) => [...code.names].find(([, one]) => one === name)?.[0] ?? name) : [];
   if (lent.length) next = { ...next, props: next.props.map((prop) => (lent.includes(prop.name) && prop.only === undefined ? { ...prop, default: wordsFor(next, prop.name, naming), only: "code" } : prop)) };
-  result.errors = validateContract(next);
+  // The parts follow code's elements (0472). What the tool has just written has the ones the contract says.
+  const went = next.anatomy && raw && input.code && code && contract.bindings.code ? follow(next, input.code, raw, code.names, input.others, base.look?.tree, new Set([base.look?.code.styles ?? {}, ...(base.look?.code.when ?? []).map((rule) => rule.set)].flatMap((set) => Object.keys(set)))) : undefined;
+  if (went && !input.written) {
+    next = went.contract;
+    result.followed = went.said;
+    result.hands.push(...went.doubts);
+  }
+  next = loosen(next, contract, naming);
+  // And they follow a designer who tied a layer to a property (0477): the words it says, or whether it is shown. Where Figma has not followed code yet, code's word stands.
+  const waiting = new Set([...(base.look?.tree?.tied ?? []), ...(went?.tied ?? [])]);
+  const ties = next.anatomy && figma && input.figma && !stranger && !input.written ? [...tiesOf(input.figma, figma.names, partsOf(next.anatomy, "figma"))].filter(([name]) => name !== "root" && !waiting.has(name)) : [];
+  const plain = (name: string | undefined, type: "text" | "boolean") => next.props.some((prop) => prop.name === name && typeName(prop.type) === type && !isSwitch(prop));
+  for (const [name, { text, visible }] of ties) {
+    const { part } = partsOf(next.anatomy).find((one) => one.name === name)!;
+    const [says, shows] = [plain(text, "text") && part.text !== undefined && (typeof part.text === "string" || part.text.prop !== text), plain(visible, "boolean") && part.visible?.prop !== visible];
+    if ((says && typeof part.text === "object") || (shows && part.visible)) result.hands.push(`Figma ${says ? `gives ${name} the words of "${text}"` : `shows ${name} by "${visible}"`}, and the contract and code ${says ? `those of "${(part.text as { prop: string }).prop}"` : `by "${part.visible!.prop}"`}. Change it in code, or put the layer back.`);
+    else if (says || shows) {
+      const turn = (one: Part, at: string): Part => (at === name ? { ...(shows && { visible: { prop: visible! } }), ...one, ...(says && { text: { prop: text! } }) } : { ...one, ...(one.parts && { parts: Object.fromEntries(Object.entries(one.parts).map(([key, inner]) => [key, turn(inner, key)])) }) });
+      next = { ...next, anatomy: { ...next.anatomy!, root: turn(next.anatomy!.root, "root") } };
+      (result.followed ??= []).push(`${name}: Figma ${says ? `gives it the words of "${text}"` : `shows it by "${visible}"`} now`);
+      waiting.add(name);
+    }
+  }
+  if (waiting.size && next.anatomy) next = withRules(next, prune(rulesOf(next), spaceOf(next), partsOf(next.anatomy)));
+  // What a new part of another component is given has no value yet: the look gives it one.
+  result.errors = validateContract(next.anatomy && (went?.said.length || stands.size) ? { ...next, anatomy: JSON.parse(JSON.stringify(next.anatomy, (_, value) => value ?? undefined)) } : next);
+  if (result.errors.length && turning.size && !input.allowDelete) result.errors = [...turning].map(([name, of]) => `${of} is a true/false prop in code now, and a text here. dsc sync --apply --allow-delete takes the text out, and ${name} stands for the prop from then on`);
   if (result.errors.length) return result;
   const after = contractFacts(next, naming);
   result.errors = clashes(after, disabledProp);
@@ -214,6 +285,7 @@ export function evaluate(input: Input): Evaluation {
     const alone = d.action === "write" && d.from.length === 1 && d.from[0] === "contract" && d.winner !== undefined;
     if (alone && after.get(d.address) !== d.winner) [d.action, d.to] = ["none", []];
   }
+  for (const [name, now] of renamed ?? []) (result.followed ??= []).push(`prop ${name}: in code it is ${now} now, and was ${contract.props.find((prop) => prop.name === name)!.bindings?.code?.prop ?? name}`);
 
   let want: Facts | null = null;
   if (figma) {
@@ -222,14 +294,32 @@ export function evaluate(input: Input): Evaluation {
       if (d.winner === undefined) want.delete(d.address);
       else want.set(d.address, d.winner);
     }
+    // How a prop that comes new is drawn is the look's to say, and no fact of code's: a set that is there gets it as a variant in the same write (0476).
+    for (const [address, value] of after) if (value === "VARIANT" && address.endsWith("/figma/kind") && !facts.has(address)) want.set(address, value);
   } else if (input.createFigma) {
     want = new Map([...after].filter(([address]) => sidesFor(address, next.props).includes("figma")));
   }
-  if (want) Object.assign(result, planFigma(input.figma, figma?.names ?? null, want, naming, next.name));
+  if (want) {
+    const { late, ...plan } = planFigma(input.figma, figma?.names ?? null, want, naming, next.name);
+    Object.assign(result, plan);
+    if (late) result.hands.push(late);
+  }
+  // Another component in a slot is a new default of the set's own property (0552).
+  for (const prop of figma && !result.problems.length ? next.props.filter(slotOf) : []) {
+    const now = writes("figma").find((d) => d.address === addr("props", prop.name, "slot"))?.winner, other = input.others?.contracts.get(String(now)), id = other?.bindings.figma?.nodeId;
+    if (now !== undefined && (id === undefined || prop.bindings?.figma?.open)) result.problems.push(`${prop.name} is to be shown with ${other?.name ?? now}${id === undefined ? ", which has no set in Figma" : ": put an instance of it in that slot of the set by hand"}`);
+    else if (now !== undefined) result.ops.push({ op: "setDefault", name: swapLabel(prop, naming), kind: "INSTANCE_SWAP", default: id!, of: other!.name });
+  }
   // With no property for Figma to hold, a look is still something to draw: an icon, which others show as an instance (0170).
   if (input.createFigma && next.anatomy && !result.ops.length && !result.problems.length) result.ops = [{ op: "create", name: next.name, axes: [], props: [] }];
   if (code) result.edits = planCode(decisions, code, after, disabledProp).map((edit) => (edit.kind === "addProp" && next.props.some((prop) => slotOf(prop) && (prop.bindings?.code?.prop ?? prop.name) === edit.prop) ? { ...edit, slot: true as const } : edit));
-  decideLook({ input, next, facts, raw, why: code ? (why ?? "") : (unread.code ?? "not read"), code, figma, stranger, unread }, result);
+  // A prop that a part goes by, and that code takes and does nothing with (0477), is a person's to use.
+  for (const { name: prop, unused } of input.code?.props ?? []) for (const { name, part } of unused && !input.written ? partsOf(next.anatomy, "code") : []) {
+    const by = (key: string | undefined) => key !== undefined && code?.names.get(key) === prop;
+    if (by(part.visible?.prop)) result.edits.push({ kind: "manual", text: `show ${name} only where ${prop} is given: the component takes it and does not use it yet` });
+    for (const [its, said] of Object.entries({ words: part.text, ...part.texts })) if (typeof said === "object" && by(said.prop)) result.edits.push({ kind: "manual", text: `show ${prop} as the ${its} of ${name}: the component takes it and does not use it yet` });
+  }
+  decideLook({ input, next, facts, raw, why: code ? (why ?? "") : (unread.code ?? "not read"), code, figma, stranger, unread, ...(went && { went: input.written ? { ...went, moved: [], tied: [] } : went }) }, result);
   return result;
 }
 
@@ -290,6 +380,8 @@ interface LookSides {
   figma: FigmaReading | null;
   stranger: boolean;
   unread: Partial<Record<Side, string>>;
+  /** What the parts of the contract followed in code (0472). */
+  went?: Followed;
 }
 
 /**
@@ -297,10 +389,10 @@ interface LookSides {
  * middle, puts what the contract takes into its rules, plans the drawing in Figma, leaves code its
  * changes as lines to do by hand, and moves each side's last agreed copy. Adds all of it to `result`.
  */
-function decideLook({ input, next, facts, raw, why, code, figma, stranger, unread }: LookSides, result: Evaluation): void {
+function decideLook({ input, next, facts, raw, why, code, figma, stranger, unread, went }: LookSides, result: Evaluation): void {
   const { base, contract } = input;
   // A contract with no parts yet gets them proposed: from code where it names a component there, else from the layers of its set in Figma.
-  const fromCode = !next.anatomy && raw && code && input.code ? proposeAnatomy(raw, input.code, code.names, input.others) : undefined;
+  const fromCode = !next.anatomy && raw && code && input.code ? proposeAnatomy(raw, input.code, code.names, input.others, new Set(next.props.filter((prop) => prop.type === "boolean" && prop.bindings?.figma?.kind === "VARIANT").map((prop) => prop.name))) : undefined;
   const drawn = !next.anatomy && !contract.bindings.code && input.figma && figma ? proposeFromFigma(input.figma, figma.names, input.others) : undefined;
   const proposed = fromCode ?? drawn?.anatomy;
   const anatomy = next.anatomy ?? proposed;
@@ -310,20 +402,12 @@ function decideLook({ input, next, facts, raw, why, code, figma, stranger, unrea
   const filled = next.props.map((prop) => ((one) => (one && prop.type === "boolean" ? { ...prop, type: { slot: one.slot }, bindings: { ...prop.bindings, figma: { ...prop.bindings?.figma, ...(one.open && { open: true as const }), ...(one.swap === swapLabel({ ...prop, bindings: { figma: { ...(one.open && { open: true }) } } }, input.naming) ? {} : { swap: one.swap }) } } } : prop))(swaps.get(prop.name)));
   // One that no property shows is a prop of its own, always given (0196).
   const given = [...swaps].filter(([name]) => !next.props.some((prop) => prop.name === name)).map(([name, { slot, swap, open }]): Prop => ({ name, type: { slot }, default: true, bindings: { figma: { kind: "INSTANCE_SWAP", swap, ...(open && { open }) }, code: { prop: name } } }));
-  const start: Contract = proposed ? { ...next, props: [...filled, ...given], anatomy: proposed } : next;
+  const start: Contract = proposed ? { ...next, props: [...filled, ...given, ...(drawn?.lent ?? [])], anatomy: proposed } : next;
   // The instance swap of a slot is carried with its part.
   const known = new Set(start.props.flatMap((prop) => (slotOf(prop) ? [`${swapLabel(prop, input.naming)}: ${prop.bindings?.figma?.open ? "a slot" : "an instance-swap"} property`] : [])));
   result.notCarried.figma = result.notCarried.figma.filter((line) => !known.has(line));
-  const space = spaceOf(start);
-  // Every combination is laid out below, so more than the limit are not: 17,280 ended a run with the heap full. It is said, with what multiplies.
-  // Where something is kept on one side (0054), they are each side's own, less those both show.
-  const split = space.props.some((prop) => prop.sides);
-  const per = (side: Spoke | "both") => space.props.map((prop): [string, number] => [prop.name, (side === "both" ? prop.sides?.code.filter((option) => prop.sides!.figma.includes(option)) : prop.sides?.[side] ?? prop.options)?.length ?? prop.options.length]);
-  // Within a reach (0056) an option only Figma has is no step away from rest.
-  const free = space.props.map((prop) => 1 + (prop.sides?.figma.filter((option) => !prop.sides!.code.includes(option)).length ?? 0));
-  const times = (side: Spoke | "both", reach: number) => awayCounts(per(side).map(([, options]) => options), side === "figma" ? free : []).slice(0, reach + 1).reduce((n, some) => n + some, 0);
-  const [reach, counted] = [space.reach ?? Infinity, (reach: number) => (times("code", reach) + (split ? times("figma", reach) - times("both", reach) : 0)) * (1 + space.states.length)];
-  const count = counted(reach);
+  // Every combination is laid out below, so more than the limit are not. It is said, with what multiplies.
+  const space = spaceOf(start), { split, per, times, count: counted } = countsOf(space), [reach, count] = [space.reach ?? Infinity, counted()];
   const factors = (side: Spoke) => per(side).filter(([, options]) => !split || options > 1).map(([name, options]) => `${name} ${options}`).join(" × ");
   const within = `at most ${reach} ${reach === 1 ? "prop" : "props"} away from rest`;
   const inStates = (space.states.length ? `, each at rest and in ${space.states.length} ${space.states.length === 1 ? "state" : "states"}` : "") + (space.reach === undefined ? "" : `, with ${within}`);
@@ -362,30 +446,56 @@ function decideLook({ input, next, facts, raw, why, code, figma, stranger, unrea
   const addresses = all.flatMap((cell) => flat.flatMap((part) => part.fields.map((field) => lookAddr(cell, part.name, field))));
   const rules = rulesOf(start);
   const said = unfold(rules, space);
-  const k = raw && code && input.code ? codeLook(raw, anatomy, space, input.code, code.names, input.disabledProp, input.others) : null;
+  // A component in this one may have got a prop since its part was made (0490): each side is asked for that too.
+  const asked: Anatomy = JSON.parse(JSON.stringify(anatomy));
+  for (const { part } of partsOf(asked)) for (const [field, rest] of restsIn(part, input.others)) (part.styles ??= {})[field] ??= rest;
+  const k = raw && code && input.code ? codeLook(raw, asked, space, input.code, code.names, input.disabledProp, input.others, went?.tree.gone) : null;
   if (k) result.seen = k.seen;
-  // Where Figma's border takes no room, it is an outline for a part that has no look yet, and for one that has an outline and no border (0191).
-  const shown = (part: string, field: string) => all.some((cell) => ((at) => [said.get(at), k?.facts.get(at)].some((value) => value !== undefined && value !== RESTING[field]))(lookAddr(cell, part, field)));
-  const looked = (part: string) => [rules.styles, ...rules.when.map((rule) => rule.set)].some((set) => Object.keys(set[part] ?? {}).length > 0);
-  const ringed = new Set(flat.filter(({ name }) => !WIDTHS.some((field) => shown(name, field)) && (shown(name, "outline-width") || (!k && !looked(name)))).map(({ name }) => name));
-  const f = figma && input.figma ? figmaLook(input.figma, figma.names, anatomy, space, input.file ?? { variables: [], fonts: {} }, input.others, ringed) : null;
+  // What each side last agreed to, also on a prop of a component in this one that the contract does not say yet (0490). A set this contract was
+  // never paired with agreed to nothing. A part that had a layer then, and has none in any variant now, is one a designer took out (0469).
+  const nothing = (): Rules => ({ styles: {}, when: [] });
+  const wasCode = unfold(prune(base.look?.code ?? nothing(), space, partsOf(asked)), space);
+  const wasFigma = stranger ? new Map<string, string>() : unfold(prune(base.look?.figma ?? nothing(), space, partsOf(asked)), space);
+  // Where Figma's border takes no room, it is an outline, or lines that are inner shadows (0191, 0554): in every combination of a part that has no look yet, or that has such somewhere and
+  // a border nowhere, and else in each that has such and no border. That is told by what was agreed with Figma, else by the contract, else by code: a border that came since is not Figma's.
+  const partKey = (cell: Cell, part: string) => addr(variantKey(cell.values), cell.state, part);
+  const ringed = new Set(flat.flatMap(({ name }) => {
+    const words = (cell: Cell, field: string) => ((at) => [wasFigma, said, k?.facts].flatMap((one) => one?.get(at) ?? []))(lookAddr(cell, name, field));
+    const bare = all.filter((cell) => WIDTHS.every((field) => (words(cell, field)[0] ?? "0px") === "0px")), lined = bare.filter((cell) => words(cell, "outline-width").some((one) => one !== "0px") || words(cell, "box-shadow").some((one) => one.includes("inset")));
+    return (bare.length === all.length && (lined.length || (!k && ![rules.styles, ...rules.when.map((rule) => rule.set)].some((set) => Object.keys(set[name] ?? {}).length))) ? all : lined).map((cell) => partKey(cell, name));
+  }));
+  // Where a look can be said in two ways, the contract's word stands if it is one of them (0211), and else what was last agreed: a side that still
+  // has that has not moved, also where the contract has (0245). Where the contract says nothing yet, so does the word the other side has.
+  const told = (was: Map<string, string>, theirs?: Map<string, string>) => (at: string, now: string | undefined, other: string) => said.get(at) !== now && [said.get(at), was.get(at), said.has(at) ? undefined : theirs?.get(at)].includes(other);
+  const f = figma && input.figma ? figmaLook(input.figma, figma.names, asked, space, input.file ?? { variables: [], fonts: {} }, input.others, ringed, new Set([...wasFigma.keys()].map((at) => lookParts(at)!.part)), stranger ? {} : base.figma.variants, new Set([...(stranger ? [] : (base.look?.tree?.moved ?? [])), ...(went?.moved ?? [])]), new Set([...(stranger ? [] : (base.look?.tree?.tied ?? [])), ...(went?.tied ?? [])]), told(wasFigma, k?.facts), (name) => ((prop) => (prop?.only === "code" && typeof prop.default === "string" && prop.default !== defaultFor(name, "text", [], input.naming) ? prop.default : undefined))(start.props.find((prop) => prop.name === name))) : null;
   if (f) [result.nodes, result.stood] = [new Map(f.nodes), f.stood];
+  // A layer someone adds to a set after the contract was held against it is said until the contract has a part for it. Those there were before are not (0471).
+  const extra = stranger ? undefined : base.look?.extra, sees = (line: string, at: string[]) => void result.hands.push(line.replace("\n", `${((where) => (where === "every combination" ? "" : ` (${where})`))(cover(at, space))}. `));
+  for (const [line, at] of f?.told ?? []) sees(line, at);
+  for (const [key, at] of f?.extra ?? []) if (extra && !extra.includes(key)) sees(`Figma has a new layer in ${key.split("/")[0]}, "${key.slice(key.indexOf("/") + 1)}", and code has no element for it\nAdd one in code and a part for it in the contract, or, where code need not have it, a part with "only": "figma" alone.`, at);
+  // A color is worth what its variable says, which a layer may not show: a text's paint stays at full opacity whatever the variable's is (0431).
+  // Of the variables with the token's name it is one this set is bound to, in the first mode whose red, green and blue the layer shows.
+  const used = boundIn(input.figma ? [input.figma] : []), solid = (one: Rgba) => color({ ...one, a: 1 });
+  const tint = (token: string, plain: Rgba): string => color((input.file?.variables ?? []).filter((one) => used.has(one.id) && tokenOf(one) === token)
+    .flatMap((one) => (one.modes ?? []).flatMap(({ value }) => (typeof value === "object" ? [{ r: value.r * 255, g: value.g * 255, b: value.b * 255, a: value.a }] : []))).find((one) => solid(one) === solid(plain)) ?? plain);
   for (const [at, plain] of f ? f.worth : []) {
     const [value, field] = [f!.facts.get(at)!, lookParts(at)!.field];
-    if (isToken(value)) result.worth[tokenId(value)] ??= [field, plain];
-    else for (const [n, { token, sized }] of shadowsOf(value)!.entries()) {
-      if (token !== undefined) result.worth[token] ??= ["color", color(shadowsOf(plain)![n]!.color)];
+    if (isToken(value)) result.worth[tokenId(value)] ??= [field, ((shows) => (shows ? tint(tokenId(value), shows) : plain))(colorOf(plain))];
+    const [ours, shown] = [value, plain].map((one) => (isToken(value) ? [] : (backgroundsOf(one) ?? []).flatMap((back) => ("stops" in back ? back.stops : []))));
+    for (const [n, { token }] of ours!.entries()) if (token !== undefined) result.worth[token] ??= ["color", tint(token, shown![n]!.color)];
+    for (const [n, { token, sized }] of isToken(value) ? [] : (shadowsOf(value) ?? []).entries()) {
+      if (token !== undefined) result.worth[token] ??= ["color", tint(token, shadowsOf(plain)![n]!.color)];
       for (const [gauge, id] of Object.entries(sized ?? {})) result.worth[id] ??= ["outline-width", px(shadowsOf(plain)![n]![gauge as Gauge])];
     }
   }
-  const partKey = (cell: Cell, part: string) => addr(variantKey(cell.values), cell.state, part);
   // A part whose layer a variant does not have is not displayed there (0078). Where the contract, or else code, says the same, that is
   // agreement: Figma has no word on the rest of the part there, and no layer is made for it. Said once.
+  // So is what is in such a part (0469): it has no layer to stand in, and the contract says nothing of it there.
   const gone = new Set<string>();
   for (const cell of f ? all : []) {
-    for (const { name } of flat) {
+    for (const { name, parent } of flat) {
       const at = lookAddr(cell, name, "display");
-      if (f!.undrawn.has(partKey(cell, name)) && f!.facts.get(at) === "none" && (said.get(at) ?? k?.facts.get(at)) === "none") gone.add(`${cellKey(cell)}\0${name}`) && f!.undrawn.delete(partKey(cell, name));
+      if (f!.undrawn.has(partKey(cell, name)) && (gone.has(`${cellKey(cell)}\0${parent}`) || (f!.facts.get(at) === "none" && (said.get(at) ?? k?.facts.get(at)) === "none"))) gone.add(`${cellKey(cell)}\0${name}`) && f!.undrawn.delete(partKey(cell, name));
     }
   }
   const absent = (at: string) => ((p) => p !== undefined && p.field !== "display" && gone.has(`${p.cell}\0${p.part}`))(lookParts(at));
@@ -403,46 +513,106 @@ function decideLook({ input, next, facts, raw, why, code, figma, stranger, unrea
   // Nor is it held as a picture there: the browser has nothing to show beside it (0228).
   for (const at of hidden) f!.facts.set(at, "none"), result.nodes.delete(lookParts(at)!.cell);
 
-  // What each side last agreed to. A set this contract was never paired with agreed to nothing.
-  const nothing = (): Rules => ({ styles: {}, when: [] });
-  const wasCode = unfold(prune(base.look?.code ?? nothing(), space, names), space);
+  // Until the contract says it, the part stands at what was last agreed, else at that component's own default. Where no copy has a word on it, both are from before the prop, and each side
+  // stood there too: it has changed what it has now, or is behind a contract that says another. While Figma has no such property and code is at rest, nothing is said.
+  const [later, stands] = [[] as (readonly [string, string])[], new Map<string, [now: string, rest: string]>()];
+  for (const { name, part, fields } of flat) for (const [field, rest] of restsIn(part, input.others)) {
+    const [at, its] = [all.map((cell) => lookAddr(cell, name, field)), fields.includes(field)];
+    const had = at.flatMap((one) => wasCode.get(one) ?? wasFigma.get(one) ?? [])[0], was = had ?? rest;
+    if (!its && f && at.every((one) => !f.facts.has(one) && (k?.facts.get(one) ?? was) === was)) continue;
+    for (const one of at) if (!said.has(one)) stands.set(one, [was, rest]);
+    if (!its) at.forEach((one) => said.set(one, was)), (fields as string[]).push(field), addresses.push(...at), ((rules.styles[name] ??= {})[field] = was), later.push([name, field]);
+    if (had === undefined) for (const [copy, side] of [[base.look?.code, wasCode], [stranger ? undefined : base.look?.figma, wasFigma]] as const) if (copy?.styles[name]) for (const one of at) if (!its || said.get(one) !== rest) side.set(one, rest);
+  }
   // A length code was laid out at a hair off what the contract says, or else what was last agreed, is that one (0192). Zero is nothing, not little.
   // So is one within a pixel that this machine could only measure in another font (0218).
   const near = (one: string, other: string | undefined, by = HAIR) => ((a, b) => !!a && !!b && Math.abs(a - b) <= by + 1e-9)(pxOf(one), pxOf(other ?? ""));
   for (const [at, value] of k?.facts ?? []) {
-    const same = LAID.has(lookParts(at)?.field ?? "") || k!.rough.has(at) ? [said.get(at), wasCode.get(at)].find((one) => near(value, one, k!.rough.has(at) ? 1 : HAIR)) : undefined;
+    const [field, agreed] = [lookParts(at)?.field ?? "", [said.get(at), wasCode.get(at)]];
+    const same = LAID.has(field) || k!.rough.has(at) ? agreed.find((one) => near(value, one, k!.rough.has(at) ? 1 : HAIR)) : undefined;
     if (same !== undefined) k!.facts.set(at, same);
   }
-  // Where a look can be said in two ways, the contract's word stands if it is one of them (0211), and else what was last agreed: a side that still
-  // has that has not moved, also where the contract has (0245).
-  const told = (facts: Map<string, string>, also: Map<string, string>, was: Map<string, string>) => {
-    for (const [at, other] of also) if (said.get(at) !== facts.get(at) && [said.get(at), was.get(at)].includes(other)) facts.set(at, other);
-  };
-  if (k) told(k.facts, k.also, wasCode);
-  const wasFigma = stranger ? new Map<string, string>() : unfold(prune(base.look?.figma ?? nothing(), space, names), space);
-  if (f) told(f.facts, f.also, wasFigma);
-  // A variable that is another's alias says that one's token too (0252): where that is what the contract says, or was agreed, it stands.
-  const alias = unaliased(input.file ?? { variables: [], fonts: {} });
-  for (const [at, value] of [...(f?.facts ?? []), ...(f?.also ?? [])]) ((to) => to !== undefined && said.get(at) !== f!.facts.get(at) && f!.facts.set(at, to))([said.get(at), wasFigma.get(at)].find((one) => alias(value, one)));
-  // An order Figma reads as `auto` is the contract's where that order, cut to the parts Figma has, is their own (0251).
-  const ownOrder = (box: string) => partsOf(contract.anatomy, "figma").filter((one) => one.parent === box).map((one) => one.name);
-  for (const [at, value] of f?.facts ?? []) if (value === "auto" && lookParts(at)?.field === Z_ORDER && said.get(at)?.split(" ").filter((name) => ownOrder(lookParts(at)!.part).includes(name)).join() === ownOrder(lookParts(at)!.part).join()) f!.facts.set(at, said.get(at)!);
+  // How an underline is drawn is asked of a side only where its text has one (0433).
+  const unlined = (side: { facts: Map<string, string> } | null, at: string) => ((p) => p !== undefined && (UNDERLINE as readonly string[]).includes(p.field) && side?.facts.get(at.slice(0, -p.field.length) + "text-decoration-line") !== "underline")(lookParts(at));
+  // Where Figma has come to one of code's two words, code says that one, and nothing is asked of it (0533).
+  const words = (also: Also | undefined) => [...(also ?? [])].flatMap(([at, said]) => [said].flat().map((one) => [at, one] as const));
+  const news = (at: string) => (wasFigma.has(at) && ![f?.facts.get(at), f?.also.get(at)].flat().includes(wasFigma.get(at)) ? f?.facts.get(at) : undefined);
+  for (const [at, other] of words(k?.also)) if (news(at) === other || (news(at) !== k!.facts.get(at) && told(wasCode)(at, k!.facts.get(at), other))) k!.facts.set(at, other);
+  for (const [at, other] of words(f?.also)) if (told(wasFigma, k?.facts)(at, f!.facts.get(at), other)) f!.facts.set(at, other);
+  for (const side of [k, f]) for (const at of [...(side?.facts.keys() ?? [])]) if (unlined(side, at)) side!.facts.delete(at);
+  /** A length in pixels, a token's too where code knows the token. */
+  const long = (value: string): number | undefined => pxOf(isToken(value) ? (raw?.tokens[tokenId(value)]?.resolved ?? "") : value);
+  // Figma binds no variable to how thick an underline is and how far off. One worth what the contract's token is, with no note that it was written for it, is given that (0433).
+  for (const [at, value] of f?.facts ?? []) if (/\/text-(decoration-thickness|underline-offset)$/.test(at)) ((ours) => isToken(ours) && long(ours) !== undefined && long(ours) === pxOf(value) && f!.facts.delete(at) && f!.cant.set(at, UNWRITTEN))(said.get(at) ?? "");
+  // One drawing can be written in many ways. A side whose drawing draws what the contract's does has the contract's (0425).
+  for (const { name, part } of flat.filter((one) => one.kind === "icon")) for (const cell of all) {
+    const at = lookAddr(cell, name, "drawing"), [ours, markup] = [said.get(at) ?? "auto", (word: string) => (word === "auto" ? part.svg : word)];
+    const box = ["width", "height"].map((field) => long(said.get(lookAddr(cell, name, field)) ?? k?.facts.get(lookAddr(cell, name, field)) ?? "") ?? 0) as [number, number];
+    for (const facts of [k?.facts, f?.facts, wasCode, wasFigma]) ((its) => its !== undefined && its !== ours && sameShapes(markup(its), markup(ours), box[0] && box[1] ? box : undefined) && facts!.set(at, ours))(facts?.get(at));
+  }
+  // A designer's drawing is the one it was agreed to be, for as long as its shapes are what they were (0461). Of one that was never agreed on, nothing
+  // here reads a path, and the same shapes can be written in many ways: it is the contract's where the two change in the same combinations (0417), and
+  // the one at the first of the others stands for the part's own. One the tool made and a person changed is another drawing.
+  const pens = f?.sketched.size ? flat.filter((one) => one.kind === "icon") : [], penned = stranger ? {} : (base.look?.drawn ?? {});
+  const markIn = (part: Part) => (word: string) => markOf(word === "auto" ? part.svg : word);
+  for (const { name, part } of pens) {
+    const mark = markIn(part), places = all.map((cell) => lookAddr(cell, name, "drawing")).filter((at) => f!.sketched.has(at)), known = penned[name] ?? {};
+    const words = [...new Set(places.flatMap((at) => [said.get(at) ?? "auto", wasFigma.get(at) ?? "auto"]))].map((word) => [word, known[mark(word)]] as const);
+    // One drawing exported from several variants can be written another way in each: the first of them stands for all.
+    for (const [i, at] of places.entries()) ((print) => ((as) => as !== undefined && f!.facts.set(at, f!.facts.get(as)!))(print && places.slice(0, i).find((one) => ((its) => its !== undefined && samePrint(its, print))(f!.sketched.get(one)!.print))))(f!.sketched.get(at)!.print);
+    const held = places.flatMap((at) => {
+      const [{ print, edited }, mine] = [f!.sketched.get(at)!, said.get(at) ?? "auto"];
+      const was = print === undefined ? undefined : words.filter(([, of]) => of !== undefined && samePrint(of, print)).map(([word]) => word);
+      if (was?.length) f!.facts.set(at, was.includes(mine) ? mine : was[0]!);
+      // Where the sides agreed on a drawing here and no print of one is known, the one that stood here was the tool's, and a person has put another in its place.
+      return was?.length || edited || (print !== undefined && (known[mark(mine)] !== undefined || (wasFigma.has(at) && base.look?.tree !== undefined))) ? [] : [[at, f!.facts.get(at)!, mine] as const];
+    });
+    const [theirs, ours] = [new Map<string, Set<string>>(), new Map<string, Set<string>>()];
+    for (const [, its, mine] of held) theirs.set(its, (theirs.get(its) ?? new Set()).add(mine)), ours.set(mine, (ours.get(mine) ?? new Set()).add(its));
+    const first = held.find(([, , mine]) => mine === "auto")?.[1];
+    for (const [at, its, mine] of held) f!.facts.set(at, theirs.get(its)!.size === 1 && ours.get(mine)!.size === 1 ? mine : its === first ? "auto" : its);
+  }
+  // A variable that is another's alias says that one's token too (0252): where that is what the contract says, or was agreed, it stands, and the last
+  // agreed copy keeps the layer's own word. A layer bound to such a variable since then is a change in Figma like any other (0482).
+  const [alias, kept, folded] = [unaliased(input.file ?? { variables: [], fonts: {} }), stranger ? undefined : base.look?.tied, new Set<string>()];
+  const tied = unfold(prune(kept ?? nothing(), space, flat), space);
+  for (const [at, value] of [...(f?.facts ?? []), ...words(f?.also)]) {
+    const to = said.get(at) === f!.facts.get(at) ? undefined : [said.get(at), wasFigma.get(at)].find((one) => alias(value, one));
+    if (to !== undefined && (!kept || !wasFigma.has(at) || tied.get(at) === value)) f!.facts.set(at, to), tied.set(at, value), folded.add(`${value} for ${to}`);
+    else if (value === said.get(at)) tied.delete(at);
+  }
+  if (folded.size) result.notCarried.figma.push(`the contract's token is kept where a layer has a variable that takes its value from that token's (${[...folded].sort().join(", ")}): in another mode the two can differ`);
+  // An order says how what shows stands: cut to the parts a side has (0251) and displays (0424), one that says there what the contract's says is the
+  // contract's, and the parts' own order is `auto`.
+  for (const [side, of] of [[k, "code"], [f, "figma"]] as const) for (const box of side ? new Set(flat.map((one) => one.parent)) : []) {
+    // One that Figma paints on its parent's frame (0256) has no layer to stand in an order.
+    const mine = partsOf(anatomy, of).filter((one) => box !== undefined && one.parent === box && !(of === "figma" && one.part.bindings?.figma?.layer === ".")).map((one) => one.name);
+    for (const cell of mine.length ? all : []) {
+      const [at, there] = [lookAddr(cell, box!, Z_ORDER), mine.filter((name) => side!.facts.get(lookAddr(cell, name, "display")) !== "none")];
+      const cut = (order: string) => (order === "auto" ? there : order.split(" ").filter((name) => there.includes(name))).join();
+      const [has, stands] = [side!.facts.get(at), [said.get(at), "auto"]];
+      const same = has === undefined ? undefined : stands.find((one) => one !== undefined && cut(one) === cut(has));
+      if (same !== undefined) side!.facts.set(at, same);
+    }
+  }
   // The width a root that fills is shown at (0050) has two sides, the contract and Figma. Code is mounted in a box of that width and has no word
   // on it. Whether the root is as wide as `want` in the mount of that combination: undefined where its box was not given that width, else true,
   // or how it is not. This is the one place a laid-out width is held against a declared one, a token's length too.
   const fits = (shown: string, want: string): string | true | undefined => {
     const at = k?.widths.get(shown);
     if (!at || at.told !== want) return undefined;
-    const wide = pxOf(isToken(want) ? (raw?.tokens[tokenId(want)]?.resolved ?? "") : want);
+    const wide = long(want);
     if (wide === undefined) return "the token gives no length";
     return (at.laid !== undefined && Math.abs(at.laid - wide) <= LAID_STEP) || `the component is ${at.laid === undefined ? "of no width the browser gives" : px(at.laid)} wide in a box that wide`;
   };
   // Where the contract has no word on it yet, it starts at none: code has none to give.
   const unsaid = addresses.filter((at) => !said.has(at) && lookParts(at)?.field === SHOWN_WIDTH);
   for (const at of unsaid) said.set(at, "none");
-  // The setup file's width is the first value, where the parts are proposed from code and code's root fills. A look rendered at another width
-  // takes it for now. One rendered at it keeps it where the component is that wide in every combination. Else none is declared, and that is said.
-  const firsts = fromCode && input.first !== undefined ? all.map((cell) => lookAddr(cell, "root", SHOWN_WIDTH)).filter((_, i) => k?.facts.get(lookAddr(all[i]!, "root", "width")) === "fill") : [];
+  // The setup file's width is the first value, where the parts are proposed from code and code's root fills, or where code's root begins to (0563).
+  // A look rendered at another width takes it for now. One rendered at it keeps it where the component is that wide in every combination. Else none
+  // is declared, and that is said.
+  const begins = (at: string) => said.has(at) && said.get(at) !== "fill" && wasCode.has(at) && wasCode.get(at) !== "fill";
+  const firsts = input.first === undefined ? [] : all.flatMap((cell) => ((wide, at) => (k?.facts.get(wide) === "fill" && (fromCode || (begins(wide) && said.get(at) === "none")) ? [at] : []))(lookAddr(cell, "root", "width"), lookAddr(cell, "root", SHOWN_WIDTH)));
   const unfit = firsts.map((at) => fits(at, input.first!)).find((how) => typeof how === "string");
   if (unfit !== undefined) result.unfit = `root: the setup file gives a width of ${input.first} (code.width), and ${unfit}, so no width is declared for it`;
   else for (const at of firsts) said.set(at, input.first!);
@@ -489,33 +659,80 @@ function decideLook({ input, next, facts, raw, why, code, figma, stranger, unrea
       if (!shown.length) unseen.push(name);
     }
   }
+  // So it is with a state the last agreed copy says nothing of (0536), where code has no look of its own for it, or has the part of a designer's that this
+  // run has written: pressed, a component shows what hover does, and the pointer is over it.
+  const added = (state: string, name = addr("states", state)) => state !== REST && base.facts[name] === undefined && base.look?.code.when.every((rule) => rule.if.state !== state) && (!code?.facts.has(name) || base.relayed?.[name]?.from.join() === "figma");
+  for (const cell of all.filter((one) => added(one.state))) for (const { name, fields } of flat) for (const field of fields) ((at) => k?.facts.has(at) && wasCode.set(at, k.facts.get(at)!))(lookAddr(cell, name, field));
+  // What nobody sees has no look (0419): a side that does not display a part, or a box it is in, says nothing of it there but that. A designer changes
+  // what shows, and the hidden copies in the other variants stay as they were.
+  const parentOf = new Map(flat.map((one) => [one.name, one.parent]));
+  const hiddenIn = (shown: (at: string) => string | undefined): Set<string> => {
+    const out = new Set<string>();
+    // A box comes before what is in it.
+    for (const cell of all) for (const name of names) if (out.has(`${cellKey(cell)}\n${parentOf.get(name)}`) || shown(lookAddr(cell, name, "display")) === "none") out.add(`${cellKey(cell)}\n${name}`);
+    return out;
+  };
+  const darkHere = hiddenIn((at) => said.get(at));
+  const dark = (hidden: Set<string>, at: string) => hidden.size > 0 && ((p) => !!p && hidden.has(`${p.cell}\n${p.part}`) && (p.field !== "display" || hidden.has(`${p.cell}\n${parentOf.get(p.part)}`)))(lookParts(at));
   // A component the tool has just written has no look of its own yet: what it shows is where code stands, and the contract's look is still to come.
   // Else the browser's own look of a bare new component would stand against the contract's as a conflict.
-  if (input.written) for (const at of addresses) if (k?.facts.has(at)) wasCode.set(at, k.facts.get(at)!);
+  if (input.written) for (const at of addresses) if (k?.facts.has(at) && !dark(darkHere, at)) wasCode.set(at, k.facts.get(at)!);
   // What this run drew is where Figma stands, also where it could not take the contract's value as it is.
   for (const at of input.drawn ?? []) if (f?.facts.has(at)) wasFigma.set(at, f.facts.get(at)!);
+
+  const [darkCode, darkFigma] = [k, f].map((side) => (side ? hiddenIn((at) => side.facts.get(at)) : new Set<string>())) as [Set<string>, Set<string>];
+  // What it has there all the same is kept for its last agreed copy alone.
+  const under = [k, f].map((side, i) => new Map([...(side?.facts ?? [])].filter(([at]) => dark([darkCode, darkFigma][i]!, at) && lookParts(at)!.field !== "display")));
+  for (const [i, side] of [k, f].entries()) for (const at of under[i]!.keys()) side!.facts.delete(at);
+
+  // Nothing of it shows, so no side has a word on it (0420): the text color at a drawing that has colors of its own alone, and the gap of a box that
+  // shares out its room between its items in Figma too.
+  const idle = new Set<string>();
+  for (const cell of all) for (const { name, part } of flat) {
+    const [which, along] = [lookAddr(cell, name, "drawing"), lookAddr(cell, name, "justify-content")];
+    const drawing = [said, k?.facts, f?.facts].flatMap((side) => side?.get(which) ?? [])[0] ?? "auto";
+    if (part.svg !== undefined && !(drawing === "auto" ? part.svg : drawing).includes("currentColor")) idle.add(lookAddr(cell, name, "color"));
+    if (f?.cant.has(lookAddr(cell, name, "gap")) && [said.get(along) ?? f.facts.get(along), f.facts.get(along)].every((one) => one?.startsWith("space-"))) idle.add(lookAddr(cell, name, "gap"));
+  }
 
   // A field the tool learned after the contract was made (0184): where every side that was read is at rest with it, so is the contract, and its silence says so.
   const copies = [base.look?.code, base.look?.figma].flatMap((rules) => (rules ? [rules.styles, ...rules.when.map((rule) => rule.set)] : []));
   const learned = flat.flatMap(({ name, fields }) => {
     const held = new Set(copies.flatMap((set) => Object.keys(set[name] ?? {})));
     return fields.filter((field) => {
-      const at = held.size && RESTING[field] !== undefined && !held.has(field) ? all.map((cell) => lookAddr(cell, name, field)) : [];
+      const [rest, at] = [RESTING[field], all.map((cell) => lookAddr(cell, name, field))];
+      if (!held.size || rest === undefined || held.has(field) || at.some((one) => said.has(one))) return false;
       const shown = at.flatMap((one) => [k, f].flatMap((side) => side?.facts.get(one) ?? []));
-      if (!shown.length || shown.some((value) => value !== RESTING[field]) || at.some((one) => said.has(one))) return false;
-      for (const one of at) said.set(one, RESTING[field]!);
+      // In a set the tool made before it knew the field, what stands at rest is nobody's word (0438): it is given what code has.
+      if (shown.some((value) => value !== rest) && input.figma?.made && f) for (const one of at) if ([f.facts.get(one), f.also.get(one)].flat().includes(rest)) f.facts.delete(one), f.cant.set(one, UNWRITTEN);
+      if (!shown.length || shown.some((value) => value !== rest)) return false;
+      for (const one of at) said.set(one, rest);
       return true;
     }).map((field) => [name, field] as const);
   });
 
-  if (learned.length) result.learned = learned;
-  // A layer Figma hides is laid out nowhere: it has no word on its size (0273).
-  const veiled = new Set(f ? all.flatMap((cell) => names.filter((part) => f.facts.get(lookAddr(cell, part, "display")) === "none").map((part) => `${cellKey(cell)}\n${part}`)) : []);
-  const decisions = mergeLook(addresses, said, { code: { reading: k ?? why, base: wasCode, never: (at) => lookParts(at)?.field === SHOWN_WIDTH || off(offCode!, at) || beyond(at) || lacks("code", at) }, figma: { reading: f ?? unread.figma ?? "not read", base: wasFigma, never: (at) => absent(at) || ((p) => !!p && (p.field === "width" || p.field === "height") && veiled.has(`${p.cell}\n${p.part}`))(lookParts(at)) || off(offFigma!, at) || beyond(at) || lacks("figma", at) || ((p) => p !== undefined && ((layer) => (layer === "." && !PAINT.includes(p.field)) || (p.field === "drawing" && !!layer?.includes(" | ")))(flat.find((one) => one.name === p.part)?.part.bindings?.figma?.layer))(lookParts(at)) } }, input.prefer);
+  if (learned.length + later.length) result.learned = [...learned, ...later];
+  // How a text looks where neither code nor the contract can say is drawn as in the nearest combination that has a word on it, and is nobody's word until a
+  // person changes it (0540). Nor is the style Figma starts a text in, which it was drawn in before and the contract took.
+  const beside = (cell: Cell, name: string, field: string, from: Map<string, string>): string | undefined => ((rest) => !from.has(lookAddr(rest, name, field)) ? undefined :
+    [...space.props.map((prop) => ({ ...cell, values: { ...cell.values, [prop.name]: rest.values[prop.name]! } })), { ...rest, state: cell.state }, rest].map((one) => from.get(lookAddr(one, name, field))).find((value) => value !== undefined))(restCell(space));
+  const quiet = new Set<string>();
+  for (const cell of f && input.figma!.made ? all : []) for (const { name, kind, fields } of flat) if (kind === "text") {
+    const [at, starts, has] = [(field: string) => lookAddr(cell, name, field), Object.entries(START), f!.facts];
+    const begun = starts.every(([field, value]) => said.get(at(field)) === value && has.get(at(field)) === value && !wasCode.has(at(field))) && starts.some(([field, value]) => ![undefined, value].includes(beside(cell, name, field, said)));
+    for (const field of fields) ((one, now) => now !== undefined && now !== k?.facts.get(one) && !wasCode.has(one) && (begun ? said.get(one) === now : !said.has(one) && wasFigma.get(one) === now && beside(cell, name, field, said) !== undefined)
+      && (said.delete(one), has.delete(one), k?.facts.has(one) ? f!.cant.set(one, UNWRITTEN) : quiet.add(one)))(at(field), has.get(at(field)));
+  }
+  const decisions = mergeLook(addresses, said, {
+    code: { reading: k ?? why, base: wasCode, never: (at) => lookParts(at)?.field === SHOWN_WIDTH || off(offCode!, at) || beyond(at) || lacks("code", at) || dark(darkCode, at) || unlined(k, at) || (idle.has(at) && lookParts(at)?.field === "color") },
+    figma: { reading: f ?? unread.figma ?? "not read", base: wasFigma, never: (at) => absent(at) || off(offFigma!, at) || beyond(at) || lacks("figma", at) || dark(darkFigma, at) || unlined(f, at) || idle.has(at) || quiet.has(at) || ((p) => p !== undefined && (p.field === "drawing" ? !!f && !f.facts.has(at) && !f.cant.has(at) : !PAINT.includes(p.field) && flat.find((one) => one.name === p.part)?.part.bindings?.figma?.layer === "."))(lookParts(at)) },
+  }, input.prefer);
   const to = (side: Side) => decisions.filter((d) => d.action === "write" && d.to.includes(side));
   // What the contract takes, in the order of the addresses: what a side gives it, and the width it starts at where it had no word on it.
-  const starts = new Set(unsaid);
+  const starts = new Set([...unsaid, ...firsts]);
   const wanted = new Map(decisions.flatMap((d): [string, string][] => (d.action === "write" && d.to.includes("contract") ? [[d.address, String(d.winner)]] : starts.has(d.address) ? [[d.address, said.get(d.address)!]] : [])));
+  // Where the sides are in conflict over one of those, or it is not that component's default any more, the contract says it: unsaid, it would pass for one at rest, and one side would win it (0490).
+  for (const { address, action } of decisions) ((one) => one && !wanted.has(address) && (action === "conflict" || one[0] !== one[1]) && wanted.set(address, one[0]))(stands.get(address));
   // A combination only one side shows (0054), on which nobody has a word yet, starts as the one with that side's own props at rest: what the
   // rules give it anyway where the look was there before the prop. Else the first look from code would leave it rules that say "nothing here".
   for (const cell of split ? all : []) {
@@ -528,13 +745,27 @@ function decideLook({ input, next, facts, raw, why, code, figma, stranger, unrea
       }
     }
   }
-  // No stale state: the step whose own merge moves the root off fill takes the width it was shown at out of the contract with it.
+  // No stale state: the step whose own merge moves the root off fill takes the width it was shown at out of the contract with it, and one that leaves it as it was takes none.
   for (const cell of all) {
     const [wide, shown] = [lookAddr(cell, "root", "width"), lookAddr(cell, "root", SHOWN_WIDTH)];
-    if (said.get(wide) === "fill" && (wanted.get(wide) ?? "fill") !== "fill" && said.get(shown) !== "none") wanted.set(shown, "none");
+    if (said.has(wide) && (wanted.get(wide) ?? said.get(wide)) !== "fill" && said.get(shown) !== "none") wanted.set(shown, "none");
   }
   // A picture is written under the path code has for it now.
-  const settled = wanted.size ? withRules(start, settle(rules, wanted, space)) : start;
+  // Where the contract this leaves does not display a part, what its rules give it there is nobody's word, and the shortest way to say the rest decides it.
+  const darkNext = hiddenIn((at) => wanted.get(at) ?? said.get(at));
+  for (const at of [...wanted.keys()]) if (dark(darkNext, at)) wanted.delete(at);
+  // Nobody has a word on a combination that the set does not draw and code does not show (0551): what its options say elsewhere holds there. Where an option
+  // has just come (`came`), what the rules said there before is no word either, but the look another option or a state gives it: code has that, and nobody drew it otherwise.
+  const had = new Map(spaceOf(contract).props.map((prop) => [prop.name, prop.options]));
+  const came = new Set(all.filter(({ values }) => Object.entries(values).some(([prop, option]) => !(had.get(prop) ?? [rest[prop]]).includes(option))).map(cellKey));
+  // Nor on one of an option only Figma has beside one only code has (0491): every variant of a designer's new option is then drawn alike.
+  const wants = (facts: Facts, { values }: Cell) => Object.entries(values).some(([prop, option]) => option !== rest[prop] && facts.get(addr("props", prop, "type")) !== "boolean" && !facts.has(addr("props", prop, "options", option)));
+  const nobodys = new Set(f && figma && code ? all.filter((cell) => wants(code.facts, cell) && wants(figma.facts, cell)).map(cellKey) : []);
+  const open = (at: string) => dark(darkNext, at) || nobodys.has(lookParts(at)!.cell) || (!wanted.has(at) && !k?.facts.has(at) && ((cell) => f?.nodes.has(cell) === false && (said.has(at) ? came.has(cell) : !k?.cant.has(at)) && "along")(lookParts(at)!.cell));
+  // In a state that changed nothing there until now, such an option looks as it does at rest.
+  for (const cell of said.size ? all : []) for (const { name, fields } of cell.state === REST && came.has(cellKey(cell)) ? flat : []) for (const field of fields)
+    ((at) => wanted.has(at) && said.has(at) && space.states.forEach((state) => ((to) => said.get(to) === said.get(at) && open(to) === "along" && wanted.set(to, wanted.get(at)!))(lookAddr({ ...cell, state }, name, field))))(lookAddr(cell, name, field));
+  const settled = wanted.size ? withRules(start, settle(rules, wanted, space, darkNext.size || nobodys.size || (f && f.nodes.size < all.length) ? open : undefined)) : start;
   const styled = raw ? withPaths(settled, raw.pictures ?? {}) : settled;
   if (styled !== next) {
     const errors = validateContract(styled);
@@ -562,10 +793,27 @@ function decideLook({ input, next, facts, raw, why, code, figma, stranger, unrea
   for (const [fault, where] of faults) result.edits.push({ kind: "manual", text: `${fault} (${cover(where, space)})` });
   if (start.props.some((prop) => prop.name === "state" && typeName(prop.type) === "enum")) result.notCarried.code.push('state: takes no part in the look, because rules use "state" for the state');
   result.notCarried.code.push(...(result.unfit === undefined ? [] : [result.unfit]), ...(k?.notCarried ?? []));
+  // What a part shows in a further mode where its look does not come to that there (0484): a rule of the component's own for the mode, or a value worked out from a
+  // token. A set changes with a mode only what a variable says. What the look has from elsewhere (a text in its box's element, a gap made of margins, one of two gaps)
+  // is not held against it where tokens make the change. Nor is the color of a component in this one, which its own contract says.
+  const themed = new Map<string, { part: string; field: string; mode: string; cells: string[] }>(), keyOf = (one: { part: string; mode: string }, field: string) => JSON.stringify([one.part, one.mode, field]);
+  const moves = new Set(Object.entries(raw?.modes ?? {}).flatMap(([mode, tokens]) => Object.entries(tokens).map(([id, one]) => JSON.stringify([mode, raw!.tokens[id]?.resolved, one.resolved]))));
+  for (const [key, { state, values, parts: found }] of k?.seen ?? []) for (const [part, node] of found) for (const [mode, set] of apart.has(part) || !shows(space, "figma", { state, values }) ? [] : Object.entries(node.themed ?? {})) for (const name of Object.keys(set)) {
+    const [side, [was, then]] = [(SIDE_COLORS as readonly string[]).includes(name), set[name]!], says = (field: string) => k!.facts.get(lookAddr({ state, values }, part, field)), field = side ? "border-color" : name;
+    const [fact, made] = [side && says(name) === "auto" ? says(field) : says(name), (one: string, to = "") => moves.has(JSON.stringify([mode, one, to]))], named = tokensIn(fact ?? "").filter((id) => raw!.tokens[id]);
+    if (fact === undefined || fact === OWN || then === named.reduce((text, id) => text.replaceAll(raw!.tokens[id]!.resolved, (raw!.modes![mode]![id] ?? raw!.tokens[id]!).resolved), was)) continue;
+    const own = [was, pxOf(was) === undefined ? "" : px(pxOf(was)!), cssColor(was) ? color(cssColor(was)!) : ""].includes(isToken(fact) && named.length ? raw!.tokens[named[0]!]!.resolved : fact);
+    if (!own && (made(was, then) || was.split(" ").every((one, n) => made(one, then.split(" ")[n])))) continue;
+    const line = { part, field, mode, cells: [] }, at = keyOf(line, field);
+    (themed.get(at) ?? themed.set(at, line).get(at)!).cells.push(key);
+  }
+  foldSides(themed, keyOf);
+  for (const { part, field, mode, cells } of themed.values()) result.notCarried.code.push(`${part}: in ${mode} code shows another ${field} than the set, which is not carried (${cover(cells, space)})`);
   if (bare) result.notCarried.code.push(`root: it is as wide as what holds it, and no width is declared for it (${SHOWN_WIDTH}), so code shows it as wide as the page, and Figma as wide as what is in it or as a designer made it`);
   result.notCarried.figma.push(...(f?.notCarried ?? []).map((line) => line.replace(/^Figma: /, "")));
   // Said once, when the parts are proposed from Figma: how much of the set did not come across.
-  const lefts = [drawn?.count ? `${drawn.count} of the ${drawn.total} layers of its default variant got no part: ${drawn.left.join(", ")}` : "", drawn?.more.length ? `${drawn.more.length === 1 ? "a layer" : "layers"} only other variants have got no part: ${drawn.more.join(", ")}` : ""];
+  const lefts = [drawn?.count ? `${drawn.count} of the ${drawn.total} layers of its default variant got no part: ${drawn.left.join(", ")}` : "", drawn?.more.length ? `${drawn.more.length === 1 ? "a layer" : "layers"} only other variants have got no part: ${drawn.more.join(", ")}` : "",
+    ((none) => (drawn && none.length ? `the set does not draw ${cover(none.map(cellKey), space)}: there the component looks as its options do elsewhere` : ""))(all.filter((cell) => !f?.nodes.has(cellKey(cell))))];
   if (lefts.some((line) => line)) result.left = lefts.filter((line) => line).join("; ");
   if (result.left) result.notCarried.figma.unshift(result.left);
 
@@ -584,15 +832,21 @@ function decideLook({ input, next, facts, raw, why, code, figma, stranger, unrea
   const named = (value: Value) => String(value).replace(/url\(#([0-9a-f]{40})\)/g, (all, hash: string) => (files.has(hash) ? `url(${files.get(hash)}#${hash})` : all));
   // Which option another component is given is in this component's own code, as a value, a table or a condition (0167).
   const lineOf = ({ part, field }: { part: string; field: string }) => ((id) => (id !== undefined && (field === STATE || field.startsWith("prop:")) ? `give ${input.others?.contracts.get(id)?.name ?? id} (${part}) another ${field.replace("prop:", "")}:` : `change ${field} of ${part}`))(flat.find((one) => one.name === part)?.part.component);
-  for (const line of lines.values()) result.edits.push({ kind: "manual", text: `${lineOf(line)} from ${line.from} to ${named(line.winner)} (${cover(line.cells, space)})` });
+  const wordy = (line: { part: string; field: string }, value: Value) => (line.field === CONTENT && value === "auto" ? JSON.stringify(flat.find((one) => one.name === line.part)!.part.text) : named(value));
+  // A token code has not would give nothing there: it is to be added first (0483).
+  const poor = (value: Value) => (raw ? tokensIn(String(value)).filter((id) => !(id in raw.tokens)).map((id) => `. Code has no token {${id}}${result.worth[id] ? ` (${result.worth[id][1]} in Figma)` : ""}: add it first`).join("") : "");
+  for (const line of lines.values()) result.edits.push({ kind: "manual", text: `${lineOf(line)} from ${wordy(line, line.from)} to ${wordy(line, line.winner)} (${cover(line.cells, space)})${poor(line.winner)}${line.field === CONTENT && wordy(line, line.winner).includes("\\n") ? ". A browser shows a line break (\\n) as a <br />, or in a text with white-space: pre-line" : ""}` });
 
   // Figma: its properties and variants first. The look is drawn once they are there, so in a round of its own.
   const draw = (set: FigmaSet, look: FigmaLook) => {
-    // A part whose layer is gone, and which the contract this leaves does not display there, gets no layer either (0078): a designer took it out.
-    const hidden = (cell: Cell, part: string) => [look.facts, after].every((side) => side.get(lookAddr(cell, part, "display")) === "none");
-    for (const cell of all) for (const { name } of flat) if (hidden(cell, name)) look.undrawn.delete(partKey(cell, name));
+    // A part whose layer is gone, and which the contract this leaves does not display there, gets no layer either (0078), nor does what is in it: a
+    // designer took it out.
+    const out = new Set<string>(), hidden = (cell: Cell, part: string) => look.undrawn.has(partKey(cell, part)) && [look.facts, after].every((side) => side.get(lookAddr(cell, part, "display")) === "none");
+    for (const cell of all) for (const { name, parent } of flat) if (out.has(partKey(cell, parent ?? "")) || hidden(cell, name)) out.add(partKey(cell, name)), look.undrawn.delete(partKey(cell, name));
+    const words = new Map(after);
+    for (const cell of all) for (const { name, kind, fields } of flat) for (const field of kind === "text" && look.undrawn.has(partKey(cell, name)) ? fields : []) ((at, value) => !after.has(at) && value !== undefined && words.set(at, value))(lookAddr(cell, name, field), beside(cell, name, field, after));
     return planLook({
-      anatomy, space, set, look, contract: after, write: new Set(to("figma").map((d) => d.address)),
+      anatomy: asked, space, set, look, contract: words, write: new Set(to("figma").map((d) => d.address)),
       file: input.file ?? { variables: [], fonts: {} }, tokens: raw?.tokens ?? input.tokens ?? {}, pictures: raw?.pictures ?? {}, labels: new Map([...(figma?.names.props ?? [])].map(([key, prop]) => [key, prop.label])),
       ...(input.collection === undefined ? {} : { collection: input.collection }),
       ...(input.others ? { others: input.others, words: (prop) => wordsFor(styled, prop, input.naming), swaps: new Map(start.props.flatMap((prop) => (slotOf(prop) ? [[prop.name, [swapLabel(prop, input.naming), prop.bindings?.figma?.open]]] : []))) } : {}),
@@ -612,7 +866,7 @@ function decideLook({ input, next, facts, raw, why, code, figma, stranger, unrea
     const later = draw(
       { ...(input.figma ?? { nodeId: "", name: next.name, type: "COMPONENT_SET", properties: [] }), variants: [...(input.figma?.variants ?? []), ...missing.map((cell) => ({ nodeId: ghost(cell), values: {}, pending: true }))] },
       {
-        facts: f?.facts ?? new Map(), cant: f?.cant ?? new Map(), notCarried: [], clips: f?.clips ?? new Map(), worth: new Map(), stood: new Map(), own: f?.own ?? new Set(), also: new Map(),
+        facts: f?.facts ?? new Map(), cant: f?.cant ?? new Map(), notCarried: [], clips: f?.clips ?? new Map(), worth: new Map(), stood: new Map(), own: f?.own ?? new Map(), also: new Map(), sketched: new Map(), had: f?.had ?? new Set(), told: new Map(), extra: new Map(), take: f?.take ?? new Set(), strays: new Set(), untied: f?.untied ?? new Set(),
         nodes: new Map([...(f?.nodes ?? []), ...missing.map((cell): [string, string] => [cellKey(cell), ghost(cell)])]),
         undrawn: new Set([...(f?.undrawn ?? []), ...missing.flatMap((cell) => names.map((part) => partKey(cell, part)))]),
       },
@@ -633,24 +887,41 @@ function decideLook({ input, next, facts, raw, why, code, figma, stranger, unrea
   // A conflict that was settled against code leaves code behind, not in conflict again: what code has now is where it stands, until a person changes it.
   for (const d of decisions) if (d.settled && d.to.includes("code") && d.values.code !== undefined) wasCode.set(d.address, String(d.values.code));
   // Each side's last agreed copy: the contract as it came in, except where the side does not have its value.
-  const before = prune(rulesOf(contract), space, names);
+  const before = prune(rulesOf(contract), space, flat);
   for (const [name, field] of learned) (before.styles[name] ??= {})[field] = RESTING[field]!;
   const saidBefore = unfold(before, space);
   // Code is no side of the shown width, so its copy holds the contract's there: nothing is kept apart that code never said.
   for (const at of addresses) if (lookParts(at)?.field === SHOWN_WIDTH) saidBefore.has(at) ? wasCode.set(at, saidBefore.get(at)!) : wasCode.delete(at);
-  const agreedWith = (now: Map<string, string> | undefined, was: Map<string, string>, away: Set<string>): Rules => {
+  const agreedWith = (now: Map<string, string> | undefined, was: Map<string, string>, away: Set<string>, unseen: Set<string>, kept: Map<string, string>, other: Map<string, string>, older = false): Rules => {
     const patch = new Map<string, string | null>();
     let any = false;
     for (const at of addresses) {
       if (off(away, at)) continue;
       const mine = saidBefore.get(at);
+      // Hidden on this side (0419): where the contract hides it too, whoever shows it first says what it is. Where the contract shows it, this side
+      // is behind, and stands at what it has.
+      // One the contract says nothing of is at rest from now on where the other side's copy holds it (0019).
+      const rests = mine ?? (other.has(at) ? RESTING[lookParts(at)!.field as keyof typeof RESTING] : undefined);
+      const hid = !older && dark(unseen, at) ? (dark(darkHere, at) ? rests : (kept.get(at) ?? was.get(at))) : undefined;
+      if (hid !== undefined) was.set(at, hid);
       const same = mine !== undefined && now?.get(at) === mine;
       if (same || was.has(at)) any = true;
       if (!same && (was.get(at) ?? null) !== (mine ?? null)) patch.set(at, was.get(at) ?? null);
     }
     return !any ? nothing() : patch.size ? settle(before, patch, space) : before;
   };
-  result.base = { ...result.base, look: { code: agreedWith(k?.facts, wasCode, offCode!), figma: agreedWith(f?.facts, wasFigma, offFigma!), ...(unseen.length ? { unseen } : {}) } };
+  const noted = { ...(f ? {} : base.look?.drawn) };
+  for (const { name, part } of pens) {
+    const its = { ...penned[name] };
+    for (const at of all.map((cell) => lookAddr(cell, name, "drawing"))) ((print) => print !== undefined && (saidBefore.get(at) ?? "auto") === f!.facts.get(at) && (its[markIn(part)(f!.facts.get(at)!)] = print))(f!.sketched.get(at)?.print);
+    if (Object.keys(its).length) noted[name] = its;
+  }
+  // As a copy was written before 0419 too: one that says no more than that is no news.
+  // A part whose layer has not gone after its element yet stays noted (0472).
+  const waits = (key: "moved" | "tied", left?: Set<string>) => ((all) => all.length ? { [key]: all } : {})([...new Set([...(base.look?.tree?.[key] ?? []), ...(went?.[key] ?? [])])].filter((name) => names.includes(name) && (!left || left.has(name))));
+  const tree = went?.tree ?? (fromCode ? { of: treeOf(raw!, input.code!, input.others) } : base.look?.tree);
+  const [older, copy] = [true, false].map((older): Base => ({ ...result.base, look: { code: agreedWith(k?.facts, wasCode, offCode!, darkCode, under[0]!, wasFigma, older), figma: agreedWith(f?.facts, wasFigma, offFigma!, darkFigma, under[1]!, wasCode, older), ...(unseen.length ? { unseen } : {}), ...(Object.keys(noted).length ? { drawn: noted } : {}), ...(tree && { tree: { of: tree.of, ...(tree.known?.length && { known: tree.known }), ...(tree.gone?.length && { gone: tree.gone }), ...waits("moved", f?.strays), ...waits("tied", f?.untied) } }), ...((known) => known && { extra: known })(!f ? base.look?.extra : extra ? extra.filter((key) => f.extra.has(key)) : [...f.extra.keys()].sort()), ...((known) => known && { tied: known })(f ? settle(nothing(), tied, space) : base.look?.tied) } }));
+  [result.older, result.base] = [older!, copy!];
 }
 
 /** The values of the look that code is asked to change, by address. */
@@ -675,27 +946,28 @@ export interface LineWanted {
   set: Record<string, string>;
   at: Record<string, string[]>;
 }
-/** The values of the look code is asked to have, by the part and the combinations they are asked in. `has`: what code has for a field once all of it is done. */
-export function linesWanted(e: Evaluation): { wanted: LineWanted[]; has: (cell: string, part: string, field: string) => string | undefined; was: (address: string) => Value | undefined } {
-  const [asked, fields] = [askedOfCode(e), new Map<string, { part: string; field: string; value: string; cells: string[]; at: string[] }>()];
-  const was = new Map(e.decisions.map((d) => [d.address, d.values.code]));
-  const has = new Map<string, string>();
-  for (const { address } of e.decisions) {
-    const [it, value] = [lookParts(address), asked.has(address) ? asked.get(address) : was.get(address)];
-    if (!it) continue;
-    const said = typeof value === "string" ? value : RESTING[it.field];
-    if (said === undefined) continue;
-    has.set(`${it.cell}\n${it.part}\n${it.field}`, said);
-    if (!asked.has(address)) continue;
-    const key = JSON.stringify([it.part, it.field, said]), one = fields.get(key) ?? { part: it.part, field: it.field, value: said, cells: [], at: [] };
-    fields.set(key, { ...one, cells: [...one.cells, it.cell], at: [...one.at, address] });
+/** The values of the look code is asked to have (`asked`). `has`: what code has at an address once all of it is done. */
+export function linesWanted(e: Evaluation): { asked: [address: string, value: string][]; has: (address: string) => string | undefined; was: (address: string) => Value | undefined } {
+  const [all, was] = [askedOfCode(e), new Map(e.decisions.map((d) => [d.address, d.values.code]))];
+  const has = new Map(e.decisions.flatMap(({ address }): [string, string][] => {
+    const [it, value] = [lookParts(address), all.has(address) ? all.get(address) : was.get(address)];
+    const said = typeof value === "string" ? value : it && RESTING[it.field];
+    return it && said !== undefined ? [[address, said]] : [];
+  }));
+  return { asked: [...has].filter(([address]) => all.has(address)), has: (address) => has.get(address), was: (address) => was.get(address) };
+}
+/** Values that are to be said, by the part and the combinations they are the same in. */
+export function linesOf(all: (readonly [address: string, value: string])[]): LineWanted[] {
+  const [fields, wanted] = [new Map<string, { part: string; field: string; value: string; cells: string[]; at: string[] }>(), new Map<string, LineWanted>()];
+  for (const [address, value] of all) {
+    const { cell, part, field } = lookParts(address)!, key = JSON.stringify([part, field, value]), one = fields.get(key) ?? { part, field, value, cells: [], at: [] };
+    fields.set(key, { ...one, cells: [...one.cells, cell], at: [...one.at, address] });
   }
-  const wanted = new Map<string, LineWanted>();
   for (const { part, field, value, cells, at } of fields.values()) {
     const key = JSON.stringify([part, cells]), one = wanted.get(key) ?? { part, cells, set: {}, at: {} };
     wanted.set(key, { ...one, set: { ...one.set, [field]: value }, at: { ...one.at, [field]: at } });
   }
-  return { wanted: [...wanted.values()], has: (cell, part, field) => has.get(`${cell}\n${part}\n${field}`), was: (address) => was.get(address) };
+  return [...wanted.values()];
 }
 
 /**
@@ -714,9 +986,16 @@ export function judged(before: Evaluation, after: Evaluation): { moved: string[]
   const [was, now, asked] = [code(before), code(after), askedOfCode(before)];
   const result: ReturnType<typeof judged> = { moved: [], astray: [] };
   const said = (of: readonly unknown[] | undefined) => (typeof of?.[0] === "string" ? of[0] : undefined);
+  // What goes by a value that is held itself is not held a second time (0528). Code has no word, and no reason for it, on the fields of a part it does not display
+  // (0468) or on how an underline is drawn where there is none, and a state is one it has where it looks another way there. And which of a box's parts makes its size
+  // and which one fills it changes with any of them, and with the box: in a combination where something asked for came, "hug" and "fill" can change places. So can a gap
+  // and none where a part was to be hidden or shown: with one part left there is no room between two.
+  const came = [...asked].flatMap(([address, wins]) => (now.get(address)?.[0] === wins ? [lookParts(address)!] : [])), [done, hid] = [came, came.filter(({ field }) => field === "display")].map((some) => new Set(some.map(({ cell }) => cell))) as [Set<string>, Set<string>];
+  const mute = (of?: readonly unknown[]) => of?.[0] === undefined && of?.[1] === undefined;
   for (const address of new Set([...was.keys(), ...now.keys()])) {
-    const [a, b] = [was.get(address), now.get(address)];
+    const [a, b, at] = [was.get(address), now.get(address), lookParts(address)];
     if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    if (!asked.has(address) && (at ? mute(a) || mute(b) || (done.has(at.cell) && [said(a), said(b)].sort().join() === "fill,hug") || (hid.has(at.cell) && /gap$/.test(at.field) && [said(a), said(b)].includes("0px")) : address.startsWith("states/"))) continue;
     if (asked.has(address) && JSON.stringify(b) === JSON.stringify([asked.get(address), undefined])) result.moved.push(address);
     else result.astray.push({ at: address, asked: asked.has(address), was: said(a), now: said(b) });
   }
@@ -752,8 +1031,8 @@ function valuesOf(contract: Contract): [string, string][] {
 /** The tokens a contract's look names, each with the fields it is used for. */
 export function tokensOf(contract: Contract): Map<string, Set<string>> {
   const found = new Map<string, Set<string>>();
-  // In a shadow a token is its color or one of its lengths (0243, 0249).
-  for (const [field, value] of valuesOf(contract)) for (const id of tokensIn(value)) found.set(id, (found.get(id) ?? new Set()).add(isToken(value) ? field : (shadowsOf(value) ?? []).some((one) => one.token === id) ? "color" : "outline-width"));
+  // In a shadow a token is its color or one of its lengths (0243, 0249), and in a gradient a color (0587).
+  for (const [field, value] of valuesOf(contract)) for (const id of tokensIn(value)) found.set(id, (found.get(id) ?? new Set()).add(isToken(value) ? field : (shadowsOf(value)?.some((one) => one.token === id) ?? true) ? "color" : "outline-width"));
   return found;
 }
 /** The pictures a contract's look shows, by the hash of their bytes. A contract names a picture, with the path code has for it, and does not carry it. */

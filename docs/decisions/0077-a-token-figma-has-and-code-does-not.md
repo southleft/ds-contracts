@@ -42,8 +42,8 @@ stylesheet can name.
    run says it among what `--apply` would write.
 5. A variable's name gives its token with `-` for `/` and for a space:
    `Typography/Font family/text` is the token `Typography-Font-family-text`. A
-   name that is still no name for a stylesheet (it has a dot, a bracket) stays
-   `By hand`, as before; `figma.variables` (0058) can give it another.
+   dot, a bracket and the like get a backslash in the stylesheet (0427, 0550).
+   `figma.variables` (0058) can give a variable another name.
 
 ## Why not the others
 

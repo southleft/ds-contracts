@@ -28,3 +28,5 @@ which is twice the set for something that has one answer:
 
 Only a reading with a true/false prop that takes the filling item away changes by the first, and only a contract with
 boxes for margins by the second.
+
+Since 2026-12-22 two items with an auto margin between them stand as `space-between` ([0506](0506-an-item-pushed-along-its-row.md)).
