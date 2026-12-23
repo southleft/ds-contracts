@@ -271,7 +271,8 @@ describe("a new value, over one stylesheet after another (0481 to 0483)", () => 
   beforeAll(async () => {
     await run(dir, "generate src/Dot/Dot.tsx", figma.link);
     await run(dir, "sync --apply", figma.link);
-  });
+    // Two runs with renders: under the other files' load this has passed the ten seconds a hook gets by itself (0410).
+  }, 120_000);
 
   const LIGHT = "{\n  --accent: #2563eb;\n  --soft: #eff6ff;\n}\n";
   it("for the dark alone gets a line under the mode's switch, and none in a block that says light once more", async () => {

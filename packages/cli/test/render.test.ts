@@ -390,13 +390,14 @@ it.skipIf(noBrowser || !existsSync(CHROME))("reads the plain light look, also fr
 browser("gives a component that takes too long the error alone, and takes two in a row for the browser's own trouble", async () => {
   writeFileSync(path.join(options.root, "src/Odd/Stuck.tsx"), "export function Stuck() {\n  for (;;);\n}\n");
   const stuck: RenderJob = { key: "ui.stuck", file: "src/Odd/Stuck.tsx", exportName: "Stuck", cases: [{ values: {}, state: "default", props: {} }] };
-  const late = { error: expect.stringMatching(/^the browser at .+ did not answer within 2\.05 seconds$/) };
-  const one = await renderLooks({ ...options, jobMs: 2000 }, [stuck, button, stuck]);
+  const late = { error: expect.stringMatching(/^the browser at .+ did not answer within 10\.05 seconds$/) };
+  const one = await renderLooks({ ...options, jobMs: 10_000 }, [stuck, button, stuck]);
   // A component that is slow by itself is its own fault: generate writes no contract for it (0075).
   expect([...one]).toEqual([[stuck.key, { ...late, own: true }], [button.key, { look: look(button), sheets, scripts }]]);
-  const two = await renderLooks({ ...options, jobMs: 2000 }, [stuck, { ...stuck, key: "ui.stuck-too" }, button]);
+  const two = await renderLooks({ ...options, jobMs: 10_000 }, [stuck, { ...stuck, key: "ui.stuck-too" }, button]);
   expect([...two]).toEqual([stuck.key, "ui.stuck-too", button.key].map((key, i) => [key, i ? late : { ...late, own: true }]));
   expect(profiles()).toEqual([]);
+  // The time a job is given has to be one in which the button is read on a slow machine: with 2 seconds it was not, on GitHub's Mac.
   // Four browsers start in this test, and under a full run each can take seconds: 60 seconds was passed on a loaded machine.
 }, 120_000);
 

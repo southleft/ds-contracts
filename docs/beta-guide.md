@@ -20,7 +20,7 @@ Use a Figma file created just for testing.
   in one of them, headless.
 - The Figma desktop app, and a file you can edit.
 - React components written in TypeScript, one per file, with typed props.
-- The `beta` folder, which contains `dsc-cli-0.1.0.tgz`, `plugin/` and a copy of this page.
+- The `beta` folder, which contains `dsc-cli-0.2.0.tgz`, `plugin/` and a copy of this page.
   If you don't have it, clone the repository and run `pnpm install` and then
   `pnpm pack:beta` in it.
 
@@ -29,7 +29,7 @@ Use a Figma file created just for testing.
 In your project:
 
 ```bash
-npm install -D /path/to/dsc-cli-0.1.0.tgz
+npm install -D /path/to/dsc-cli-0.2.0.tgz
 ```
 
 In Figma, with your file open, choose Plugins > Development > Import plugin from

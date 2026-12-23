@@ -47,7 +47,7 @@ jobs:
 
   test:
     name: Tests
-    # macOS has Chrome and Arial, which the tests need: on a machine without Arial, tests that pin a report fail (CLAUDE.md).
+    # macOS has Chrome and Arial, which the tests need: on a machine without Arial, tests that pin a report fail (docs/internals.md).
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

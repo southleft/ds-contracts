@@ -158,5 +158,5 @@ change to the stylesheet.
 - Add a component: write `src/Name/Name.tsx` and `src/Name/Name.module.css`, then run
   `pnpm dsc generate src/Name/Name.tsx` and `pnpm dsc sync --apply Name`.
 - Use it outside the repository: copy `starter/` to a separate folder and run `pnpm pack:beta` in the repository. In the copy,
-  delete the `@dsc/cli` line from `package.json` and run `npm install -D /path/to/ds-contracts/beta/dsc-cli-0.1.0.tgz`
+  delete the `@dsc/cli` line from `package.json` and run `npm install -D /path/to/ds-contracts/beta/dsc-cli-0.2.0.tgz`
   instead. Then run `npx dsc` wherever this page says `pnpm dsc`.

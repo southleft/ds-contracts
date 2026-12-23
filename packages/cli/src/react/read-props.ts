@@ -14,7 +14,7 @@ export interface Project {
 
 export function loadProject(root: string, tsconfig: string): Project {
   const file = path.resolve(root, tsconfig);
-  if (!ts.sys.fileExists(file)) throw new Error(`${tsconfig}: no such file (code.tsconfig in dsc.config.json points to it)`);
+  if (!ts.sys.fileExists(file)) throw new Error(`${tsconfig}: no such file (code.tsconfig in dsc.config.json points to it). Name the project's own there; where it has none, a tsconfig.json with { "compilerOptions": { "jsx": "react-jsx" }, "include": ["src"] } is enough`);
   const fail = (d: ts.Diagnostic) => {
     throw new Error(`${tsconfig}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`);
   };

@@ -96,7 +96,7 @@ pnpm pack:beta
 ```
 
 The second command ends with `made beta/: …`. The `beta/` folder now contains
-`dsc-cli-0.1.0.tgz` (the CLI) and `plugin/` (the Figma plugin).
+`dsc-cli-0.2.0.tgz` (the CLI) and `plugin/` (the Figma plugin).
 
 Create the project that the components will be written into:
 
@@ -105,7 +105,7 @@ mkdir my-system && cd my-system
 npm init -y
 npm install react react-dom
 npm install -D typescript @types/react @types/react-dom
-npm install -D /path/to/ds-contracts/beta/dsc-cli-0.1.0.tgz
+npm install -D /path/to/ds-contracts/beta/dsc-cli-0.2.0.tgz
 mkdir src
 ```
 

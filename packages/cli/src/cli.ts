@@ -1,5 +1,5 @@
 // The dsc command: five commands, one entry point.
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { NO_STEM, stemOf } from "@dsc/core";
@@ -33,6 +33,7 @@ dsc sync [names]          show what would change; --apply writes it,
                           --allow-delete lets it remove props, options and states,
                           --prefer contract|code|figma settles conflicts for that side
 dsc check [names]         compare code with the contracts only; for CI
+dsc --version             the version of this command; the plugin of the same version goes with it
 dsc init <patterns>       write a first dsc.config.json; the patterns say where the components
                           are ("src/*/*.tsx"). It writes over nothing
 
@@ -157,7 +158,7 @@ function init(cwd: string, components: string[], out: IO["out"]): number {
   out(`wrote ${CONFIG_FILE}`);
   out(`  idPrefix: "${idPrefix}", from this folder's name. Every contract's id starts with it`);
   out(`  code.components: finds ${found ? `${found} ${found === 1 ? "file" : "files"}` : "no file. Change it until it finds the components"}`);
-  if (!existsSync(path.join(cwd, "tsconfig.json"))) out("  code.tsconfig: there is no tsconfig.json in this folder. Name the project's own");
+  if (!existsSync(path.join(cwd, "tsconfig.json"))) out("  code.tsconfig: there is no tsconfig.json in this folder. Name the project's own, or add one: dsc generate needs it");
   out("  code.styles: empty. Name the stylesheets every component needs, such as the tokens");
   out("  code.wrapper: not set. A system that needs a theme or a provider around every component names it there");
   out("  code.attributes: not set. Props that are attributes and no text that is shown (an address, a class name, an id) are named there");
@@ -177,9 +178,11 @@ export async function main(argv: string[], given: IO): Promise<number> {
     const { values, positionals } = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { apply: { type: "boolean" }, "allow-delete": { type: "boolean" }, prefer: { type: "string" }, from: { type: "string" }, help: { type: "boolean", short: "h" } },
+      options: { apply: { type: "boolean" }, "allow-delete": { type: "boolean" }, prefer: { type: "string" }, from: { type: "string" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" } },
     });
     const [command, ...targets] = positionals;
+    // The package beside the built command, or beside its source in a test.
+    if (values.version) return io.out((JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version), 0;
     if (values.help || !command || !["generate", "status", "sync", "check", "init"].includes(command)) {
       io.out(USAGE);
       return values.help ? 0 : 2;

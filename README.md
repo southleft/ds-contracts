@@ -189,11 +189,11 @@ pnpm install
 pnpm pack:beta
 ```
 
-This creates a `beta/` folder with the CLI as a package (`dsc-cli-0.1.0.tgz`) and the
+This creates a `beta/` folder with the CLI as a package (`dsc-cli-0.2.0.tgz`) and the
 plugin as a folder (`plugin/`). Then, in your own project:
 
 ```bash
-npm install -D /path/to/ds-contracts/beta/dsc-cli-0.1.0.tgz
+npm install -D /path/to/ds-contracts/beta/dsc-cli-0.2.0.tgz
 ```
 
 In Figma, open your file and choose Plugins > Development > Import plugin from manifest,

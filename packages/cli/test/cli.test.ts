@@ -48,12 +48,18 @@ describe("dsc init (0062)", () => {
     expect([made.text.includes("wrote contracts/badge.contract.json"), contract(home, "badge").id]).toEqual([true, "my-system.badge"]);
   });
 
+  it("says its version, as its package has it", async () => {
+    const lines: string[] = [];
+    expect(await main(["--version"], { cwd: ".", out: (line) => lines.push(line) })).toBe(0);
+    expect(lines).toEqual([expect.stringMatching(/^\d+\.\d+\.\d+/)]);
+  });
+
   it("writes over nothing, writes nothing without being told where the components are, and says where there is no tsconfig.json", async () => {
     const home = bare("lib", ["src"]);
     const none = await run(home, "init");
     expect([none.code, none.text, existsSync(path.join(home, "dsc.config.json"))]).toEqual([2, 'dsc init needs to be told where the components are, as the setup file has it under code.components: dsc init "src/*/*.tsx"', false]);
     const first = await run(home, "init src/*/*.tsx lib/*.tsx");
-    expect([first.code, first.text.split("\n")]).toEqual([0, ["wrote dsc.config.json", `  idPrefix: "lib", from this folder's name. Every contract's id starts with it`, "  code.components: finds 4 files", "  code.tsconfig: there is no tsconfig.json in this folder. Name the project's own", ...SAID]]);
+    expect([first.code, first.text.split("\n")]).toEqual([0, ["wrote dsc.config.json", `  idPrefix: "lib", from this folder's name. Every contract's id starts with it`, "  code.components: finds 4 files", "  code.tsconfig: there is no tsconfig.json in this folder. Name the project's own, or add one: dsc generate needs it", ...SAID]]);
     const bytes = file(home, "dsc.config.json");
     const again = await run(home, "init other/*.tsx");
     expect([again.code, again.text, file(home, "dsc.config.json") === bytes]).toEqual([2, "dsc.config.json is already there, and dsc init writes over nothing. Change the file by hand.", true]);

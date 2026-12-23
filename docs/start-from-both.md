@@ -70,12 +70,12 @@ pnpm pack:beta
 ```
 
 The second command ends by printing `made beta/: …`. The `beta/` folder now contains
-`dsc-cli-0.1.0.tgz` (the CLI) and `plugin/` (the Figma plugin).
+`dsc-cli-0.2.0.tgz` (the CLI) and `plugin/` (the Figma plugin).
 
 In your project:
 
 ```bash
-npm install -D /path/to/ds-contracts/beta/dsc-cli-0.1.0.tgz
+npm install -D /path/to/ds-contracts/beta/dsc-cli-0.2.0.tgz
 ```
 
 In Figma, with the duplicate of your library open, choose Plugins > Development > Import
