@@ -1029,7 +1029,8 @@ function sized(node: RawNode, field: string, whole: boolean, up?: RawNode): Got 
   const laid = laidOut(node)[field === "width" ? 0 : 1];
   const out = (child: RawNode) => !displayed(child) || (lifted(child) && PAIRS.some(([start, end]) => [start, end].some((side) => ((at) => "value" in at && at.value !== "auto")(inset(child, side, node)))));
   const hollow = whole && node.children.every(out) && node.text === "" && node.svg === undefined && node.tag !== "img" && displayed(node);
-  return hollow && laid !== undefined && "value" in read && read.value === "hug" ? got(px(laid)) : read;
+  // Never less than its least size, which a browser rounds another way than the size it lays out.
+  return hollow && laid !== undefined && "value" in read && read.value === "hug" ? got(px(Math.max(laid, pxOf(node.styles[`min-${field}`] ?? "") ?? 0))) : read;
 }
 function sizedBy(node: RawNode, field: string, whole: boolean, up?: RawNode, free = false): Got {
   const s = node.styles;
@@ -2051,7 +2052,7 @@ export function codeLook(given: RawLook, anatomy: Anatomy, space: Space, compone
         const lone = "value" in where && same(value, got("fill")) && loose.has(`${parent} ${field}`) && !lifted(where.value) && beside().length === 0;
         // A field to type in is not sized by its placeholder: a text area is as large as its rows and columns make it, an input as wide as its size says (0177).
         const typed = kind === "box" && "value" in where && (where.value.tag === "textarea" || (where.value.tag === "input" && field === "width"));
-        const laid = "value" in where && (typed || (!where.value.text && bare)) && (same(value, got("hug")) || lone) ? laidOut(where.value)[field === "width" ? 0 : 1] : undefined;
+        const laid = "value" in where && (typed || (!where.value.text && bare)) && (same(value, got("hug")) || lone) ? ((size) => size === undefined ? size : Math.max(size, pxOf(where.value.styles[`min-${field}`] ?? "") ?? 0))(laidOut(where.value)[field === "width" ? 0 : 1]) : undefined;
         if (field === Z_ORDER && "value" in where) look.also.set(lookAddr(cell, name, field), stack(where.value).also);
         if (lone) look.also.set(lookAddr(cell, name, field), "fill");
         // A contract made before a shadow's color could be a token (0243) has the plain one, and one made before 0245 those that draw nothing: as true.

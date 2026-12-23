@@ -630,6 +630,9 @@ const ROWS: Row[] = [
   ["M286b", ".root { display: flex; flex-direction: column; }\n.e { display: flex; margin: 0 -4px; }\n.b { padding: 0 4px; }\n.i { display: block; width: 16px; height: 16px; background: rgb(1, 2, 3); }", "<div className={styles.e}><span className={styles.b}><i className={styles.i} /></span><b>Label</b></div>", ["!span.padding-left", "!div.margin-left", "span.padding-right: 4px"], []],
   // An empty element in the line that paints nothing is not displayed (0288): a frame in Figma that hugs nothing stands at 0 by 0.
   ["M288", ".root { display: flex; }", "<span><span /><b>Hi</b></span>", ["span-2.display: none"], []],
+  // The component's own element that is empty and in the line is as large as it is measured (0591): nothing to hug.
+  ["M591", ".root { background: rgb(1, 2, 3); }", "", ["root.width: 0px"], [], "span"],
+  ["M591b", ".s { display: inline-block; min-height: 0.6em; font-size: 16px; background: rgb(1, 2, 3); }", "<span className={styles.s} />", ["span.height: 9.6px"], []],
   // A shift along the line of its last item, in a box of a stated width, is more margin at its start (0289): a switch's knob.
   ["M289", ".t { display: flex; width: 34px; height: 20px; } .k { width: 14px; height: 14px; background: red; transform: translateX(14px); }", "<span className={styles.t}><i className={styles.k} /></span>", ["margin.padding-left: 14px", "!i.transform", "!i.position"], []],
   // A circle sized by its styles, with a path length and a dash that shows its upper half, is that arc (0290).
