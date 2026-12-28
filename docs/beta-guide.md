@@ -20,7 +20,7 @@ Use a Figma file created just for testing.
   in one of them, headless.
 - The Figma desktop app, and a file you can edit.
 - React components written in TypeScript, one per file, with typed props.
-- The `beta` folder, which contains `dsc-cli-0.2.0.tgz`, `plugin/` and a copy of this page.
+- The `beta` folder, which contains `dsc-cli-0.3.0.tgz`, `plugin/` and a copy of this page.
   If you don't have it, clone the repository and run `pnpm install` and then
   `pnpm pack:beta` in it.
 
@@ -29,13 +29,13 @@ Use a Figma file created just for testing.
 In your project:
 
 ```bash
-npm install -D /path/to/dsc-cli-0.2.0.tgz
+npm install -D /path/to/dsc-cli-0.3.0.tgz
 ```
 
 In Figma, with your file open, choose Plugins > Development > Import plugin from
 manifest and pick `plugin/manifest.json` from the `beta` folder. Then run the plugin with
 Plugins > Development > DS Contracts. Leave its window open. It shows "Waiting for dsc".
-Its window also shows which build it is, for example `Plugin 0.2.0 (1a2b3c4)`. If a report
+Its window also shows which build it is, for example `Plugin 0.3.0 (1a2b3c4)`. If a report
 says that the plugin running in Figma is another build than your `dsc`, run the plugin
 again. If that doesn't help, Figma still has DS Contracts from another folder: remove it
 from your plugins in development, and import this one again.

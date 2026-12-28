@@ -1,5 +1,11 @@
 # @dsc/plugin
 
+## 0.3.0
+
+### Minor Changes
+
+- a75c816: The plugin's window shows which build it is, and tells it to `dsc`. Where the page in the setup file is not in the file, the plugin answers with the names of the pages that are.
+
 ## 0.2.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @dsc/core
 
+## 0.3.0
+
+### Minor Changes
+
+- a75c816: Two drawings are compared without what their outer `svg` element says of `overflow`, so an icon hidden in Figma no longer reads as another drawing. A set whose state property, states or resting option have other names than in the setup file is told apart.
+
 ## 0.2.0
 
 ### Minor Changes
