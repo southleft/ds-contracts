@@ -157,7 +157,8 @@ const NAMED: Record<string, string> = { white: "#fff", black: "#000", red: "#f00
 /**
  * What a drawing's markup draws, as text (0425): without its names for a screen reader, blanks and what a drawing program keeps for itself; each color and
  * each length in one form, what an element hands down on the shapes and the words in it, no word for what they are anyway, its ids in the order they are
- * asked for, and each element's attributes in the order of their names.
+ * asked for, and each element's attributes in the order of their names. Whether the drawing's own element cuts off what stands outside it is not held
+ * against another: Figma's side writes it, and what a browser reads leaves it out (0592).
  */
 function paintOf(markup: string): string {
   const held = painted.get(markup);
@@ -165,7 +166,7 @@ function paintOf(markup: string): string {
   const open: { name: string; paint: [string, string][] }[] = [];
   const all = markup.replace(/<!--[\s\S]*?-->|<(title|desc|metadata)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/g, "").replace(/<(\/?)([\w:-]+)([^>]*?)(\/?)>|[^<]+/g, (piece, end: string, name: string, its: string, alone: string) => {
     if (name === undefined || end) return end ? (open.pop(), piece) : open.some((one) => one.name === "text") ? piece : piece.trim();
-    const said = [...its.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, one, value, or]): [string, string] => [one!, value ?? or!]).filter(([one, value]) => !/^(aria-|data-|xmlns|(role|focusable|tabindex|version|p-id|t|xml:space)$)/.test(one) && !/^(xMidYMid( meet)?|mask-type: ?luminance;?)$/.test(value)).map(([one, value]): [string, string] => {
+    const said = [...its.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, one, value, or]): [string, string] => [one!, value ?? or!]).filter(([one, value]) => !/^(aria-|data-|xmlns|(role|focusable|tabindex|version|p-id|t|xml:space)$)/.test(one) && (open.length > 0 || one !== "overflow") && !/^(xMidYMid( meet)?|mask-type: ?luminance;?)$/.test(value)).map(([one, value]): [string, string] => {
       const tint = /^(fill|stroke)$|color$/.test(one) ? (cssColor(value) ?? colorOf(canon(NAMED[value.toLowerCase()] ?? value))) : undefined;
       return [one, tint ? color(tint) : one !== "id" && /^(?:-?(?:\d+(?:\.\d*)?|\.\d+)(?:px)?(?:[\s,]+|$))+$/.test(value) ? value.trim().split(/[\s,]+/).map(parseFloat).join(" ") : value];
     });

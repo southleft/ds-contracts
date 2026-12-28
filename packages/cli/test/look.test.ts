@@ -60,7 +60,7 @@ describe("the look loop, against a stand-in for Figma", () => {
     w.restyle([w.variant("Primary", "Md", "Hover").nodeId], corners(12));
     const where = "variant=primary, size=md, fullWidth=false, state=hover";
     const dry = await w.go("sync");
-    expect(dry.text).toContain(`border-radius of root (${where}): the contract has "{radius-md}", code has "{radius-md}", Figma has "12px". Changed in Figma; sync writes "12px" to the contract; in code it is changed by hand.`);
+    expect(dry.text).toContain(`border-radius of root (${where}): the contract has "{radius-md}", code has "{radius-md}", Figma has "12px". Changed in Figma; sync writes "12px" to the contract; change it in code by hand.`);
 
     const applied = await w.go("sync --apply");
     expect(applied.code).toBe(1);
@@ -68,7 +68,7 @@ describe("the look loop, against a stand-in for Figma", () => {
     expect(applied.text).toContain(`By hand: src/Button/Button.tsx: change border-radius of root from {radius-md} to 12px (${where})`);
 
     // What is left only a person can do, so no report says that sync --apply settles it.
-    const row = `border-radius of root (${where}): the contract has "12px", code has "{radius-md}", Figma has "12px". Changed in the contract; in code it is changed by hand.`;
+    const row = `border-radius of root (${where}): the contract has "12px", code has "{radius-md}", Figma has "12px". Code does not have the contract\'s value; change it in code by hand.`;
     const status = await w.go("status");
     expect([status.code, status.text.includes("settles these")]).toEqual([1, false]);
     expect(status.text).toContain(`Needs attention\n  Button\n    ${row}`);
@@ -743,11 +743,11 @@ describe("the look loop, against a stand-in for Figma", () => {
     expect(drawnWay.text).toContain("By hand: src/Button/Button.tsx: change border-radius of root from {radius-sm} to 12px (every combination)");
     expect([drawnWay.code, radius(figma)]).toEqual([1, ["12px", 12]]);
     // What is left after the write says what is true now: settled for the side that was named, and code still to follow by hand. No side is in conflict any more.
-    expect(drawnWay.text).toContain('Still differs\n  Button\n    border-radius of root: the contract has "12px", code has "{radius-sm}", Figma has "12px". Settled for Figma by --prefer; in code it is changed by hand.\n');
+    expect(drawnWay.text).toContain('Still differs\n  Button\n    border-radius of root: the contract has "12px", code has "{radius-sm}", Figma has "12px". Settled for Figma by --prefer; change it in code by hand.\n');
     expect(drawnWay.text).not.toContain("Conflict");
     // From then on code is behind, not in conflict again: a plain sync asks for the same change by hand, and it ends once a person makes it.
     const after = await figma.go("sync");
-    expect(after.text).toContain('border-radius of root: the contract has "12px", code has "{radius-sm}", Figma has "12px". Changed in the contract; in code it is changed by hand.');
+    expect(after.text).toContain('border-radius of root: the contract has "12px", code has "{radius-sm}", Figma has "12px". Code does not have the contract\'s value; change it in code by hand.');
     expect(after.text).not.toContain("Conflict");
     change(figma.dir, CSS, "border-radius: var(--radius-sm);", "border-radius: 12px;");
     expect((await figma.go("sync --apply")).code).toBe(0);
@@ -833,7 +833,7 @@ describe("the look loop, against a stand-in for Figma", () => {
     // A second file takes the stylesheet now, so nothing in it is tried (0241 would write the two paddings).
     writeFileSync(path.join(w.dir, "src/Button/other.ts"), 'import styles from "./Button.module.css";\n\nexport const other = styles.button;\n');
     const applied = (await w.go("sync --apply --prefer figma")).text;
-    expect(applied).toContain('padding-right of root (size=md): the contract has "30px", code has "{space-5}", Figma has "30px". Settled for Figma by --prefer; in code it is changed by hand.');
+    expect(applied).toContain('padding-right of root (size=md): the contract has "30px", code has "{space-5}", Figma has "30px". Settled for Figma by --prefer; change it in code by hand.');
     expect(applied).toMatch(/padding-right of root \(size=lg\): the contract has "30px", code has "\{space-5\}", Figma has "30px"\. (?!Settled)/);
   });
 
@@ -1475,14 +1475,14 @@ describe("the look loop, against a stand-in for Figma", () => {
     const w = await drawn();
     w.figma.designer(contract(w.dir, "button").bindings.figma!.nodeId!, [{ op: "removeOption", property: "State", option: "Hover" }]);
     const held = await w.go("sync --apply");
-    expect(held.text).toContain("state hover: in the contract and code, not in Figma. Removed in Figma; sync removes it from the contract only with --allow-delete; in code it is taken out by hand.");
+    expect(held.text).toContain("state hover: in the contract and code, not in Figma. Removed in Figma; sync removes it from the contract only with --allow-delete; take it out of code by hand.");
     expect(held.text).not.toContain(":hover styles");
     const by = "By hand: src/Button/Button.tsx: take out its :hover styles";
     expect((await w.go("sync --apply --allow-delete")).text).toContain(by);
     expect(contract(w.dir, "button").states).toEqual(["active", "focus-visible", "disabled"]);
     const later = await w.go("status");
     expect([later.code, later.text.includes("--allow-delete"), later.text.includes("settles these")]).toEqual([1, false, false]);
-    expect(later.text).toContain("in code it is taken out by hand.");
+    expect(later.text).toContain("take it out of code by hand.");
     expect(later.text).toContain(by);
     // The person takes out the :hover rules, and the three agree.
     for (const kind of ["primary", "secondary", "ghost"]) change(w.dir, CSS, `.${kind}:hover {\n  background-color: var(--color-action-${kind}-bg-hover);\n}\n`, "");

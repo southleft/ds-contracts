@@ -40,7 +40,7 @@ window.onmessage = (event: MessageEvent) => {
   if (!message) return;
   if (message.type === "hello") {
     hello = message as Hello;
-    file.textContent = hello.fileKey ? `File: ${hello.fileName}` : "This file has no key. Run the plugin from this project's manifest.";
+    file.textContent = hello.fileKey ? `File: ${hello.fileName}. Plugin ${hello.build}` : "This file has no key. Run the plugin from this project's manifest.";
     connect();
   } else if (message.type === "note") {
     const line = document.createElement("li");

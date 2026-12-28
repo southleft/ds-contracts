@@ -41,7 +41,7 @@ function shaped(reply: Loose): boolean {
   const item = (one: unknown) => thing(one) && text(one.key) && maybe(one.set, set) && maybe(one.error, text) && maybe(one.candidates, (found) => list(found, (c) => thing(c) && text(c.nodeId) && text(c.page)));
   const file = thing(reply.file) && Array.isArray(reply.file.variables) && thing(reply.file.fonts);
   if (reply.type === "tokens") return file && list(reply.refused, (one) => thing(one) && typeof one.at === "number" && text(one.why));
-  return list(reply.items, item) && file && maybe(reply.sets, (sets) => list(sets, (one) => thing(one) && text(one.nodeId) && text(one.name) && maybe(one.marker, text) && maybe(one.within, (names) => list(names, text))));
+  return list(reply.items, item) && file && maybe(reply.sets, (sets) => list(sets, (one) => thing(one) && text(one.nodeId) && text(one.name) && maybe(one.marker, text) && maybe(one.within, (names) => list(names, text)))) && maybe(reply.pages, (names) => list(names, text));
 }
 
 const parse = (data: RawData): unknown => {
@@ -112,13 +112,13 @@ export function openBridge(fileKey: string, { port = BRIDGE_PORT, waitMs = 20_00
         if (hello.protocol !== PROTOCOL || hello.fileKey !== fileKey) return socket.close();
         taken = true;
         clearTimeout(timer);
-        resolve(link(server, socket, fileKey, hello.fileName ?? "", replyMs));
+        resolve(link(server, socket, fileKey, hello.fileName ?? "", replyMs, hello.build));
       });
     });
   });
 }
 
-function link(server: WebSocketServer, socket: WebSocket, fileKey: string, fileName: string, replyMs: number): Bridge {
+function link(server: WebSocketServer, socket: WebSocket, fileKey: string, fileName: string, replyMs: number, build?: string): Bridge {
   type Waiting = { resolve: (answer: never) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; type: Request["type"] };
   const waiting = new Map<number, Waiting>();
   // Ids start at the clock, so a late answer to an earlier command never passes for an answer to this one.
@@ -153,6 +153,7 @@ function link(server: WebSocketServer, socket: WebSocket, fileKey: string, fileN
     });
   return {
     fileName,
+    ...(typeof build === "string" ? { build } : {}),
     read: (targets, fonts, page) => ask((id) => ({ type: "read", id, fileKey, targets, fonts, ...(page === undefined ? {} : { page }) })),
     apply: (page, targets, names) => ask((id) => ({ type: "apply", id, fileKey, page, targets, ...(names === undefined ? {} : { names }) }), replyMs + (variantsIn(targets) * replyMs) / 60),
     pictures: (nodeId, count) => ask<{ pictures: FigmaPicture[] }>((id) => ({ type: "pictures", id, fileKey, nodeId }), replyMs + (count * replyMs) / 60).then((got) => got.pictures),

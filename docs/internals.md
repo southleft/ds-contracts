@@ -1322,3 +1322,12 @@ are about to change. A new note goes here. A number in brackets is a record in [
   in its step 16, in two runs that write nothing: at a width where the Alert's title
   breaks, and at one beyond a largest width it is given there. The four components read
   the same at 320 px and at the page's width.
+- `sameShapes` passes over `overflow` on a drawing's own `svg` element only (`paintOf` in core's `look.ts`, 0592): the
+  plugin's `sheet` writes it on every icon hidden in Figma, and `svgOf` in `render.ts` keeps no attribute of that element
+  but the view box. An attribute one of them starts to keep has to be kept by the other.
+- `pages`, `build` and `fileName` are optional in the plugin's answers (`protocol.ts`, 0594, 0595), so an older plugin still
+  works and says less. Something the CLI cannot do without raises `PROTOCOL` instead.
+- The plugin's build mark is a sum of its two scripts, put in for `@@BUILD@@` after they are bundled (`scripts/build.mjs`):
+  the same source gives the same mark. Tests run from source, where `PLUGIN_BUILD` is not there, and say nothing of it.
+- What a run is at goes through `IO.note` (`progress.ts`) to the error output, never into `out`: the report is quoted in
+  the guides and held by tests.

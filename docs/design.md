@@ -1956,7 +1956,7 @@ must not treat the value code still has as a change made in code.
   `src/Button/Button.module.css: now uses --space-1 in place of --space-2 (line 7)`.
   A run without `--apply` runs the trials too. It writes nothing and reports what it would
   swap, and the row for such a value ends with "in code sync changes it in the stylesheet"
-  instead of "in code it is changed by hand". If a component has more than eight places,
+  instead of "change it in code by hand". If a component has more than eight places,
   sync tries none of them. `dsc status` and `dsc check` run no trials.
 - **The value to replace can also be in a plain stylesheet, in a script or in a class**
   ([0173](decisions/0173-a-designers-change-lands-however-code-is-styled.md)). The trial
@@ -2287,7 +2287,7 @@ Each of these is reported by name where it occurs. None is dropped silently.
 | A component that throws in some of its mounts | needs attention ("read only in part: N of its M mounts did not render"); those values read can't compare |
 | Variants Figma has not drawn yet, or a part that no variant has a layer for yet | a difference ("Figma has N variants that are not drawn as the contract says yet"); sync draws them. A layer a designer deleted is not drawn again: its part is not displayed there ([0078](decisions/0078-a-layer-some-variants-do-not-have.md), [0469](decisions/0469-a-layer-taken-out-of-every-variant.md)). |
 | Hover, active or focus-visible changes nothing the look carries (the browser's own focus ring), in any combination: a state that shows only while a true/false prop is on counts, held against the same mount at rest | the state is not added from code. Where the contract lists it and gives it no look of its own, the two sides agree ([0428](decisions/0428-a-state-that-looks-like-rest.md)). Where the contract gives it one, code reads can't compare. Where no side lists it, nothing is said about the state. |
-| A hover, active or focus-visible state taken out in Figma or the contract while code still styles it | in code it is taken out by hand: `By hand: ... take out its :hover styles` once the contract has let it go |
+| A hover, active or focus-visible state taken out in Figma or the contract while code still styles it | take it out of code by hand: `By hand: ... take out its :hover styles` once the contract has let it go |
 | A state the contract gives a look of its own and code no longer styles | can't compare. Code never removes a pointer state; take it out of the contract by hand. |
 | A shadow on a text | not carried, by part |
 | An outline or a shadow around a drawing that is the component's own element, or in a contract made before [0455](decisions/0455-a-ring-around-a-drawing.md) | not carried, by part ([0326](decisions/0326-an-outline-around-a-drawing.md)). In a new contract an `svg` that has one is a box that has the ring, with the drawing in it. |

@@ -9,7 +9,7 @@ import { cover } from "./rules";
 import { toPropName, words } from "./naming";
 import { labelIn, partOfInstance, propertiesFor, shownIn } from "./nested";
 import type { Others } from "./nested";
-import { UNWRITTEN } from "./protocol";
+import { NO_VARIANT, UNWRITTEN } from "./protocol";
 import type { Also, Gauge, Anatomy, Cell, FigmaFile, FigmaVariable, FlatPart, InstanceOf, LayerWrite, LookOp, Part, RawLayer, RawToken, RawValue, Rgba, Space, Stood, TokenUse } from "./look";
 
 /** The token a variable stands for: the name in its web syntax ("var(--space-2)"), with no backslash a stylesheet has in it (0427), else its own name with "-" for "/" and for a space (0077). */
@@ -319,7 +319,7 @@ export function figmaLook(set: FigmaSet, names: FigmaNames, anatomy: Anatomy, sp
       else if (own?.roomless && own !== held) note(`Figma: "${own.name}" is a line, which takes no room in its layout, and in code it takes the ${Math.min(...own.laidOut!)}px it is thick`);
       else if (own?.roomless && (["height", "width"] as const).some((size, n) => own.values[size] === "hug" && WIDTHS.some((side, at) => at % 2 === n && own.values[RAW[side]![0]]))) note(`Figma: a border on "${part.name === "root" ? set.name : own.name}" takes no room in its layout, and in code it does: the box is larger in code by it`);
       let whole: string | undefined;
-      if (!variant) whole = "Figma has no variant for this combination";
+      if (!variant) whole = NO_VARIANT;
       else if (variant.pending) whole = "not drawn yet";
       else if (!variant.layer) whole = "the plugin did not read its layers";
       else if (twins.has(part.name)) whole = twins.get(part.name);

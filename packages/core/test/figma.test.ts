@@ -166,7 +166,7 @@ describe("what a kit draws that a contract says another way", () => {
     const set = split(tabs(["Default", "Hover", "Selected"]));
     const got = read(set, null, none());
     const want = new Map([...got.facts].filter(([address]) => !address.startsWith("props/selected")));
-    expect(planFigma(set, got.names, want, naming, "Tab")).toEqual({ ops: [], problems: ['"State" has the option "Selected" for a true/false prop. That is changed by hand in Figma'] });
+    expect(planFigma(set, got.names, want, naming, "Tab")).toEqual({ ops: [], problems: ['"State" has the option "Selected" for a true/false prop. Change that by hand in Figma'] });
     // A set made from the contract has a property of its own for it.
     expect(planFigma(null, null, got.facts, naming, "Tab").ops).toMatchObject([{ op: "create", axes: [{ property: "Selected", options: ["False", "True"] }, { property: "State", options: ["Default", "Hover"] }] }]);
   });

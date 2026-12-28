@@ -223,7 +223,10 @@ These are the keys that matter when you start from Figma:
 | `code.create.tokens` | A stylesheet for tokens. If a set uses a variable that your code has no token for, the tool writes the token there once, under `:root`, with the variable's value. The variable `Spacing/2` becomes the token `--Spacing-2`. If you leave the key out, the token goes into the stylesheet under `code.styles` that has your other tokens. If no stylesheet there has any, each such value is reported as a `By hand` line instead. |
 
 If the state property's name is wrong, the tool reads the set's states as an ordinary
-prop with options. The component then has a prop for hover and no `:hover` style.
+prop with options. The component then has a prop for hover and no `:hover` style. If the
+set has options that look like states, the report says so at the top and shows the keys
+to set. Set them, delete the new contract and its file in `contracts/.base`, and run
+`dsc generate --from figma` again.
 
 ## 3. Read the sets
 
@@ -259,6 +262,16 @@ Facts
 
 The numbers shown here are only an example. The command exits with code 1, because a
 component is waiting on you.
+
+While it works, the command says what it is doing, for example `Reading 1 component set
+from Figma …`. A set with hundreds of variants can take a minute.
+
+If the page's name doesn't match, the command shows the names your file has. Copy the
+one you want into `figma.page` as it stands there, blanks and signs included.
+
+A report has a "Coverage" part when it doesn't cover everything: when the contract
+holds only some of the combinations of options and states, or when your set has no
+variant for some of them. Only what is covered is compared or written.
 
 Now read the "Not carried" and "Can't compare" sections of that report. They tell you
 how much of the set did not make it into the contract:

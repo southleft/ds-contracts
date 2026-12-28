@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { applyLook, fileInfo, learn, noteGradients, readLayer, settle, sketch, writeTokens } from "../src/look";
 import type { FigmaSet } from "@dsc/core";
 import { simulate } from "../../core/test/sim";
-import { picturesOf, readTargets, setsOn } from "../src/read";
+import { pagesBut, picturesOf, readTargets, setsOn } from "../src/read";
 import { applyTargets } from "../src/write";
 
 type Bag = Record<string, unknown>;
@@ -771,6 +771,8 @@ describe("the plugin's own layers", () => {
     (globalThis as Bag).figma = { ...((globalThis as Bag).figma as Bag), root: { children: [node("PAGE", "Other", {}, [set("Elsewhere")]), page] } };
     expect((await setsOn("Components")).map(({ name, marker, within }) => [name, marker, within])).toEqual([["Top", "ui.top", undefined], ["Deep", undefined, ["Forms", "Row"]], ["Lone", undefined, ["Forms"]]]);
     expect(await setsOn("No such page")).toEqual([]);
+    // Where no page has the name, the names there are are handed back as they stand (0594).
+    expect([pagesBut("Components"), pagesBut("components")]).toEqual([{}, { pages: ["Other", "Components"] }]);
   });
 
   it("gives each variant of a set as a picture, with where the picture begins from the variant's corner (0162)", async () => {

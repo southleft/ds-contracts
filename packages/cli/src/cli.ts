@@ -8,6 +8,8 @@ import { openBridge } from "./bridge";
 import { CONFIG_FILE, findFiles, loadConfig } from "./config";
 import type { Config } from "./config";
 import { loadProject, readComponent } from "./react/read-props";
+import { telling } from "./progress";
+import { renderLooks } from "./react/render";
 import { failing, report } from "./report";
 import type { Mode } from "./report";
 import { listContracts, run } from "./sync";
@@ -20,10 +22,23 @@ export interface IO {
   /** The folder dsc is run from. It must hold dsc.config.json. */
   cwd: string;
   out: (line: string) => void;
+  /** Where a run says what it is at, apart from its report. Left out, it says nothing (0595). */
+  note?: (line: string) => void;
   /** How to reach Figma. Left out, it is the bridge to the plugin. */
   connect?: Connect;
   /** How components are rendered to see how they look. Left out, it is the installed browser. */
   render?: Render;
+}
+
+/** The build of the plugin that was made with this command: written in by the build (0595). */
+declare const PLUGIN_BUILD: string | undefined;
+
+/** A name without what a person overlooks: its case, its blanks and its signs. */
+const bare = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/** That the file has no page of this name (0594), and the names it has: those that differ only in case, blanks and signs, or else all. */
+function noPage(page: string, pages: string[]): string {
+  const near = pages.filter((name) => bare(name) !== "" && bare(name) === bare(page)), shown = (near.length ? near : pages).slice(0, 20);
+  return `Figma has no page named ${JSON.stringify(page)} (figma.page in dsc.config.json). ${near.length ? "The nearest is" : "Its pages are"} ${shown.map((name) => JSON.stringify(name)).join(", ")}${!near.length && pages.length > 20 ? `, and ${pages.length - 20} more` : ""}. Copy the name as it stands here, blanks and signs included. Nothing is written.`;
 }
 
 const USAGE = `dsc generate [files]      write a contract for each component that has none (reads React);
@@ -108,8 +123,10 @@ async function setContracts(config: Config, targets: string[], connect: Connect,
   const { fileKey, page } = config.figma;
   if (!fileKey) throw new Error("figma.file in dsc.config.json is empty, so dsc generate --from figma has no file to read.");
   // A read that could not happen is not a mistake in the command: it is said, nothing is written, and the command ends with code 1.
-  const sets = await connect(fileKey).then((link) => link.read([], [], page).then((answer) => answer.sets ?? []).finally(() => link.close())).catch((error) => (error as Error).message);
-  if (typeof sets === "string") return out(`Figma was not read: ${sets}. Nothing is written.`), { fresh: [], skipped: 1 };
+  const got = await connect(fileKey).then((link) => link.read([], [], page).finally(() => link.close())).catch((error) => (error as Error).message);
+  if (typeof got === "string") return out(`Figma was not read: ${got}. Nothing is written.`), { fresh: [], skipped: 1 };
+  if (got.pages) return out(noPage(page, got.pages)), { fresh: [], skipped: 1 };
+  const sets = got.sets ?? [];
   const known = listContracts(config);
   const claim = claims(known);
   const fresh: NonNullable<Options["fresh"]> = [];
@@ -192,7 +209,15 @@ export async function main(argv: string[], given: IO): Promise<number> {
     const prefer = (["contract", "code", "figma"] as const).find((side) => side === values.prefer);
     if (values.prefer !== undefined && (!prefer || command !== "sync")) throw new Error(prefer ? `--prefer goes with dsc sync: ${command} writes nothing a conflict could wait for.` : `--prefer ${values.prefer}: name the side that settles a conflict, contract, code or figma.`);
     const config = loadConfig(io.cwd);
-    const connect = io.connect ?? ((fileKey: string) => openBridge(fileKey));
+    // Figma runs the copy of the plugin it was first given, so one of another folder can answer (0595). It is said, once, and the run goes on.
+    let other = false;
+    const held: Connect = async (fileKey) => {
+      const link = await (io.connect ?? openBridge)(fileKey);
+      if (typeof PLUGIN_BUILD === "string" && link.build !== PLUGIN_BUILD && !other) io.out(`The plugin running in Figma is another build than the one made with this dsc: ${link.build ?? "one that does not say which"}, not ${PLUGIN_BUILD}. Run the plugin again. If this line stays, Figma still runs DS Contracts from another folder: remove it from the plugins in development and import the manifest that came with this dsc.`);
+      other = true;
+      return link;
+    };
+    const { connect, render } = io.note ? telling(held, io.render ?? renderLooks, io.note) : { connect: held, render: io.render };
     const options: Options = { targets, apply: Boolean(values.apply), allowDelete: Boolean(values["allow-delete"]), figma: true, sync: command === "sync", ...(prefer ? { prefer } : {}) };
     let mode: Mode = command === "sync" ? (options.apply ? "apply" : "sync") : "status";
     let skipped = 0;
@@ -207,7 +232,7 @@ export async function main(argv: string[], given: IO): Promise<number> {
       Object.assign(options, { targets: found.fresh.map((f) => f.path), apply: true, allowDelete: false, figma: drawn ? true : "dsc generate reads code", fresh: found.fresh, ...(drawn ? { onlyRead: true } : {}) });
       mode = "apply";
     }
-    const result = await run(config, options, connect, io.render);
+    const result = await run(config, options, connect, render);
     if (!result.items.length) {
       io.out(`There are no contracts in ${config.contracts}/ yet. dsc generate writes one for each component.`);
       return 1;

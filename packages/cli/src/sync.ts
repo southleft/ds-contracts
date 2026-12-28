@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { FIRST_MODE, textOf, withNone, trueByDefault, RESTING, SHOWN_WIDTH, askedOf, atItsWidths, cover, asDrawn, emptyBase, evaluate, families, linesWanted, judged, addr, parts as parted, formatBase, formatContract, isSwitch, isToken, keptOn, leavable, slotOf, swapOnly, lookAddr, lookParts, nearOf, parseContract, partsOf, pictured, proves, reachFor, renderPlan, rested, rulesOf, shownWords, showsText, spaceOf, swapsWanted, tokenOf, tokensOf, withTokens, withWidths, wordless, withPaths, tokensIn, CUT, linesOf, sameShapes, subject } from "@dsc/core";
+import { statesMissed, FIRST_MODE, textOf, withNone, trueByDefault, RESTING, SHOWN_WIDTH, askedOf, atItsWidths, cover, asDrawn, emptyBase, evaluate, families, linesWanted, judged, addr, parts as parted, formatBase, formatContract, isSwitch, isToken, keptOn, leavable, slotOf, swapOnly, lookAddr, lookParts, nearOf, parseContract, partsOf, pictured, proves, reachFor, renderPlan, rested, rulesOf, shownWords, showsText, spaceOf, swapsWanted, tokenOf, tokensOf, withTokens, withWidths, wordless, withPaths, tokensIn, CUT, linesOf, sameShapes, subject } from "@dsc/core";
 import type { LineWanted, Stood, ApplyItem, ApplyTarget, Base, CodeComponent, CodeEdit, CodeTokens, Contract, Evaluation, FigmaFile, FigmaPicture, FigmaSet, Names, Others, Part, RawLook, RawNode, ReadItem, ReadTarget, RenderJob, SetName, Side, TokenDecision, VariableWrite } from "@dsc/core";
 import { shut, CONFIG_FILE, inside } from "./config";
 import type { Config } from "./config";
@@ -25,8 +25,10 @@ import { cssValue, declarationsOf, lineFor, propertyOf, sheetText, tokenValue, p
 /** The one way to reach Figma: the plugin, over the bridge. Tests put a stand-in here. */
 export interface FigmaLink {
   fileName: string;
+  /** Which build of the plugin answers, where it says (0595). */
+  build?: string;
   /** `fonts`: the font families the answer should list the styles of. `page`: a page whose sets the answer should list. */
-  read(targets: ReadTarget[], fonts: string[], page?: string): Promise<{ items: ReadItem[]; file: FigmaFile; sets?: SetName[] }>;
+  read(targets: ReadTarget[], fonts: string[], page?: string): Promise<{ items: ReadItem[]; file: FigmaFile; sets?: SetName[]; pages?: string[] }>;
   /** `names`: the names the setup file declares. The plugin notes them on the sets it writes to. */
   apply(page: string, targets: ApplyTarget[], names?: Names): Promise<{ items: ApplyItem[]; file: FigmaFile }>;
   /** Each variant of a set as a picture (0162), of `count` to wait for. */
@@ -72,6 +74,8 @@ export interface Item {
   asked?: string[];
   fetched?: string[];
   beside?: boolean;
+  /** What the setup file's names for the states miss in the set a new contract is made from (0594). */
+  states?: string[];
   /** The text props that are no words by default without which more changes than they do (0108), and those a contract made again would have a property for (0539). */
   mute?: string[];
   again?: string[];
@@ -931,6 +935,7 @@ async function readFigma(config: Config, link: FigmaLink, works: Work[]): Promis
     } else if (item.gone) {
       work.blocked = `its Figma component set (node ${nodeId}) is gone. Bring it back in Figma, or take "nodeId" out of bindings.figma in ${work.path} to have a new one made.`;
     } else if (item.set) {
+      if (work.fresh) work.states = statesMissed(item.set, config.naming);
       work.set = item.set;
       // The component the contract names stands in a set now, which a person made around it or put it into (0491). The contract goes with that set, unless the component of another one is in it too: then neither does.
       const [own, ids] = [item.set.nodeId === nodeId, [item.set, ...item.set.variants].map((one) => one.nodeId)];

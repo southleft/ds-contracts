@@ -22,6 +22,10 @@ describe("whether two drawings draw the same", () => {
     // What a group hands down is another paint for the shapes in it.
     expect(sameShapes('<svg fill="red"><g fill="blue"><path d="M0 0"/></g></svg>', '<svg><g fill="blue"><path d="M0 0" fill="red"/></g></svg>')).toBe(false);
   });
+  it("passes over whether the drawing's own element cuts off what stands outside it, and over no such word inside it (0592)", () => {
+    const [marker, open] = ['<svg><marker><path d="M0 0"/></marker></svg>', (markup: string, name: string) => markup.replace(`<${name}`, `<${name} overflow="visible"`)];
+    expect([sameShapes(PLAIN, open(PLAIN, "svg")), sameShapes(open(PLAIN, "svg"), PLAIN, [16, 16]), sameShapes(marker, open(marker, "marker"))]).toEqual([true, true, false]);
+  });
   it("tells apart another shape, another paint and another view", () => {
     expect([PLAIN.replace("h12", "h11"), PLAIN.replace("currentColor", "#ff0000"), PLAIN.replace('fill="none" ', ""), PLAIN.replace("0 0 16 16", "0 0 20 20")].map((one) => sameShapes(PLAIN, one))).toEqual([false, false, false, false]);
   });

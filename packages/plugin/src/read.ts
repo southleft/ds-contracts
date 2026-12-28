@@ -108,6 +108,9 @@ export async function setsOn(page: string): Promise<SetName[]> {
   return (found ? setsUnder(found) : []).map((node) => ({ nodeId: node.id, name: node.name, ...(node.getPluginData(MARK) ? { marker: node.getPluginData(MARK) } : {}), ...(within(node).length ? { within: within(node) } : {}) }));
 }
 
+/** The names of the file's pages, where none of them is this one: what a person has to copy, blanks and signs included (0594). */
+export const pagesBut = (page: string): { pages?: string[] } => ((names) => (names.includes(page) ? {} : { pages: names }))(figma.root.children.map((one) => one.name));
+
 export async function readTargets(targets: ReadTarget[], fonts: string[]): Promise<{ items: ReadItem[]; file: FigmaFile }> {
   let all: SetNode[] | undefined;
   const items: ReadItem[] = [];

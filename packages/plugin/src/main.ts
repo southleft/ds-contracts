@@ -2,13 +2,15 @@
 // Its window has two buttons, Copy and Paste, which it carries out by itself.
 import { PROTOCOL, sameFile } from "@dsc/core";
 import type { Hello, Reply, Request } from "@dsc/core";
-import { find, imagesOf, message, pageOf, picturesOf, readTargets, setsOn } from "./read";
+import { find, imagesOf, message, pageOf, pagesBut, picturesOf, readTargets, setsOn } from "./read";
 import { fileInfo, writeTokens } from "./look";
 import { copy, paste } from "./window";
 import { applyTargets } from "./write";
 
 figma.showUI(__html__, { width: 320, height: 440, themeColors: true, title: "DS Contracts" });
 
+/** Written in by the build: the version, and a mark of this very script (0595). */
+const BUILD = "@@BUILD@@";
 const fileKey = figma.fileKey ?? "";
 const note = (text: string) => figma.ui.postMessage({ type: "note", text });
 
@@ -20,7 +22,7 @@ async function answer(request: Request): Promise<Reply> {
   if (request.type === "read") {
     const { items, file } = await readTargets(request.targets, request.fonts);
     note(`Read ${items.filter((item) => item.set).length} of ${items.length} component sets.`);
-    return { type: "read", id: request.id, items, file, ...(request.page === undefined ? {} : { sets: await setsOn(request.page) }) };
+    return { type: "read", id: request.id, items, file, ...(request.page === undefined ? {} : { sets: await setsOn(request.page), ...pagesBut(request.page) }) };
   }
   if (request.type === "apply") {
     const { items, file } = await applyTargets(request.page, request.targets, request.names);
@@ -52,7 +54,7 @@ async function answer(request: Request): Promise<Reply> {
 let queue: Promise<void> = Promise.resolve();
 figma.ui.onmessage = (incoming: Request | { type: "ready" } | { type: "copy" } | { type: "paste"; text: string }) => {
   if (incoming.type === "ready") {
-    const hello: Hello = { type: "hello", protocol: PROTOCOL, fileKey, fileName: figma.root.name };
+    const hello: Hello = { type: "hello", protocol: PROTOCOL, fileKey, fileName: figma.root.name, build: BUILD };
     figma.ui.postMessage(hello);
     return;
   }

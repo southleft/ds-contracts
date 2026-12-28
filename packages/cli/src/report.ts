@@ -1,5 +1,5 @@
 // Turns results into plain lines. What is broken comes first.
-import { SIDES, STATES, addr, cantLines, carriedLines, cover, foldSides, group, lookParts, parts, subject, tally } from "@dsc/core";
+import { NO_VARIANT, REST, SIDES, STATES, addr, cantLines, carriedLines, cellKey, cells, countsOf, cover, foldSides, group, lookParts, parts, restCell, subject, tally } from "@dsc/core";
 import type { Decision, Op, Side, Space, Value } from "@dsc/core";
 import type { Item, Result } from "./sync";
 
@@ -109,11 +109,25 @@ function row(d: Decision, direct: Set<string>, mode: Mode, item: Item): string {
     else if (direct.has(group(d.address))) next = `Waits for the conflict in ${whose}.`;
     else next = `Conflict: ${whose} was removed on one side and changed on another. Nothing is written for it until that is settled.`;
   } else if (d.winner === undefined) {
-    next = `${settled ?? `Removed in ${from}`}${open || !to ? "" : `; sync removes it from ${to}${d.action === "held" ? " only with --allow-delete" : ""}`}${hand ? "; in code it is taken out by hand" : ""}.`;
+    next = `${settled ?? `Removed in ${from}`}${open || !to ? "" : `; sync removes it from ${to}${d.action === "held" ? " only with --allow-delete" : ""}`}${hand ? "; take it out of code by hand" : ""}.`;
   }
-  else if (d.to.every((side) => d.values[side] === undefined)) next = `${settled ?? `Added in ${from}`}${open || !to ? "" : `; sync adds it to ${to}`}${hand ? "; in code it is added by hand" : ""}.`;
-  else next = `${settled ?? `Changed in ${from}`}${open || !to ? "" : `; sync writes ${show(d.winner)} to ${to}`}${hand ? "; in code it is changed by hand" : ""}.`;
+  else if (d.to.every((side) => d.values[side] === undefined)) next = `${settled ?? `Added in ${from}`}${open || !to ? "" : `; sync adds it to ${to}`}${hand ? "; add it to code by hand" : ""}.`;
+  else next = `${settled ?? `Changed in ${from}`}${open || !to ? "" : `; sync writes ${show(d.winner)} to ${to}`}${hand ? "; change it in code by hand" : ""}.`;
   return `${subject(d.address)}: ${state}. ${next}`;
+}
+
+/** How much of a component the numbers are about (0594): the combinations its contract holds, and those of them Figma has no variant for. Nothing where that is all of them. */
+function coverage({ blocked, evaluation }: Item): string[] {
+  const space = evaluation?.space;
+  if (blocked || !space) return [];
+  const [{ count: held }, bare] = [countsOf(space), [...new Set(evaluation.decisions.flatMap((d) => (d.cant.figma === NO_VARIANT ? [lookParts(d.address)!.cell] : [])))]];
+  // Each by what is not at rest in it.
+  const rest = restCell(space).values, away = new Map(cells(space).map(({ values, state }) => [cellKey({ values, state }), [...Object.entries(values).filter(([name, value]) => value !== rest[name]), ...(state === REST ? [] : [["state", state]])].map((one) => one.join("=")).join(", ") || "at rest"]));
+  const few = bare.slice(0, 3).map((cell) => away.get(cell)).join("; ");
+  return [
+    ...(held() < held(Infinity) ? [`the contract holds ${held()} of ${held(Infinity)} combinations of options and states. The others are left out by its "reach" (${space.reach}); a higher one holds more of them, and takes longer`] : []),
+    ...(bare.length ? [`Figma has no variant for ${bare.length} of the ${held()} (${few}${bare.length > 3 ? "; …" : ""}): there the contract is held against code alone, and nothing is written to Figma`] : []),
+  ];
 }
 
 interface View {
@@ -151,14 +165,17 @@ function lookRows(v: View, decisions: Decision[], space: Space, mode: Mode): voi
     if (d.action === "write" && d.values.contract === undefined && !settled(d)) {
       // Sync writes the contract and Figma. Code's styles are a person's: a row never says sync adds to them.
       const [takes, many] = [d.to.filter((side) => side !== "code"), cells.length === 1 ? "it" : "them"];
-      v.differs.push(`look of ${part}: ${count(cells.length, "value")} only in ${and(d.from)}${open ? "" : `${takes.length ? `; sync adds ${many} to ${and(takes)}` : ""}${d.to.includes("code") ? `; in code ${cells.length === 1 ? "it is" : "they are"} added by hand` : ""}`}.`);
+      v.differs.push(`look of ${part}: ${count(cells.length, "value")} only in ${and(d.from)}${open ? "" : `${takes.length ? `; sync adds ${many} to ${and(takes)}` : ""}${d.to.includes("code") ? `; add ${many} to code by hand` : ""}`}.`);
       continue;
     }
     const state = d.sides.map((side) => `${SIDES[side]} has ${show(d.values[side])}`).join(", ");
     const written = d.to.filter((side) => side !== "code");
+    // Code alone is behind: the contract may never have changed. What code could not be given when it was written stands here too, so no change is told (0593).
+    const behind = !settled(d) && d.from.join() === "contract" && d.to.join() === "code" && !swapped(d);
     const next =
       d.action !== "conflict"
-        ? `${settledFor(d, v.item, mode) ?? `Changed in ${and(d.from)}`}${open || !written.length ? "" : `; sync writes ${show(d.winner)} to ${and(written)}`}${!d.to.includes("code") ? "" : swapped(d) ? "; in code sync changes it in the stylesheet" : "; in code it is changed by hand"}.`
+        ? behind ? "Code does not have the contract's value; change it in code by hand."
+          : `${settledFor(d, v.item, mode) ?? `Changed in ${and(d.from)}`}${!written.length ? "" : open ? `; this run could not write it to ${and(written)}` : `; sync writes ${show(d.winner)} to ${and(written)}`}${!d.to.includes("code") ? "" : swapped(d) ? "; in code sync changes it in the stylesheet" : "; change it in code by hand"}.`
         : d.base === undefined
           ? `Conflict: ${and(d.from)} say different things and have not agreed on it before. Nothing is written for it until they agree.`
           : `Conflict: changed in ${and(d.from)} in different ways (last agreed: ${show(d.base)}). Nothing is written for it until they agree.`;
@@ -216,6 +233,7 @@ export function report(result: Result, mode: Mode): string[] {
   const fetched = new Set(result.items.flatMap((item) => item.fetched ?? []));
   const said = (family: string) => fetched.has(family) ? `The font ${family} comes from the web, and the reader's page takes nothing from the web, so its words were laid out in another font: what hugs is as wide as that font makes it, and what was measured from its letters reads can't compare. Name in code.styles a stylesheet that declares ${family}, its weights and styles, from files in the project.` : `This machine does not have the font ${family}. The browser laid its words out in another font: what hugs is as wide as that font makes it, and what was measured from its letters reads can't compare.`;
   out.push(...[...new Set(result.items.flatMap((item) => item.lacks ?? []))].sort().map(said));
+  out.push(...result.items.flatMap((item) => (item.states ?? []).map((line) => `${item.name}: ${line}`)));
   // And files its scripts asked for as it ran (0367): the reader's page gives none.
   out.push(...result.items.flatMap((item) => (item.asked?.length ? [`${item.name}: its scripts asked for ${item.asked.length === 1 ? "a file" : `${item.asked.length} files`} as it ran (${item.asked[0]}${item.asked.length > 1 ? ", …" : ""}). The reader's page gives none, so what they bring is in neither its look nor its set.`] : [])));
   // And what it draws elsewhere in the page beside what it shows in place (0412): a menu under its button.
@@ -254,6 +272,7 @@ export function report(result: Result, mode: Mode): string[] {
   if (mode === "sync") section("Would write", (v) => v.item.would);
   const facts = views.filter((v) => !v.item.blocked).map((v) => `  ${v.item.name}: ${v.counts.differs} differ, ${v.counts.match} match, ${v.counts.cant} can't compare`);
   if (facts.length) out.push("", "Facts", ...facts);
+  section("Coverage (only what is covered is compared or written)", (v) => coverage(v.item));
   section("Pictures", (v) => (!v.item.pictures ? [] : "why" in v.item.pictures ? [`not compared: ${v.item.pictures.why}`] : [`${v.item.pictures.held - v.item.pictures.off.length} of ${count(v.item.pictures.held, "variant")} look the same as the component${v.item.pictures.lettered ? " (but for its words, which are in another font)" : ""}`]));
   section("Can't compare", (v) => cantLines(v.cant));
   section("Not carried", (v) => {

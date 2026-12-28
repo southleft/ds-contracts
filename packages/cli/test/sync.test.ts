@@ -195,6 +195,32 @@ describe("dsc generate --from figma, against a stand-in for Figma", () => {
     expect([mute.code, mute.text, existsSync(path.join(dir, "contracts"))]).toEqual([1, "Figma was not read: the plugin did not answer within 120 seconds. Nothing is written.", false]);
   });
 
+  it("shows the names of the file's pages where none has the one in the setup file, the nearest first (0594)", async () => {
+    const { dir, figma } = await onlyInFigma();
+    const setup = JSON.parse(file(dir, "dsc.config.json")), there = (pages: string[]) => ({ ...figma.link, read: async () => ({ items: [], file: figma.file, sets: [], pages }) });
+    writeFileSync(path.join(dir, "dsc.config.json"), JSON.stringify({ ...setup, figma: { ...setup.figma, page: "Button" } }));
+    const near = await run(dir, "generate --from figma", there(["Cover", "   \u2756  Button"]));
+    expect([near.code, near.text, existsSync(path.join(dir, "contracts"))]).toEqual([1, 'Figma has no page named "Button" (figma.page in dsc.config.json). The nearest is "   \u2756  Button". Copy the name as it stands here, blanks and signs included. Nothing is written.', false]);
+    expect((await run(dir, "generate --from figma", there(["Cover", "Icons"]))).text).toContain('Its pages are "Cover", "Icons". Copy');
+  });
+
+  it("says where the setup file's names for the states miss in a set, and reads nothing by it (0594)", async () => {
+    const { dir, figma, go } = await onlyInFigma();
+    const set = [...figma.sets.values()].find((one) => one.name === "Button")!, setup = JSON.parse(file(dir, "dsc.config.json"));
+    const again = async (names: object) => {
+      rmSync(path.join(dir, "contracts"), { recursive: true, force: true });
+      writeFileSync(path.join(dir, "dsc.config.json"), JSON.stringify({ ...setup, figma: { ...setup.figma, ...names } }));
+      return (await go("generate --from figma Button")).text;
+    };
+    expect(await again({})).not.toContain("figma.state");
+    const text = JSON.stringify(set).replaceAll('"State"', '"state"').replaceAll('"Hover"', '"hover"').replaceAll('"Disabled"', '"disable"').replaceAll('"Default"', '"default \u2726"');
+    figma.sets.set(set.nodeId, JSON.parse(text));
+    expect(await again({})).toMatch(/Button: it has no property "State" \(figma\.stateProperty in dsc\.config\.json\), so no state was read\. "state" has options that look like states .*"stateProperty": "state".*"hover": "hover".*"disabled": "disable"/);
+    const half = await again({ stateProperty: "state", stateLabels: { hover: "hover" } });
+    expect(half).toMatch(/options of "state" look like states under another name .*: .*"disabled": "disable"\./);
+    expect(half).toContain('"state" has no option "Default" (figma.stateDefault in dsc.config.json). "default \u2726", the set\'s default, is taken as the resting one');
+  });
+
   it("writes no contract from a read that failed", async () => {
     // The sets are listed, and then the plugin goes away before it reads them. An empty contract bound to each set was written all the same,
     // so the next run found nothing to do.
@@ -549,6 +575,35 @@ describe("a new component from a template, against a stand-in for Figma", () => 
     expect(contract(dir, "badge").when!.filter((rule) => Object.keys(rule.if).length > 1)).toEqual([]);
   });
 
+  it("carries a change both ways in a set that lacks variants, within a reach, with a designer's drawing, and says what it covers (0592, 0594)", async () => {
+    const { dir, figma, go } = await designed();
+    // The dot is a drawing a designer made, with outlines of its own at each size: its markup is told to show what stands outside it. One combination within the reach is not drawn.
+    const set = [...figma.sets.values()][0]!, svg = (n: number) => `<svg width="${n}" height="${n}" viewBox="0 0 ${n} ${n}" fill="none" xmlns="http://www.w3.org/2000/svg" overflow="visible">\n<path d="M0 0 L${n} 0 L${n} ${n} Z" fill="currentColor"/>\n</svg>\n`;
+    const ink = { r: 51, g: 65, b: 85, a: 1 }, still = { top: "auto", right: "auto", bottom: "auto", left: "auto", display: "shown", opacity: 1, turn: 0 };
+    const size = ({ values }: { values: Record<string, string> }) => (values.Size === "Sm" ? 8 : 10);
+    for (const variant of set.variants) variant.layer!.children[0] = { name: "mark", type: "icon", values: { ...still, color: ink, width: size(variant), height: size(variant) }, cant: {}, bound: {}, extra: [], children: [], svg: svg(size(variant)) } as never;
+    set.variants = set.variants.filter(({ values }) => !(values.Tone === "Danger" && values.Size !== set.variants[0]!.values.Size));
+    rmSync(path.join(dir, "contracts"), { recursive: true });
+    await go("generate --from figma");
+    const badge = contract(dir, "badge");
+    writeFileSync(path.join(dir, "contracts/badge.contract.json"), JSON.stringify({ ...badge, reach: 1 }));
+    // Nothing was changed by anyone, and nothing says so.
+    const applied = await go("sync --apply");
+    expect([/Badge: 0 differ/.test(applied.text), /in code by hand|another drawing|Changed in/.test(applied.text)]).toEqual([true, false]);
+    expect(applied.text).toContain('Coverage (only what is covered is compared or written)\n  Badge\n    the contract holds 6 of 10 combinations of options and states.');
+    // A change in code goes to every variant within the reach, and to no other.
+    const pad = () => Object.fromEntries(figma.sets.get(set.nodeId)!.variants.map((one) => [Object.values(one.values).join(), one.layer!.values.paddingLeft]));
+    const was = pad(), css = file(dir, "src/Badge/Badge.module.css");
+    writeFileSync(path.join(dir, "src/Badge/Badge.module.css"), css.replace(/(\.root \{[^}]*?padding-left: )[^;]+/, "$1 17px"));
+    const dry = await go("sync");
+    expect(dry.text).toMatch(/Would write\n(.*\n)*? +Figma: draw or change the look of 4 variants/);
+    expect(pad()).toEqual(was);
+    await go("sync --apply");
+    const moved = Object.entries(pad()).filter(([name, value]) => value !== was[name]);
+    expect([moved.length > 0, moved.every(([, value]) => value === 17), moved.length < Object.keys(was).length]).toEqual([true, true, true]);
+    expect((await go("status")).text).toMatch(/Badge: 0 differ/);
+  });
+
   it("writes a hairline that a browser cuts to half a pixel, and how an outline is drawn only where its width is kept (0555)", async () => {
     const { dir, go } = await designed();
     const badge = contract(dir, "badge"), [dot] = Object.entries(badge.anatomy!.root.parts!).find(([, part]) => !part.text)!;
@@ -668,7 +723,7 @@ describe("a new component from a template, against a stand-in for Figma", () => 
     const again = await go("sync --apply");
     expect([again.text.includes("Nothing to write."), again.text.includes("Written"), again.text.includes("Alert.module.css")]).toEqual([true, false, false]);
     expect([file(dir, "contracts/alert.contract.json"), file(dir, "contracts/.base/alert.json"), file(dir, "src/Alert/Alert.module.css")]).toEqual(kept);
-    expect(again.text).toContain('width of div (7 of 8 combinations): the contract has "fill", code has "hug", Figma has "fill". Changed in the contract; in code it is changed by hand.');
+    expect(again.text).toContain('width of div (7 of 8 combinations): the contract has "fill", code has "hug", Figma has "fill". Code does not have the contract\'s value; change it in code by hand.');
     expect(again.text).toMatch(/Alert: 15 differ, \d+ match, 0 can't compare/);
   });
 
@@ -741,7 +796,7 @@ describe("a new component from a template, against a stand-in for Figma", () => 
     const status = await go("status");
     expect([status.code, status.text.includes("Conflict"), /only in|Added|Removed/.test(status.text)]).toEqual([1, false, false]);
     expect(status.text).toContain("By hand: src/Badge/Badge.tsx: change gap of root from 0px to {space-1} (every combination)");
-    expect(status.text).toContain('gap of root: the contract has "{space-1}", code has "0px", Figma has "{space-1}". Changed in the contract; in code it is changed by hand.');
+    expect(status.text).toContain('gap of root: the contract has "{space-1}", code has "0px", Figma has "{space-1}". Code does not have the contract\'s value; change it in code by hand.');
   });
 
   it("never writes over a file, and stops where the name or the template gives no component", async () => {
@@ -1215,8 +1270,8 @@ describe("dsc sync with Figma, when things are not simple", () => {
     const [dry, applied, status] = [await go("sync"), await go("sync --apply"), await go("status")];
     expect([dry.text.includes(line), /Would write\n {2}Badge\n[^]*src\/Badge/.test(dry.text), applied.text.includes(line)]).toEqual([true, false, true]);
     // Of the two sides that lack it, sync settles one. When only code is left, nothing of it stands under what a sync settles.
-    expect(dry.text).toContain('option "lg" of size: only in Figma. Added in Figma; sync adds it to the contract; in code it is added by hand.');
-    expect(status.text).toContain('Needs attention\n  Badge\n    option "lg" of size: in the contract and Figma, not in code. Added in Figma; in code it is added by hand.');
+    expect(dry.text).toContain('option "lg" of size: only in Figma. Added in Figma; sync adds it to the contract; add it to code by hand.');
+    expect(status.text).toContain('Needs attention\n  Badge\n    option "lg" of size: in the contract and Figma, not in code. Added in Figma; add it to code by hand.');
     expect(status.text).not.toContain("Differs (dsc sync --apply settles these)");
   });
 

@@ -35,6 +35,10 @@ npm install -D /path/to/dsc-cli-0.2.0.tgz
 In Figma, with your file open, choose Plugins > Development > Import plugin from
 manifest and pick `plugin/manifest.json` from the `beta` folder. Then run the plugin with
 Plugins > Development > DS Contracts. Leave its window open. It shows "Waiting for dsc".
+Its window also shows which build it is, for example `Plugin 0.2.0 (1a2b3c4)`. If a report
+says that the plugin running in Figma is another build than your `dsc`, run the plugin
+again. If that doesn't help, Figma still has DS Contracts from another folder: remove it
+from your plugins in development, and import this one again.
 The plugin works only with the file it was started in. If a report from `status` or
 `sync` begins `Figma was not read` (for example
 `Figma was not read: the plugin is open on another file`), bring your file's tab into

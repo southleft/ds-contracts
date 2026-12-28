@@ -1,7 +1,7 @@
 // The Figma side: a component set read into facts, and fact changes turned into operations.
 import type { Base } from "./base";
 import { STATES, kindFor } from "./contract";
-import type { Names, Naming, TypeName, Value } from "./contract";
+import type { Names, Naming, State, TypeName, Value } from "./contract";
 import { addr, defaultFor, optionKeys, parts, propKeys, stateLabel } from "./facts";
 import type { Facts, Reading } from "./facts";
 import { REST, lined } from "./look";
@@ -119,6 +119,21 @@ export function stateParts(option: string, known: string[], others: string[]): {
  */
 const isStates = (property: FigmaProperty, contract: Facts, base: Base | null, naming: Naming): boolean =>
   contract.has("states/figma/label") || base?.facts["states/figma/label"] !== undefined || [naming.stateDefault, ...STATES.map((state) => stateLabel(state, naming))].some((label) => property.options?.includes(label));
+/** Words designers have for the five states. They are only ever suggested, never read as the states (0594). */
+const LIKELY: [State, RegExp][] = [["hover", /^hover(ed)?$/i], ["active", /^(active|pressed)$/i], ["focus-visible", /^focus(ed|[- ]visible)?$/i], ["disabled", /^disabled?$/i]];
+/** What the setup file's names for the states miss in a set (0594): the property itself, a state under another word, or the resting option. Said for a contract made from the set. */
+export function statesMissed(set: FigmaSet, naming: Naming): string[] {
+  const axes = set.properties.filter((one) => one.kind === "VARIANT");
+  const at = axes.find((one) => one.name === naming.stateProperty), options = at?.options ?? [];
+  const taken = (state: State) => options.includes(stateLabel(state, naming));
+  const likely = (list: string[] = []) => LIKELY.flatMap(([state, word]) => ((label) => (label !== undefined && !(at && taken(state)) ? [`"${state}": ${JSON.stringify(label)}`] : []))(list.find((one) => word.test(one.replace(/^\W+|\W+$/g, "")))));
+  if (!at) return axes.filter((one) => likely(one.options).length).slice(0, 1).map((one) => `it has no property "${naming.stateProperty}" (figma.stateProperty in dsc.config.json), so no state was read. "${one.name}" has options that look like states (${said(one.options!)}). If they are, set "stateProperty": ${JSON.stringify(one.name)}, "stateDefault": the resting one, and "stateLabels": { ${likely(one.options).join(", ")} }. Then delete the new contract and its file in contracts/.base, and generate it again`);
+  const missed = likely(options);
+  return [
+    ...(missed.length ? [`options of "${at.name}" look like states under another name than the setup file has. If they are, add to figma.stateLabels in dsc.config.json: ${missed.join(", ")}. Then delete the new contract and its file in contracts/.base, and generate it again`] : []),
+    ...(options.includes(naming.stateDefault) ? [] : [`"${at.name}" has no option "${naming.stateDefault}" (figma.stateDefault in dsc.config.json). "${at.default}", the set's default, is taken as the resting one`]),
+  ];
+}
 /**
  * A set whose state property has options that are no state ("selected", "checked"), as one that has a switch for each (0198): "state=selected" with the
  * options of a true/false prop. The variants are the ones that are there. A set with none such is handed back as it is.
@@ -572,7 +587,7 @@ export function planFigma(
 
   // An option of the state property is its designer's (0198): nothing here makes one, renames one or takes one away.
   const theirs = (op: Op) => ("property" in op ? op.property : "from" in op ? op.from : "").includes("=") || ("to" in op && String(op.to).includes("="));
-  for (const op of ops.filter(theirs)) problems.push(`${JSON.stringify("property" in op ? op.property : "from" in op ? op.from : "").replace("=", '" has the option "')} for a true/false prop. That is changed by hand in Figma`);
+  for (const op of ops.filter(theirs)) problems.push(`${JSON.stringify("property" in op ? op.property : "from" in op ? op.from : "").replace("=", '" has the option "')} for a true/false prop. Change that by hand in Figma`);
   if (problems.length) return { ops: [], problems };
 
   // The default of a variant property is whichever variant sits top left.

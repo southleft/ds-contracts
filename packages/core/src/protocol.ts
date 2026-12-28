@@ -8,6 +8,8 @@ export const BRIDGE_PORT = 9410;
 export const PROTOCOL = 16;
 /** What is said of a drawing no color was written to: a side with no value that sync writes to all the same (0303). So is a field the tool did not know when it drew the set (0438). */
 export const UNWRITTEN = "nothing has been written to it yet";
+/** What is said of a combination the set has no variant for. */
+export const NO_VARIANT = "Figma has no variant for this combination";
 /** What the CLI may ask of the plugin. The plugin's window passes on nothing else that comes over the bridge. */
 export const ASKS: readonly string[] = ["read", "apply", "press", "pictures", "images", "tokens"];
 /** Whether two file keys name one file. No key is no match: a node id counts only in a file both sides name. */
@@ -19,6 +21,8 @@ export interface Hello {
   protocol: number;
   fileKey: string;
   fileName: string;
+  /** Which build of the plugin this is (0595). An older one does not say. */
+  build?: string;
 }
 
 export interface ReadTarget {
@@ -76,7 +80,7 @@ export type Request =
   | { type: "press"; id: number; fileKey: string; button: "paste"; text: string };
 
 export type Reply =
-  | { type: "read"; id: number; items: ReadItem[]; file: FigmaFile; /** The sets on the page the request named, in the order they lie on it. */ sets?: SetName[] }
+  | { type: "read"; id: number; items: ReadItem[]; file: FigmaFile; /** The sets on the page the request named, in the order they lie on it. */ sets?: SetName[]; /** Where the file has no page of that name: the names it has. */ pages?: string[] }
   | { type: "apply"; id: number; items: ApplyItem[]; file: FigmaFile }
   | { type: "pictures"; id: number; pictures: FigmaPicture[] }
   /** Each one's bytes as base64. One the file does not have, or that is larger than PICTURE_LIMIT, is left out. */
